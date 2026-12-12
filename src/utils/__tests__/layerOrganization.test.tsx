@@ -141,6 +141,18 @@ class MiniEl extends EventTarget {
     this.childNodes = val ? [new MiniText(val, this.ownerDocument)] : [];
   }
 
+  // Layout stand-in: the layer context menu has a natural size of 220 x 500, cut off by
+  // whatever max-height is set on it.
+  get offsetWidth() {
+    return this.getAttribute('role') === 'menu' ? 220 : this.rect.width;
+  }
+
+  get offsetHeight() {
+    const natural = this.getAttribute('role') === 'menu' ? 500 : this.rect.height;
+    const cap = parseFloat(this.style.maxHeight);
+    return Number.isFinite(cap) ? Math.min(natural, cap) : natural;
+  }
+
   getBoundingClientRect() {
     return {
       ...this.rect,
@@ -712,6 +724,82 @@ describe('RightSidebar Layer Organization UI (Search/Filter, Color Labels, Alt+C
         .dispatchEvent(new Event('click', { bubbles: true }));
     });
     expect(onSetLayerColorLabel).toHaveBeenCalledWith('layer-bg', 'cyan' satisfies LayerColorLabel);
+  });
+
+  it('keeps the layer context menu inside the window at any size and interface scale', () => {
+    act(() => {
+      root = createRoot(dom.container as unknown as Element);
+      root.render(
+        <RightSidebar
+          dockedMode="layers"
+          hideColorPanel
+          hasOpenDocument
+          layers={makeSampleLayers()}
+          activeLayerId="layer-bg"
+          historyList={[]}
+          historyIndex={-1}
+          onJumpToHistory={vi.fn()}
+          canUndo={false}
+          canRedo={false}
+          onUndo={vi.fn()}
+          onRedo={vi.fn()}
+          onSelectLayer={vi.fn()}
+          onAddLayer={vi.fn()}
+          onDuplicateLayer={vi.fn()}
+          onDeleteLayer={vi.fn()}
+          onToggleVisibility={vi.fn()}
+          onSetOpacity={vi.fn()}
+          onSetBlendMode={vi.fn()}
+          onToggleLock={vi.fn()}
+          onToggleCollapse={vi.fn()}
+          onRenameLayer={vi.fn()}
+          onMoveLayerToFolder={vi.fn()}
+        />
+      );
+    });
+
+    const bgRow = dom.container.findByAttr('data-layer-id', 'layer-bg')!;
+    const openMenuAt = (clientX: number, clientY: number) => {
+      act(() => {
+        dom.winTarget.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Escape' }));
+      });
+      act(() => {
+        bgRow.dispatchEvent(
+          Object.assign(new Event('contextmenu', { bubbles: true }), { clientX, clientY })
+        );
+      });
+      return dom.mockDoc.body.findByAttr('role', 'menu')!;
+    };
+    const resizeTo = (width: number, height: number) => {
+      dom.mockWin.innerWidth = width;
+      dom.mockWin.innerHeight = height;
+      act(() => {
+        dom.winTarget.dispatchEvent(new Event('resize'));
+      });
+    };
+
+    // Room to spare: the menu opens at the pointer.
+    expect(openMenuAt(100, 120).style).toMatchObject({ left: '100px', top: '120px' });
+
+    // Bottom-right corner of a 1440 x 900 window: moved in by the measured size.
+    const menu = openMenuAt(1400, 880);
+    expect(menu.style).toMatchObject({ left: '1210px', top: '390px', maxHeight: '880px' });
+    expect(menu.className).toContain('flex-col');
+    expect(menu.className).toContain('w-max');
+    expect(menu.className).toContain('overflow-y-auto');
+
+    // The window gets shorter than the menu while it is open: capped, so it scrolls.
+    resizeTo(1440, 300);
+    expect(menu.style).toMatchObject({ left: '1210px', top: '10px', maxHeight: '280px' });
+
+    // Web build at 200% interface scale: pointer and window sizes are twice the menu's pixels.
+    resizeTo(1440, 900);
+    dom.mockDoc.documentElement.style.zoom = '2';
+    expect(openMenuAt(1400, 880).style).toMatchObject({
+      left: '490px',
+      top: '10px',
+      maxHeight: '430px',
+    });
   });
 
   it('reorders layers reliably with stylus pen input (touch-none, palm-cancel isolation, gap hit-test, lostpointercapture resilience, and hover lift fallback)', () => {

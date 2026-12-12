@@ -65,6 +65,7 @@ import {
 import { ColorPanel } from './ColorPanel';
 import { notifyOccludersDirty } from './focus/focusHudUtils';
 import { acquireWorkspaceInteractionLock } from '../utils/workspacePointerGuard';
+import { positionContextMenu } from '../utils/contextMenuPosition';
 import { useToolStore, toolStoreActions, useUiStore } from '../stores';
 import type { LayerThumbSize } from '../types/appearance';
 import {
@@ -708,6 +709,19 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [contextMenu]);
+
+  // No dependency list: the menu's size follows the layer it shows, so re-measure on every render.
+  useLayoutEffect(() => {
+    if (!contextMenu) return;
+    const place = () => {
+      if (contextMenuRef.current) {
+        positionContextMenu(contextMenuRef.current, contextMenu.x, contextMenu.y);
+      }
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  });
 
   const [isResizing, setIsResizing] = useState(false);
   const startXRef = useRef(0);
@@ -2876,11 +2890,10 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
               ref={contextMenuRef}
               role="menu"
               data-native-occluder="true"
-              className="fixed z-[1000] min-w-44 bg-ui-elevated border border-ui-default rounded-ui-md shadow-ui-popover p-1 text-[11px] text-ui-primary select-none"
-              style={{
-                left: Math.max(10, Math.min(contextMenu.x, window.innerWidth - 190)),
-                top: Math.max(10, Math.min(contextMenu.y, window.innerHeight - 320)),
-              }}
+              // left / top / max-height are set by positionContextMenu() from the measured size.
+              // w-max keeps the width from shrinking to the space left beside the right edge; the flex
+              // column keeps the inline-block buttons' widths from adding up into that width.
+              className="fixed z-[1000] flex flex-col *:shrink-0 w-max min-w-44 max-w-72 overflow-x-hidden overflow-y-auto overscroll-contain bg-ui-elevated border border-ui-default rounded-ui-md shadow-ui-popover p-1 text-[11px] text-ui-primary select-none"
               onClick={(e) => e.stopPropagation()}
               onContextMenu={(e) => e.preventDefault()}
             >
@@ -2936,7 +2949,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                     onSoloLayer(targetLayer.id);
                     setContextMenu(null);
                   }}
-                  className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover flex items-center justify-between cursor-pointer"
+                  className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover flex items-center justify-between gap-3 cursor-pointer"
                 >
                   <span>
                     {soloLayerId === targetLayer.id ? t('Exit Solo Mode') : t('Solo / Isolate Layer')}
@@ -3127,7 +3140,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                         onSelectLayerPixels(targetLayer.id, 'replace');
                         setContextMenu(null);
                       }}
-                      className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover flex items-center justify-between cursor-pointer"
+                      className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover flex items-center justify-between gap-3 cursor-pointer"
                     >
                       <span>{t('Select Layer Pixels')}</span>
                       <span className="text-[9px] text-ui-muted font-ui-mono">{t('Ctrl+Click')}</span>
