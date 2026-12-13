@@ -112,6 +112,7 @@ const LANGUAGE_NATIVE_LABELS: Record<ResolvedLanguage, string> = {
   en: 'English',
   ja: '日本語',
   es: 'Español',
+  pt: 'Português (Brasil)',
 };
 
 interface SettingsModalProps {
@@ -729,7 +730,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <h3 className="text-xs font-medium text-ui-primary">
                         {lang === 'ja'
                           ? '言語 (Language / Idioma)'
-                          : lang === 'es'
+                          : lang === 'es' || lang === 'pt'
                             ? 'Idioma (Language)'
                             : 'Language / 言語 / Idioma'}
                       </h3>
@@ -750,6 +751,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         { value: 'en' as AppLanguage, label: LANGUAGE_NATIVE_LABELS.en },
                         { value: 'ja' as AppLanguage, label: LANGUAGE_NATIVE_LABELS.ja },
                         { value: 'es' as AppLanguage, label: LANGUAGE_NATIVE_LABELS.es },
+                        { value: 'pt' as AppLanguage, label: LANGUAGE_NATIVE_LABELS.pt },
                       ] as const
                     ).map((opt) => {
                       const active = (localSettings.language ?? 'auto') === opt.value;

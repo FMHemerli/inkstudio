@@ -1,6 +1,6 @@
-export type AppLanguage = 'auto' | 'en' | 'ja' | 'es';
+export type AppLanguage = 'auto' | 'en' | 'ja' | 'es' | 'pt';
 
-export type ResolvedLanguage = 'en' | 'ja' | 'es';
+export type ResolvedLanguage = 'en' | 'ja' | 'es' | 'pt';
 
 export type TranslationParams = Record<string, string | number | boolean | null | undefined>;
 

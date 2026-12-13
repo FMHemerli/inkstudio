@@ -12,6 +12,7 @@ import {
   isImeComposing,
   registerEsDictionary,
   registerJaDictionary,
+  registerPtDictionary,
   resolveLanguage,
   sanitizeAppLanguage,
   setLanguagePreference,
@@ -21,9 +22,11 @@ import {
 } from '../index';
 import { JA_DICTIONARY, JA_DICTIONARY_DOMAINS } from '../ja';
 import { ES_DICTIONARY, ES_DICTIONARY_DOMAINS } from '../es';
+import { PT_DICTIONARY, PT_DICTIONARY_DOMAINS } from '../pt';
 
 registerJaDictionary(JA_DICTIONARY);
 registerEsDictionary(ES_DICTIONARY);
+registerPtDictionary(PT_DICTIONARY);
 import { DEFAULT_APP_SETTINGS, loadAppSettings, saveAppSettings } from '../../types/settings';
 import { DEFAULT_APPEARANCE_CONFIG } from '../../types/appearance';
 import { resolveAppearanceTokens } from '../../utils/themeEngine';
@@ -242,6 +245,13 @@ describe('Native Japanese Language Support (i18n)', () => {
       expect(sanitizeAppLanguage('Español')).toBe('es');
       expect(sanitizeAppLanguage('spanish')).toBe('es');
       expect(sanitizeAppLanguage('castellano')).toBe('es');
+      expect(sanitizeAppLanguage('pt')).toBe('pt');
+      expect(sanitizeAppLanguage('pt-BR')).toBe('pt');
+      expect(sanitizeAppLanguage('pt_br')).toBe('pt');
+      expect(sanitizeAppLanguage('pt-PT')).toBe('pt');
+      expect(sanitizeAppLanguage('Portuguese')).toBe('pt');
+      expect(sanitizeAppLanguage('Português')).toBe('pt');
+      expect(sanitizeAppLanguage('portugues')).toBe('pt');
       expect(sanitizeAppLanguage('invalid')).toBe(DEFAULT_APP_LANGUAGE);
       expect(sanitizeAppLanguage(null)).toBe(DEFAULT_APP_LANGUAGE);
     });
@@ -264,6 +274,16 @@ describe('Native Japanese Language Support (i18n)', () => {
       expect(detectSystemLanguage(['en-US', 'es-ES'])).toBe('en');
       expect(resolveLanguage('es', ['en-US'])).toBe('es');
       expect(resolveLanguage('auto', ['es-MX'])).toBe('es');
+    });
+
+    it('detects Portuguese system locales when navigator languages start with pt', () => {
+      expect(detectSystemLanguage(['pt-BR', 'en-US'])).toBe('pt');
+      expect(detectSystemLanguage(['pt-PT'])).toBe('pt');
+      expect(detectSystemLanguage(['pt'])).toBe('pt');
+      expect(detectSystemLanguage(['fr-FR', 'pt-BR'])).toBe('pt');
+      expect(detectSystemLanguage(['en-US', 'pt-BR'])).toBe('en');
+      expect(resolveLanguage('pt', ['en-US'])).toBe('pt');
+      expect(resolveLanguage('auto', ['pt-BR'])).toBe('pt');
     });
 
     it('persists language preference cleanly in AppSettings', () => {
@@ -435,6 +455,61 @@ describe('Native Japanese Language Support (i18n)', () => {
       setLanguagePreference('en');
       expect(t('Cancel', undefined, 'en')).toBe('Cancel');
       expect(tc('blendMode', 'Multiply', undefined, 'en')).toBe('Multiply');
+    });
+  });
+
+  describe('Portuguese (pt) dictionary integrity', () => {
+    it('keeps the exact same keys and placeholders as the Japanese baseline', () => {
+      const re = /\{([a-zA-Z0-9_]+)\}/g;
+      const getVars = (s: string) =>
+        Array.from(new Set(Array.from(String(s).matchAll(re), (m) => m[1]))).sort();
+
+      const mismatches: string[] = [];
+      for (const [key, jaValue] of Object.entries(JA_DICTIONARY)) {
+        const ptValue = PT_DICTIONARY[key];
+        expect(ptValue, `Missing PT translation for "${key}"`).toBeDefined();
+        expect(ptValue.trim().length, `Empty PT value for "${key}"`).toBeGreaterThan(0);
+        const cleanKey = key.includes('::') ? key.split('::').slice(1).join('::') : key;
+        if (getVars(cleanKey).join(',') !== getVars(ptValue).join(',')) {
+          mismatches.push(`"${key}" => "${ptValue}" (${getVars(jaValue).join(',')})`);
+        }
+      }
+      expect(mismatches).toEqual([]);
+      expect(Object.keys(PT_DICTIONARY).length).toBe(Object.keys(JA_DICTIONARY).length);
+    });
+
+    it('has zero cross-domain conflicting Portuguese values', () => {
+      const seen = new Map<string, { domain: string; value: string }>();
+      const conflicts: string[] = [];
+      for (const [domain, dict] of Object.entries(PT_DICTIONARY_DOMAINS)) {
+        for (const [key, value] of Object.entries(dict)) {
+          expect(value.trim().length, `Empty PT value in ${domain} for "${key}"`).toBeGreaterThan(0);
+          const prev = seen.get(key);
+          if (prev && prev.value !== value) {
+            conflicts.push(
+              `"${key}": [${prev.domain}]="${prev.value}" vs [${domain}]="${value}"`
+            );
+          } else {
+            seen.set(key, { domain, value });
+          }
+        }
+      }
+      expect(conflicts).toEqual([]);
+    });
+
+    it('translates core drawing terminology into Portuguese', () => {
+      setLanguagePreference('pt');
+      expect(getResolvedLanguage()).toBe('pt');
+      expect(getLocaleTag()).toBe('pt-BR');
+
+      expect(t('Layer')).toBe('Camada');
+      expect(t('Opacity')).toBe('Opacidade');
+      expect(t('Undo')).toBe('Desfazer');
+      expect(t('Redo')).toBe('Refazer');
+      expect(t('Cancel')).toBe('Cancelar');
+
+      setLanguagePreference('en');
+      expect(t('Cancel', undefined, 'en')).toBe('Cancel');
     });
   });
 
@@ -637,6 +712,15 @@ describe('Native Japanese Language Support (i18n)', () => {
       expect(host.textContent).toContain('Nuevo lienzo');
       expect(host.textContent).toContain('Abrir archivo');
       expect(onShowToast).toHaveBeenCalledWith('Idioma cambiado a Español');
+
+      // Portuguese: cycle the welcome toggle once more (Spanish -> Portuguese)
+      await act(async () => {
+        host.getByTestId('welcome-language-toggle')!.click();
+        await Promise.resolve();
+      });
+
+      expect(getResolvedLanguage()).toBe('pt');
+      expect(miniDoc.documentElement.lang).toBe('pt');
     });
   });
 });

@@ -1,0 +1,817 @@
+import { TranslationDictionary } from '../types';
+
+export const PT_WORKSPACE: TranslationDictionary = {
+  // =========================================================================
+  // Workspace Panel Titles & Short Titles (src/types/workspace.ts)
+  // =========================================================================
+  'Tool': 'Ferramenta',
+  'Sub Tool': 'Subferramenta',
+  'Tool Property': 'Propriedades da ferramenta',
+  'Brush Size': 'Tamanho do pincel',
+  'Navigator': 'Navegador',
+  'References': 'Referências',
+  '3D Studio': 'Estúdio 3D',
+  'Info': 'Informações',
+  'Color Wheel': 'Roda de cores',
+  'Color Sliders': 'Controles de cor',
+  'Color Sets': 'Conjuntos de cores',
+  'Color History': 'Histórico de cores',
+  'History': 'Histórico',
+  'Quick Access': 'Acesso rápido',
+  'Auto Action': 'Ação automática',
+
+  // Narrow icon-strip / tab short labels
+  'panelShort::Tool': 'Ferr.',
+  'panelShort::Sub': 'Sub',
+  'panelShort::Prop': 'Prop.',
+  'panelShort::Size': 'Tam.',
+  'panelShort::Nav': 'Nav.',
+  'panelShort::Refs': 'Refs.',
+  'panelShort::3D': '3D',
+  'panelShort::Info': 'Info',
+  'panelShort::Color': 'Cor',
+  'panelShort::Sliders': 'Contr.',
+  'panelShort::Sets': 'Conj.',
+  'panelShort::Recent': 'Recentes',
+  'panelShort::Layer': 'Camada',
+  'panelShort::Hist': 'Hist.',
+  'panelShort::Quick': 'Rápido',
+  'panelShort::Actions': 'Ações',
+
+  // =========================================================================
+  // Workspace Presets & Command Catalog (src/types/workspace.ts, workspacePresets.ts)
+  // =========================================================================
+  'Default Illustration': 'Ilustração padrão',
+  'Photoshop Studio': 'Estúdio Photoshop',
+  'Clip Studio': 'Clip Studio',
+  'Manga Studio': 'Estúdio de mangá',
+  'Minimalist Tablet': 'Tablet minimalista',
+  'Balanced Atelier layout with brushes left & color/layers right':
+    'Layout de ateliê equilibrado, com pincéis à esquerda e cor/camadas à direita',
+  'Slim left tool rail, right Color/Brushes/Layers stack & top Options Bar':
+    'Barra de ferramentas estreita à esquerda, pilha de Cor/Pincéis/Camadas à direita e barra de opções no topo',
+  'Classic CSP SubTool / Property / Size left + Navigator / Color / Layers right':
+    'CSP clássico: Subferramenta / Propriedades / Tamanho à esquerda + Navegador / Cor / Camadas à direita',
+  'Inking-first panels with dedicated Quick Access & Brush Size stack':
+    'Painéis voltados à arte-final, com pilha dedicada de Acesso rápido e Tamanho do pincel',
+  'Collapsed icon rails for maximum pen-display canvas space':
+    'Faixas de ícones recolhidas para ganhar o máximo de espaço de tela em monitores interativos',
+
+  // Command catalog labels & shortLabels
+  'Flip Horizontal': 'Inverter horizontalmente',
+  'Flip H': 'Inverter H',
+  'Flip Vertical': 'Inverter verticalmente',
+  'Flip V': 'Inverter V',
+  'Value Check (Live B/W)': 'Verificação de valores (P&B ao vivo)',
+  'Value': 'Valor',
+  'Clear Layer': 'Limpar camada',
+  'Merge Down': 'Mesclar para baixo',
+  'Merge': 'Mesclar',
+  'New Layer': 'Nova camada',
+  'New Lyr': 'Nova',
+  'Duplicate Layer': 'Duplicar camada',
+  'Dup Lyr': 'Duplicar',
+  'Free Transform': 'Transformação livre',
+  'Transf': 'Transf.',
+  'Desel': 'Desm.',
+  'Reset Zoom': 'Redefinir zoom',
+  'Fit': 'Ajustar',
+  'Reset Zoom to 100%': 'Redefinir zoom para 100%',
+  '100%': '100%',
+  'Reset Rotation': 'Redefinir rotação',
+  '0°': '0°',
+  'Swap Colors': 'Trocar cores',
+  'Swap': 'Trocar',
+  'Transparent Ink': 'Tinta transparente',
+  'Transp': 'Transp.',
+  'Pick': 'Conta-gotas',
+  'Lasso Selection': 'Seleção com laço',
+  'Toggle Fullscreen': 'Ativar/desativar tela cheia',
+  'Full': 'Completo',
+  'Focus Mode (Hide Palettes)': 'Modo foco (ocultar paletas)',
+  'Focus': 'Foco',
+  'Quick Brush Panel': 'Painel de pincéis rápidos',
+  'Ink Black': 'Preto tinta',
+  'Paper White': 'Branco papel',
+  'Favorites': 'Favoritos',
+
+  // Workspace bundle validation (src/utils/workspacePresets.ts)
+  'Workspace file is empty.': 'O arquivo de espaço de trabalho está vazio.',
+  'Workspace file exceeds maximum allowed size (256 KB).':
+    'O arquivo de espaço de trabalho excede o tamanho máximo permitido (256 KB).',
+  'Workspace file is not valid JSON.': 'O arquivo de espaço de trabalho não é um JSON válido.',
+  'Workspace file root must be a JSON object.':
+    'A raiz do arquivo de espaço de trabalho deve ser um objeto JSON.',
+  'Invalid workspace format identifier. Expected "{expected}".':
+    'Identificador de formato de espaço de trabalho inválido. Esperado: "{expected}".',
+  'Unsupported workspace schema version: {version}. Expected version {expected}.':
+    'Versão de esquema de espaço de trabalho não compatível: {version}. Versão esperada: {expected}.',
+  'Workspace file must include a non-empty "name" string.':
+    'O arquivo de espaço de trabalho deve incluir uma string "name" não vazia.',
+  'Workspace file contains no valid dock or floating panels.':
+    'O arquivo de espaço de trabalho não contém painéis acoplados ou flutuantes válidos.',
+  'Bundled "appearance" field must be an object.':
+    'O campo "appearance" incluído deve ser um objeto.',
+  'Invalid bundled appearance: {error}': 'Aparência incluída inválida: {error}',
+
+  // =========================================================================
+  // Dock Workspace & Floating Panel Window (DockWorkspace.tsx, FloatingPanelWindow.tsx)
+  // =========================================================================
+  'Panel': 'Painel',
+  'Palette Dock Options': 'Opções de acoplamento da paleta',
+  'Panel Options': 'Opções do painel',
+  '{title} — Drag tab to move, split side-by-side, or detach':
+    '{title} — Arraste a aba para mover, dividir lado a lado ou desacoplar',
+  '{title} — Drag tab to split or dock': '{title} — Arraste a aba para dividir ou acoplar',
+  '{title} (Click to pop out — position locked)': '{title} (clique para flutuar — posição bloqueada)',
+  '{title} (Click to pop out, drag to move or detach)':
+    '{title} (clique para flutuar; arraste para mover ou desacoplar)',
+  '{title} (Position locked)': '{title} (posição bloqueada)',
+  '{title} Floating Panel': 'Painel flutuante {title}',
+  'Expand {title}': 'Expandir {title}',
+  'Hide {title}': 'Ocultar {title}',
+  'Close {title}': 'Fechar {title}',
+  'Detach {title}': 'Desacoplar {title}',
+  'Detach Tool panel': 'Desacoplar painel de ferramentas',
+  'Detach & Float Palette': 'Desacoplar e flutuar paleta',
+  'Detach & Float Tool Panel': 'Desacoplar e flutuar painel de ferramentas',
+  'Reattach {title} to dock': 'Reacoplar {title}',
+  'Reattach to Dock': 'Reacoplar',
+  'Expand Panel': 'Expandir painel',
+  'Collapse Panel': 'Recolher painel',
+  'Hide / Collapse Panel': 'Ocultar / recolher painel',
+  'Close Palette': 'Fechar paleta',
+  'Close Panel': 'Fechar painel',
+  'Dismiss Popover (Esc)': 'Fechar pop-up (Esc)',
+  'Collapse Dock Strip': 'Recolher faixa de ícones',
+  'Collapse Dock Column to Icon Strip': 'Recolher coluna de acoplamento em faixa de ícones',
+  'Expand Dock Column': 'Expandir coluna de acoplamento',
+  'Expand & Pin Column': 'Expandir e fixar coluna',
+  'Collapse Bottom Dock': 'Recolher área inferior',
+  'Expand Bottom Dock': 'Expandir área inferior',
+  'Move to Left Dock': 'Mover para a área esquerda',
+  'Move to Right Dock': 'Mover para a área direita',
+  'Move to Bottom Dock': 'Mover para a área inferior',
+  'Move to New Column': 'Mover para nova coluna',
+  'Dock to Left': 'Acoplar à esquerda',
+  'Dock to Right': 'Acoplar à direita',
+  'Dock to Bottom': 'Acoplar embaixo',
+  'Dock to Strip': 'Acoplar à faixa de ícones',
+  'Dock Left Edge': 'Acoplar à borda esquerda',
+  'Dock Right Edge': 'Acoplar à borda direita',
+  'New Left Column': 'Nova coluna à esquerda',
+  'New Right Column': 'Nova coluna à direita',
+  'Add as Tab': 'Adicionar como aba',
+  'Group with {title}': 'Agrupar com {title}',
+  'Split Left': 'Dividir à esquerda',
+  'Split Right': 'Dividir à direita',
+  'Split Side-by-Side Left': 'Dividir lado a lado à esquerda',
+  'Split Side-by-Side Right': 'Dividir lado a lado à direita',
+  'Side-by-Side with Above': 'Lado a lado com o de cima',
+  'Side-by-Side with Below': 'Lado a lado com o de baixo',
+  'Stack Above': 'Empilhar acima',
+  'Stack Below': 'Empilhar abaixo',
+  'Drop to create new Left Dock column': 'Solte para criar uma nova coluna na área esquerda',
+  'Drop to create new Right Dock column': 'Solte para criar uma nova coluna na área direita',
+  'Drop to dock beneath the canvas': 'Solte para acoplar abaixo da tela',
+  'Drag outside to float': 'Arraste para fora para flutuar',
+  'Release to float': 'Solte para flutuar',
+  'Drag to move or dock — Double-click to collapse/expand':
+    'Arraste para mover ou acoplar — clique duas vezes para recolher ou expandir',
+  'Position locked': 'Posição bloqueada',
+  'Position locked — Double-click to collapse/expand':
+    'Posição bloqueada — clique duas vezes para recolher ou expandir',
+  'Width locked': 'Largura bloqueada',
+  'Height locked': 'Altura bloqueada',
+  'Size locked': 'Tamanho bloqueado',
+  'Drag to resize': 'Arraste para redimensionar',
+  'Drag to resize width': 'Arraste para redimensionar a largura',
+  'Drag to resize height': 'Arraste para redimensionar a altura',
+  'Drag to resize dock column': 'Arraste para redimensionar a coluna de acoplamento',
+  'Drag to resize Bottom Dock height': 'Arraste para redimensionar a altura da área inferior',
+  'Drag to resize side-by-side palettes': 'Arraste para redimensionar a largura das paletas lado a lado',
+  'Drag to resize stacked palettes': 'Arraste para redimensionar a altura das paletas empilhadas',
+
+  // =========================================================================
+  // Welcome Screen & Community Links (WelcomeScreen.tsx, SocialIcons.tsx)
+  // =========================================================================
+  'Ink Studio · Free & Open Source': 'Ink Studio · Gratuito e de código aberto',
+  'Studio Workspace': 'Espaço de trabalho do estúdio',
+  'Welcome back, {name}': 'Olá de novo, {name}',
+  'Good to see you, {name}': 'Que bom ver você, {name}',
+  'Hello again, {name}': 'Olá outra vez, {name}',
+  'Ready to draw, {name}?': 'Hora de desenhar, {name}?',
+  "Let's make something, {name}": 'Vamos criar algo, {name}',
+  'The canvas missed you, {name}': 'A tela estava com saudade de você, {name}',
+  'Welcome back': 'Olá de novo',
+  'Good to see you': 'Que bom ver você',
+  'Hello again': 'Olá outra vez',
+  'Ready to draw?': 'Hora de desenhar?',
+  "Let's make something": 'Vamos criar algo',
+  'The canvas missed you': 'A tela estava com saudade de você',
+  'Start a new canvas or open a file to begin drawing.': 'Crie uma nova tela ou abra um arquivo para começar a desenhar.',
+  'New Canvas': 'Nova tela',
+  'Open File': 'Abrir arquivo',
+  'Quick-Start Canvases': 'Telas de início rápido',
+  'Quick-Start Sheets': 'Modelos de início rápido',
+  '1-click canvas': 'Tela com um clique',
+  'Custom...': 'Personalizado...',
+  'Size, DPI & mode': 'Tamanho, DPI e modo',
+  'Illustration 4K': 'Ilustração 4K',
+  'Manga B4': 'Mangá B4',
+  'Webtoon': 'Webtoon',
+  'Square Study': 'Estudo quadrado',
+  'Pinned Projects': 'Projetos fixados',
+  'Recent Projects': 'Projetos recentes',
+  'Pinned': 'Fixados',
+  'Pin {title}': 'Fixar {title}',
+  'Unpin {title}': 'Desafixar {title}',
+  'Pinned "{title}"': 'Projeto "{title}" fixado',
+  'Unpinned "{title}"': 'Projeto "{title}" desafixado',
+  'Remove {title}': 'Remover {title}',
+  'Removed "{title}"': 'Projeto "{title}" removido',
+  'Removed from list': 'Removido da lista',
+  'Deleted "{title}"': 'Projeto "{title}" excluído',
+  'Search projects...': 'Buscar projetos...',
+  'Search recent documents': 'Buscar em documentos recentes',
+  'Clear search': 'Limpar busca',
+  'Clear Filter': 'Limpar filtro',
+  '{n} file': '{n} arquivo',
+  '{n} files': '{n} arquivos',
+  'Your drafting table is clear': 'Sua prancheta está livre',
+  'Pick a quick-start sheet above or open an existing .ink, .psd, or image file.':
+    'Escolha um modelo de início rápido acima ou abra um arquivo .ink, .psd ou uma imagem.',
+  'No projects matching "{query}"': 'Nenhum projeto corresponde a "{query}"',
+  'Try a different filename or clear the search filter.':
+    'Tente outro nome de arquivo ou limpe o filtro de busca.',
+  'Community and project links': 'Links da comunidade e do projeto',
+  'Community and support links': 'Links da comunidade e de suporte',
+  'Issues': 'Problemas',
+  'Discord': 'Discord',
+  'Discord Community': 'Comunidade do Discord',
+  'Join Ink Studio on Discord': 'Entrar no Discord do Ink Studio',
+  'X (Twitter)': 'X (Twitter)',
+  'Follow @inkstudio_app on X (Twitter)': 'Seguir @inkstudio_app no X (Twitter)',
+  'GitHub': 'GitHub',
+  'GitHub Repository': 'Repositório do GitHub',
+  'Ink Studio on GitHub': 'Ink Studio no GitHub',
+  'Website': 'Site',
+  'Ink Studio Website': 'Site do Ink Studio',
+  'Visit Ink Studio Website': 'Visitar o site do Ink Studio',
+  'Report a bug or request a feature on GitHub': 'Relatar um bug ou solicitar um recurso no GitHub',
+
+  // =========================================================================
+  // New Canvas Modal (NewCanvasModal.tsx)
+  // =========================================================================
+  'Close new canvas dialog': 'Fechar caixa de diálogo de nova tela',
+  'Close (Esc)': 'Fechar (Esc)',
+  'Document Name': 'Nome do documento',
+  'Dimensions': 'Dimensões',
+  'Width ({unit})': 'Largura ({unit})',
+  'Height ({unit})': 'Altura ({unit})',
+  'Aspect ratio locked': 'Proporção bloqueada',
+  'Lock aspect ratio': 'Bloquear proporção',
+  'Portrait orientation': 'Orientação retrato',
+  'Landscape orientation': 'Orientação paisagem',
+  'Large canvas ({mp} MP) — may increase memory usage.':
+    'Tela grande ({mp} MP) — pode aumentar o uso de memória.',
+  'Resolution (DPI)': 'Resolução (DPI)',
+  'Custom DPI': 'DPI personalizado',
+  'Screen': 'Tela',
+  'Draft': 'Rascunho',
+  'Print': 'Impressão',
+  'Manga / Hi-Res': 'Mangá / alta resolução',
+  'Hi-Res': 'Alta resolução',
+  'Color Mode': 'Modo de cor',
+  'Grayscale': 'Tons de cinza',
+  'Monochrome': 'Monocromático',
+  'MONO': 'MONO',
+  'Screentone Frequency': 'Lineatura da retícula',
+  'Pick custom background color': 'Escolher cor de fundo personalizada',
+  'Custom background color picker': 'Seletor de cor de fundo personalizada',
+  'Custom background hex color': 'Cor hex de fundo personalizada',
+  'to create': 'para criar',
+  'Create Canvas': 'Criar tela',
+
+  // New Canvas presets, tabs & swatches
+  'Illustration': 'Ilustração',
+  'Manga': 'Mangá',
+  'Illustration & Screen': 'Ilustração e tela',
+  'Commercial Manga & Print': 'Mangá comercial e impressão',
+  '--Shueisha--': '--Shueisha--',
+  'Webtoon & Mobile': 'Webtoon e celular',
+  'Full HD (1080p)': 'Full HD (1080p)',
+  '4K Ultra HD': '4K Ultra HD',
+  'A4 Print (300 DPI)': 'A4 para impressão (300 DPI)',
+  'Square (1:1)': 'Quadrado (1:1)',
+  'Classic Photo (3:2)': 'Foto clássica (3:2)',
+  'Ultrawide (21:9)': 'Ultrawide (21:9)',
+  'Shueisha A (Shonen Jump)': 'Shueisha A (Shonen Jump)',
+  'Shueisha B (Young Jump)': 'Shueisha B (Young Jump)',
+  'Manga B5 Commercial': 'Mangá B5 comercial',
+  'Manga B5 Draft': 'Mangá B5 rascunho',
+  'Webtoon Episode': 'Episódio de Webtoon',
+  'Mobile Story (9:16)': 'Story para celular (9:16)',
+  'Custom Size': 'Tamanho personalizado',
+  'White': 'Branco',
+  'Warm': 'Quente',
+  'Dark': 'Escuro',
+  'Black': 'Preto',
+
+  // =========================================================================
+  // Resize Canvas Modal & Overlay (ResizeCanvasModal.tsx, CanvasResizeOverlay.tsx)
+  // =========================================================================
+  'Resize Canvas': 'Redimensionar tela',
+  'Apply Crop & Resize': 'Aplicar corte e redimensionamento',
+  'Apply Resize / Crop (Enter)': 'Aplicar redimensionamento / corte (Enter)',
+  'Drag to move panel · Double-click to reset position':
+    'Arraste para mover o painel · clique duas vezes para redefinir a posição',
+  'Collapse panel': 'Recolher painel',
+  'Hide panel while cropping on canvas': 'Ocultar painel ao cortar na tela',
+  'Canvas Bounds': 'Limites da tela',
+  'Scale Content': 'Dimensionar conteúdo',
+  'Crop or expand directly on canvas without distorting pixels.':
+    'Corta ou expande diretamente na tela sem distorcer os pixels.',
+  'Resamples and scales all artwork to new dimensions.':
+    'Reamostra e redimensiona toda a arte para as novas dimensões.',
+  'Current': 'Atual',
+  'New Dimensions': 'Novas dimensões',
+  'Width (px)': 'Largura (px)',
+  'Height (px)': 'Altura (px)',
+  'Swap Width and Height': 'Trocar largura e altura',
+  'Swap Width and Height (Landscape ⇄ Portrait)': 'Trocar largura e altura (paisagem ⇄ retrato)',
+  'Keep Aspect Ratio': 'Manter proporção',
+  'Ratio Free': 'Proporção livre',
+  'Keep aspect ratio locked (Shift also locks while dragging)':
+    'Mantém a proporção bloqueada (Shift também bloqueia ao arrastar)',
+  'Aspect ratio free (hold Shift while dragging handles to lock)':
+    'Proporção livre (mantenha Shift pressionado ao arrastar as alças para bloquear)',
+  'Free': 'Livre',
+  'Crop Frame & Anchor': 'Moldura de corte e âncora',
+  'Custom Crop': 'Corte personalizado',
+  'Drag handles on canvas to crop or expand. Drag inside to move, or drag outside to draw a new crop.':
+    'Arraste as alças na tela para cortar ou expandir. Arraste dentro para mover ou arraste fora para desenhar um novo corte.',
+  'Crop X (px)': 'Corte X (px)',
+  'Crop Y (px)': 'Corte Y (px)',
+  'Reset crop box to current canvas dimensions': 'Redefinir a caixa de corte para as dimensões atuais da tela',
+  'Reset crop frame to original canvas': 'Redefinir a moldura de corte para a tela original',
+  'Cycle crop composition guide grid': 'Alternar grade-guia de composição do corte',
+  'Grid: {mode}': 'Grade: {mode}',
+  'Crop guide: {mode} (click to cycle)': 'Guia de corte: {mode} (clique para alternar)',
+  'Thirds': 'Terços',
+  'Golden': 'Áurea',
+  'Rule of Thirds': 'Regra dos terços',
+  'Golden Ratio': 'Proporção áurea',
+  'No Grid': 'Sem grade',
+  'Snap crop frame to active selection bounds': 'Encaixar a moldura de corte nos limites da seleção ativa',
+  'Manual DPI:': 'DPI manual:',
+  'Ratio:': 'Proporção:',
+  'Top Center': 'Superior central',
+  'Middle Left': 'Meio à esquerda',
+  'Middle Right': 'Meio à direita',
+  'Bottom Center': 'Inferior central',
+  'Drag to reposition canvas frame · Double-click to apply':
+    'Arraste para reposicionar a moldura da tela · clique duas vezes para aplicar',
+  'Resample': 'Reamostrar',
+  'Resize': 'Redimensionar',
+  'Show Panel': 'Mostrar painel',
+  'Show Resize Canvas settings panel': 'Mostrar painel de configurações de redimensionamento da tela',
+  'Hide Resize Canvas settings panel': 'Ocultar painel de configurações de redimensionamento da tela',
+
+  // =========================================================================
+  // Delete / Close / Confirm / First-Time Modals
+  // =========================================================================
+  'Delete Document': 'Excluir documento',
+  'Select action': 'Selecionar ação',
+  'Remove from Recent List': 'Remover da lista de recentes',
+  'Removes entry from the studio. Keeps the file intact on disk.':
+    'Remove a entrada do estúdio. Mantém o arquivo intacto no disco.',
+  'Permanently Delete from Disk': 'Excluir permanentemente do disco',
+  'Erases file permanently from storage. Cannot be undone.':
+    'Exclui o arquivo do armazenamento de forma permanente. Não é possível desfazer.',
+  'Cancel (Esc)': 'Cancelar (Esc)',
+  'Confirm changes...': 'Confirmar alterações...',
+  'Cancel close': 'Cancelar fechamento',
+  'There are {count} canvases with unsaved changes.':
+    'Há {count} telas com alterações não salvas.',
+  'Do you want to confirm these changes before closing?':
+    'Deseja confirmar essas alterações antes de fechar?',
+  '{name} has been changed. Do you want to save it?':
+    'Houve alterações em {name}. Deseja salvá-las?',
+  'Are you sure you want to close Ink Studio?': 'Tem certeza de que deseja fechar o Ink Studio?',
+  "Don't show this message again": 'Não mostrar esta mensagem novamente',
+  'Discard changes': 'Descartar alterações',
+  'Do Not Save': 'Não salvar',
+  'Artist Profile': 'Perfil do artista',
+  'Display Name': 'Nome de exibição',
+  'Artist': 'Artista',
+  'Configures session metadata. Editable anytime in Preferences.':
+    'Configura os metadados da sessão. Pode ser editado a qualquer momento em Preferências.',
+
+  // =========================================================================
+  // Crash Recovery Modal (CrashRecoveryModal.tsx)
+  // =========================================================================
+  'Restore Unsaved Session': 'Restaurar sessão não salva',
+  'WAL Protected': 'Protegido por WAL',
+  'Close recovery dialog': 'Fechar caixa de diálogo de recuperação',
+  'Ink Studio detected an unexpected shutdown. Your progress can be restored from the recovery journal below.':
+    'O Ink Studio detectou um encerramento inesperado. Seu progresso pode ser restaurado a partir do diário de recuperação abaixo.',
+  'Sessions': 'Sessões',
+  'Session {n}': 'Sessão {n}',
+  'Untitled Document': 'Documento sem título',
+  'Document preview': 'Pré-visualização do documento',
+  'No Snapshot Preview': 'Sem pré-visualização do instantâneo',
+  'Canvas Size': 'Tamanho da tela',
+  'Resolution': 'Resolução',
+  'Layer Tree': 'Árvore de camadas',
+  '{n} Layer': '{n} camada',
+  '{n} Layers': '{n} camadas',
+  'Terminated At': 'Encerrado em',
+  'Unknown': 'Desconhecido',
+  'Previous PID': 'PID anterior',
+  'WAL journal entries intact': 'Entradas do diário WAL intactas',
+  'Discard All Sessions': 'Descartar todas as sessões',
+  'Discard All Sessions ({count})': 'Descartar todas as sessões ({count})',
+  'Permanently discard all unsaved sessions': 'Descartar permanentemente todas as sessões não salvas',
+  'Permanently discard all {count} unsaved sessions':
+    'Descartar permanentemente todas as {count} sessões não salvas',
+  'Discarding All...': 'Descartando tudo...',
+  'Discard & Start Fresh': 'Descartar e começar do zero',
+  'Discarding...': 'Descartando...',
+  'Restore Session': 'Restaurar sessão',
+  'Restoring Canvas...': 'Restaurando tela...',
+  'colorMode::color': 'Cor',
+  'colorMode::grayscale': 'Tons de cinza',
+  'colorMode::monochrome': 'Monocromático',
+
+  // =========================================================================
+  // About Modal, Update Modal, Update Toast, Changelog & Updater Service
+  // =========================================================================
+  'About Ink Studio': 'Sobre o Ink Studio',
+  'Close about dialog': 'Fechar caixa de diálogo Sobre',
+  "Drawing software that doesn't charge you rent.": 'Software de desenho que não cobra aluguel de você.',
+  "Built by Sora because paying a monthly subscription just to draw lines on a screen got old. It opens PSD and CSP files, loads .sut brushes, handles layers, manga tools, and multiplayer, and mostly behaves itself when you aren't looking.":
+    'Criado por Sora porque pagar uma assinatura mensal só para traçar linhas em uma tela já cansou. Abre arquivos PSD e CSP, carrega pincéis .sut, cuida de camadas, ferramentas de mangá e multijogador e, na maior parte do tempo, se comporta bem quando você não está olhando.',
+  'No accounts, no telemetry, no forced AI slop, no cloud launcher eating your RAM. Hit Ctrl+S anyway. All software is held together by spite and duct tape.':
+    'Sem contas, sem telemetria, sem IA genérica empurrada à força, sem launcher na nuvem devorando sua RAM. Mesmo assim, aperte Ctrl+S. Todo software é mantido na base da teimosia e da fita adesiva.',
+  'Build': 'Build',
+  'Desktop': 'Desktop',
+  'Web': 'Web',
+  'License': 'Licença',
+  'Stack': 'Tecnologias',
+  "What's New in v{version}": 'Novidades da v{version}',
+  'Updates': 'Atualizações',
+  'Check for Ink Studio updates': 'Verificar atualizações do Ink Studio',
+  'Report a Bug': 'Relatar um bug',
+  'Copy version info': 'Copiar informações da versão',
+  'Copied': 'Copiado',
+  'Copied version info': 'Informações da versão copiadas',
+  'Failed to copy version info': 'Não foi possível copiar as informações da versão',
+  '© 2026 Sora · Provided as-is, no warranty.': '© 2026 Sora · Fornecido no estado em que se encontra, sem garantia.',
+
+  // Changelog headings
+  'changelog::New': 'Novidades',
+  'changelog::Improvements': 'Melhorias',
+  'changelog::Bug Fixes': 'Correções de bugs',
+  'changelog::Other': 'Outros',
+  'changelog::Added': 'Adicionado',
+  'changelog::Changed': 'Alterado',
+  'changelog::Fixed': 'Corrigido',
+  'changelog::Changes': 'Alterações',
+  'changelog::Fixes': 'Correções',
+
+  // Update Modal & Toast & Updater Service
+  'Software Update': 'Atualização de software',
+  'Version Update': 'Atualização de versão',
+  'Close update modal': 'Fechar caixa de diálogo de atualização',
+  'Checking for updates...': 'Verificando atualizações...',
+  'Current version: v{version}': 'Versão atual: v{version}',
+  'Ink Studio is up to date': 'O Ink Studio está atualizado',
+  'v{version} is the latest available version.': 'A v{version} é a versão mais recente disponível.',
+  'Check Again': 'Verificar novamente',
+  'Release Notes': 'Notas da versão',
+  'Bug fixes and performance improvements.': 'Correções de bugs e melhorias de desempenho.',
+  'Skip This Version': 'Pular esta versão',
+  'Later': 'Mais tarde',
+  'Download & Install': 'Baixar e instalar',
+  'Confirm Restart Before Installing': 'Confirmar reinício antes de instalar',
+  'Active Work Detected': 'Trabalho ativo detectado',
+  'You have unsaved changes and an active multiplayer session — save your work before installing, because Ink Studio will restart.':
+    'Você tem alterações não salvas e uma sessão de colaboração ativa — salve seu trabalho antes de instalar, pois o Ink Studio será reiniciado.',
+  'You have unsaved changes — save your work before installing, because Ink Studio will restart.':
+    'Você tem alterações não salvas — salve seu trabalho antes de instalar, pois o Ink Studio será reiniciado.',
+  'You have an active multiplayer session — save your work before installing, because Ink Studio will restart.':
+    'Você tem uma sessão de colaboração ativa — salve seu trabalho antes de instalar, pois o Ink Studio será reiniciado.',
+  'Save First': 'Salvar primeiro',
+  'Install & Restart Anyway': 'Instalar e reiniciar mesmo assim',
+  'Downloading update...': 'Baixando atualização...',
+  'Installing update & restarting...': 'Instalando atualização e reiniciando...',
+  'Please keep Ink Studio open until the update completes.':
+    'Mantenha o Ink Studio aberto até a atualização ser concluída.',
+  'Update check failed': 'Falha ao verificar atualização',
+  'Unable to reach the update server.': 'Não foi possível acessar o servidor de atualizações.',
+  'Installed version: v{version}': 'Versão instalada: v{version}',
+  'Retry': 'Tentar novamente',
+  'Update Available': 'Atualização disponível',
+  'A new version of Ink Studio is ready to install':
+    'Uma nova versão do Ink Studio está pronta para instalar',
+  'View & Install': 'Ver e instalar',
+  'Dismiss update notification': 'Dispensar notificação de atualização',
+  'Dismiss notification': 'Dispensar notificação',
+  'Update v{version} is available': 'A atualização v{version} está disponível',
+  'Unable to check for updates': 'Não foi possível verificar atualizações',
+  'Update check failed: {message}': 'Falha ao verificar atualização: {message}',
+  'No pending update found. Please check for updates again.':
+    'Nenhuma atualização pendente encontrada. Verifique as atualizações novamente.',
+  'Update installed — please restart Ink Studio to apply it':
+    'Atualização instalada — reinicie o Ink Studio para aplicá-la',
+  'Failed to download and install update': 'Não foi possível baixar e instalar a atualização',
+  'Update failed: {message}': 'Falha na atualização: {message}',
+
+  // =========================================================================
+  // Focus Mode HUDs (src/components/focus/*)
+  // =========================================================================
+  'Focus Mode HUD Settings': 'Configurações dos HUDs do modo foco',
+  'Focus Mode HUD Options': 'Opções dos HUDs do modo foco',
+  'Focus Mode HUDs': 'HUDs do modo foco',
+  'Customize Focus Mode HUDs': 'Personalizar HUDs do modo foco',
+  'Close Focus HUD Options': 'Fechar opções do HUD do modo foco',
+  'Atelier HUD': 'HUD do ateliê',
+  'Pure Canvas': 'Tela pura',
+  'Tool Rail': 'Barra de ferramentas',
+  'Brush Sliders HUD': 'HUD de controles do pincel',
+  'Quick Action Dock': 'Área de ações rápidas',
+  'Floating Color Wheel': 'Roda de cores flutuante',
+  'Hide Top Header Bar': 'Ocultar barra de cabeçalho superior',
+  'Auto-Fade While Drawing': 'Esmaecer automaticamente ao desenhar',
+  'Reset HUD Positions': 'Redefinir posições dos HUDs',
+  'Focus HUD positions reset': 'Posições dos HUDs do modo foco redefinidas',
+  'Exit Focus': 'Sair do foco',
+  'Exit Focus Mode (Tab)': 'Sair do modo foco (Tab)',
+
+  // Focus Tool Rail
+  'Focus Tool Rail': 'Barra de ferramentas do modo foco',
+  'Drag to move Tool Rail · Double-click to snap back':
+    'Arraste para mover a barra de ferramentas · clique duas vezes para voltar ao lugar',
+  'Brush (B)': 'Pincel (B)',
+  'Eraser (E)': 'Borracha (E)',
+  'Eyedropper (I)': 'Conta-gotas (I)',
+  'Fill (G)': 'Preenchimento (G)',
+  'Gradient (Shift+G)': 'Degradê (Shift+G)',
+  'Marquee (M)': 'Seleção retangular (M)',
+  'Lasso (L)': 'Laço (L)',
+  'Bézier Pen (P)': 'Caneta Bézier (P)',
+  'Shapes (U)': 'Formas (U)',
+  'Liquify (J)': 'Liquefazer (J)',
+  'Retouch (S)': 'Retoque (S)',
+  'Transform (Ctrl+T)': 'Transformar (Ctrl+T)',
+  'Primary: {color}': 'Principal: {color}',
+  'Primary color swatch': 'Amostra da cor principal',
+  'Secondary: {color} (X to swap)': 'Secundária: {color} (X para trocar)',
+  'Swap colors': 'Trocar cores',
+
+  // Focus Brush Sliders HUD
+  'Focus Brush Controls': 'Controles do pincel do modo foco',
+  'Drag to move Brush Controls · Double-click to snap back':
+    'Arraste para mover os controles do pincel · clique duas vezes para voltar ao lugar',
+  'Expand Brush Controls': 'Expandir controles do pincel',
+  'Collapse Brush Controls': 'Recolher controles do pincel',
+  'Brush Opacity': 'Opacidade do pincel',
+  'Brush Flow': 'Fluxo do pincel',
+  'Flow / Ink': 'Fluxo / tinta',
+  'Tool Strength': 'Intensidade da ferramenta',
+  'Undo (Ctrl+Z)': 'Desfazer (Ctrl+Z)',
+  'Redo (Ctrl+Y)': 'Refazer (Ctrl+Y)',
+  'Brush Tool': 'Ferramenta Pincel',
+  'Eraser Tool': 'Ferramenta Borracha',
+
+  // Focus Quick Action Dock
+  'Focus Quick Actions': 'Ações rápidas do modo foco',
+  'Drag to move Quick Action Dock · Double-click to recenter':
+    'Arraste para mover a área de ações rápidas · clique duas vezes para recentralizar',
+  'Customize Quick Action Dock': 'Personalizar área de ações rápidas',
+  'Customize Focus Quick Actions': 'Personalizar ações rápidas do modo foco',
+  'Customize Quick Actions': 'Personalizar ações rápidas',
+  'Reset to default focus actions': 'Redefinir para as ações padrão do modo foco',
+  'Close customize popover': 'Fechar pop-up de personalização',
+  'Active ({count})': 'Ativas ({count})',
+  'Move left': 'Mover para a esquerda',
+  'Move right': 'Mover para a direita',
+  'Available Commands': 'Comandos disponíveis',
+
+  // Focus Floating Color Card
+  'Focus Color Wheel': 'Roda de cores do modo foco',
+  'Drag to move Color Wheel · Double-click to snap back':
+    'Arraste para mover a roda de cores · clique duas vezes para voltar ao lugar',
+  'Expand Color Wheel': 'Expandir roda de cores',
+  'Collapse Color Wheel': 'Recolher roda de cores',
+  'Hide Floating Color Wheel': 'Ocultar roda de cores flutuante',
+  'Hide Color Wheel in Focus Mode': 'Ocultar roda de cores no modo foco',
+  'Primary Color: {color}': 'Cor principal: {color}',
+  'Select Primary Color': 'Selecionar cor principal',
+  'Secondary Color: {color}': 'Cor secundária: {color}',
+  'Select Secondary Color': 'Selecionar cor secundária',
+  'Swap Primary & Secondary Colors (X)': 'Trocar cores principal e secundária (X)',
+  'Pick recent color {color}': 'Escolher cor recente {color}',
+
+  // =========================================================================
+  // Canvas Viewport HUD (CanvasViewportHud.tsx)
+  // =========================================================================
+  'Size {size}px': 'Tamanho {size}px',
+  'Hard {value}%': 'Dureza {value}%',
+  'Quick Palette': 'Paleta rápida',
+  'Drop 3D model (.glb, .gltf, .obj) to load':
+    'Solte um modelo 3D (.glb, .gltf, .obj) para carregar',
+  'Drop image to import as layer': 'Solte uma imagem para importar como camada',
+  'Drop 3D model (.glb, .gltf, .obj) or image':
+    'Solte um modelo 3D (.glb, .gltf, .obj) ou uma imagem',
+
+  // =========================================================================
+  // Document Lifecycle, App Close, File Dialogs, Save Manager & External Drop
+  // =========================================================================
+  'Failed to close window': 'Não foi possível fechar a janela',
+  'File': 'Arquivo',
+  'Save dialog is not available in this environment':
+    'A caixa de diálogo de salvamento não está disponível neste ambiente',
+  'Save dialog was not available': 'A caixa de diálogo de salvamento não estava disponível',
+  'Export Image As': 'Exportar imagem como',
+  'Ink Studio & Image Files': 'Arquivos do Ink Studio e imagens',
+  'Ink Studio Project': 'Projeto do Ink Studio',
+  'Ink Studio Project (*.ink)': 'Projeto do Ink Studio (*.ink)',
+  'Photoshop Document with Layers': 'Documento do Photoshop com camadas',
+  'Photoshop Document with Layers (*.psd)': 'Documento do Photoshop com camadas (*.psd)',
+  'PNG Image': 'Imagem PNG',
+  'PNG Image (*.png)': 'Imagem PNG (*.png)',
+  'JPEG Image': 'Imagem JPEG',
+  'JPEG Image (*.jpg, *.jpeg)': 'Imagem JPEG (*.jpg, *.jpeg)',
+  'WebP Image': 'Imagem WebP',
+  'WebP Image (*.webp)': 'Imagem WebP (*.webp)',
+  'Encoding {format}...': 'Codificando {format}...',
+  'Export complete': 'Exportação concluída',
+  'Legacy .sora format is read-only. Save as .ink instead.':
+    'O formato legado .sora é somente leitura. Salve como .ink.',
+  'No valid file handle or disk path to save to': 'Não há identificador de arquivo nem caminho de disco válido para salvar',
+  'Write permission denied for file handle': 'Permissão de gravação negada para o identificador do arquivo',
+
+  // .ink Serialization & Parsing (inkSerialize.ts, inkParse.ts)
+  'Preparing project metadata...': 'Preparando metadados do projeto...',
+  'Generating preview thumbnail...': 'Gerando miniatura de pré-visualização...',
+  'Saving tiles ({done}/{total})...': 'Salvando blocos ({done}/{total})...',
+  'Saving layer masks ({done}/{total})...': 'Salvando máscaras de camada ({done}/{total})...',
+  'Saving time-lapse frames ({done}/{total})...':
+    'Salvando quadros do time-lapse ({done}/{total})...',
+  'Finalizing .ink archive...': 'Finalizando arquivo .ink...',
+  'Saved successfully': 'Salvo com sucesso',
+  'Invalid .ink project: expected binary ZIP container':
+    'Projeto .ink inválido: era esperado um contêiner ZIP binário',
+  'Unpacking {label} container...': 'Descompactando contêiner {label}...',
+  'Unsafe archive path in {label} file: "{name}"':
+    'Caminho inseguro no arquivo {label}: "{name}"',
+  'Invalid {label} project: missing manifest.json':
+    'Projeto {label} inválido: manifest.json ausente',
+  'Invalid {label} project: manifest.json exceeds size limit':
+    'Projeto {label} inválido: manifest.json excede o limite de tamanho',
+  'Invalid {label} dimensions: {width}x{height}':
+    'Dimensões inválidas no projeto {label}: {width}x{height}',
+  'Invalid {label} manifest: missing layers array':
+    'Manifesto {label} inválido: array "layers" ausente',
+  'Invalid {label} project: tile count {count} exceeds limit':
+    'Projeto {label} inválido: o número de blocos ({count}) excede o limite',
+  'Invalid tile coordinates in {label} archive: {path}':
+    'Coordenadas de bloco inválidas no arquivo {label}: {path}',
+  'Loading tiles ({done}/{total})...': 'Carregando blocos ({done}/{total})...',
+  'Invalid {label} project: time-lapse frame count {count} exceeds limit':
+    'Projeto {label} inválido: o número de quadros do time-lapse ({count}) excede o limite',
+  'Unsafe time-lapse frame path in {label} archive: "{path}"':
+    'Caminho de quadro do time-lapse inseguro no arquivo {label}: "{path}"',
+  'Invalid {label} project: time-lapse frame "{path}" exceeds 8 MB size limit':
+    'Projeto {label} inválido: o quadro do time-lapse "{path}" excede o limite de 8 MB',
+  'Loading time-lapse frames ({done}/{total})...':
+    'Carregando quadros do time-lapse ({done}/{total})...',
+  'Project loaded': 'Projeto carregado',
+
+  // Document Lifecycle Manager toasts, progress & dialogs
+  'layer': 'camada',
+  'Kept collaborators\' changes on {count} overlapping tile(s)': 'Alterações dos colaboradores mantidas em {count} bloco(s) sobreposto(s)',
+  'Viewers have read-only access': 'Espectadores têm acesso somente leitura',
+  'Cannot delete the only raster layer': 'Não é possível excluir a única camada raster',
+  'Deleted layer "{name}"': 'Camada "{name}" excluída',
+  'Copied layer "{name}"': 'Camada "{name}" copiada',
+  'Clipboard is empty': 'A área de transferência está vazia',
+  'Pasted into "{name}"': 'Colado em "{name}"',
+  'Paste "{name}"': 'Colar "{name}"',
+  'Pasted "{name}" from file': 'Imagem "{name}" colada de arquivo',
+  'Paste Image Failed': 'Falha ao colar imagem',
+  'Failed to paste image from file: {error}': 'Não foi possível colar a imagem do arquivo: {error}',
+  'Switched to {name}': 'Alternado para {name}',
+  'Created {name}': 'Criado: {name}',
+  'Crop / Resize Canvas ({width} × {height})': 'Cortar / redimensionar tela ({width} × {height})',
+  'Resize Canvas ({width} × {height})': 'Redimensionar tela ({width} × {height})',
+  'Canvas resized to {width} × {height} px': 'Tela redimensionada para {width} × {height} px',
+  'Saved to {name}': 'Salvo em {name}',
+  'Saved as {name}': 'Salvo como {name}',
+  'Save Failed': 'Falha ao salvar',
+  'Failed to save file.': 'Não foi possível salvar o arquivo.',
+  'Exported image to {name}': 'Imagem exportada para {name}',
+  'Export Failed': 'Falha na exportação',
+  'Failed to export image.': 'Não foi possível exportar a imagem.',
+  'Loading {name}...': 'Carregando {name}...',
+  'Importing Brush: {name}...': 'Importando pincel: {name}...',
+  'Imported brush "{name}"': 'Pincel "{name}" importado',
+  'Failed to import brush file.': 'Não foi possível importar o arquivo de pincel.',
+  'Importing Color Set: {name}...': 'Importando conjunto de cores: {name}...',
+  'Imported color set "{name}" ({count} colors)':
+    'Conjunto de cores "{name}" importado ({count} cores)',
+  'Failed to import color set file.': 'Não foi possível importar o arquivo de conjunto de cores.',
+  'Importing 3D model "{name}" into 3D stage...':
+    'Importando modelo 3D "{name}" para o palco 3D...',
+  'Migrating time-lapse to local storage ({count} frame)...':
+    'Migrando time-lapse para o armazenamento local ({count} quadro)...',
+  'Migrating time-lapse to local storage ({count} frames)...':
+    'Migrando time-lapse para o armazenamento local ({count} quadros)...',
+  'Migrating time-lapse to local storage ({done}/{total})...':
+    'Migrando time-lapse para o armazenamento local ({done}/{total})...',
+  'Opened {name}': 'Aberto: {name}',
+  'Opened {name} — time-lapse resumed': 'Aberto: {name} — time-lapse retomado',
+  'Opened {name} — time-lapse resumed ({count} frames)':
+    'Aberto: {name} — time-lapse retomado ({count} quadros)',
+  'Migrated legacy {name} (read-only) — save as .ink':
+    'Formato legado migrado: {name} (somente leitura) — salve como .ink',
+  'Imported "{name}" (Notice: {notice})': 'Pincel "{name}" importado (aviso: {notice})',
+  'Imported "{name}" with {count} CSP import notices — check inspector':
+    'Pincel "{name}" importado com {count} avisos de importação do CSP — verifique o inspetor',
+  'Could Not Open File': 'Não foi possível abrir o arquivo',
+  'Could not open "{name}".': 'Não foi possível abrir "{name}".',
+  'Unsupported or corrupted file.': 'Arquivo não compatível ou corrompido.',
+  'File could not be read.': 'Não foi possível ler o arquivo.',
+  'Permission denied to open "{title}"': 'Permissão negada para abrir "{title}"',
+  'Cannot reopen "{title}" directly — select the file to open':
+    'Não é possível reabrir "{title}" diretamente — selecione o arquivo a ser aberto',
+  'Session restored from crash': 'Sessão restaurada após encerramento inesperado',
+  'Restored "{name}" ({strokes} strokes, {mutations} mutations recovered)':
+    'Documento "{name}" restaurado ({strokes} traços e {mutations} alterações recuperados)',
+  'Recovery Failed': 'Falha na recuperação',
+  'Failed to restore crashed session.': 'Não foi possível restaurar a sessão encerrada inesperadamente.',
+  'Crashed session discarded': 'Sessão encerrada inesperadamente descartada',
+  'Discarded all {count} crashed sessions':
+    'Todas as {count} sessões encerradas inesperadamente foram descartadas',
+  'Discarded {discarded} of {total} crashed sessions':
+    '{discarded} de {total} sessões encerradas inesperadamente foram descartadas',
+  'Page reload blocked to protect unsaved artwork':
+    'Recarregamento da página bloqueado para proteger a arte não salva',
+  'Page reload is disabled in Ink Studio': 'O recarregamento da página está desativado no Ink Studio',
+
+  // External File Drop (useExternalFileDrop.ts)
+  ', ': ', ',
+  '{count} skipped': 'ignorados: {count}',
+  'max {max} per drop': 'máx. {max} por vez',
+  'Imported {count} image as layer': '{count} imagem importada como camada',
+  'Imported {count} image as layer ({notes})':
+    '{count} imagem importada como camada ({notes})',
+  'Imported {count} images as layers': '{count} imagens importadas como camadas',
+  'Imported {count} images as layers ({notes})':
+    '{count} imagens importadas como camadas ({notes})',
+  'Imported "{name}" as layer': 'Importado como camada: "{name}"',
+  '3D model exceeds 250 MB limit.': 'O modelo 3D excede o limite de 250 MB.',
+  'Image exceeds 100 MB limit.': 'A imagem excede o limite de 100 MB.',
+  'Failed to read dropped 3D model file.': 'Não foi possível ler o arquivo de modelo 3D arrastado.',
+  'Failed to import dropped 3D model.': 'Não foi possível importar o modelo 3D arrastado.',
+  'Failed to read dropped image file.': 'Não foi possível ler o arquivo de imagem arrastado.',
+  'Failed to import dropped image.': 'Não foi possível importar a imagem arrastada.',
+  'Unsupported file type. Drop .glb, .gltf, .obj 3D models or PNG, JPG, WebP, GIF, BMP, SVG images.':
+    'Tipo de arquivo não compatível. Solte modelos 3D .glb, .gltf ou .obj, ou imagens PNG, JPG, WebP, GIF, BMP ou SVG.',
+  'Unsupported file type. Drop a .glb, .gltf, or .obj 3D model.':
+    'Tipo de arquivo não compatível. Solte um modelo 3D .glb, .gltf ou .obj.',
+  'Unsupported file type. Drop PNG, JPG, WebP, GIF, BMP, or SVG images.':
+    'Tipo de arquivo não compatível. Solte imagens PNG, JPG, WebP, GIF, BMP ou SVG.',
+
+  // Contextual homonym disambiguations
+  'dpiPreset::Screen': 'Tela',
+  'aspectRatio::Free': 'Livre',
+  // Dock panel shortcuts & Focus Mode floating windows
+  'Show in Focus Mode': 'Mostrar no modo foco',
+  'Keep this window on screen while Focus Mode hides the other palettes': 'Mantém esta janela na tela enquanto o modo foco oculta as outras paletas',
+  'Assign Shortcut...': 'Atribuir atalho...',
+  'Panel Shortcut': 'Atalho do painel',
+  'Show/Hide Panel': 'Mostrar/ocultar painel',
+  '{panel} panel hidden': 'Painel {panel} oculto',
+  '{panel} panel shown': 'Painel {panel} visível',
+  'Panels': 'Painéis',
+  'Hide the panel, or bring it back where it was': 'Oculta o painel ou o devolve ao lugar onde estava',
+  'Show/Hide Tool Panel': 'Mostrar/ocultar painel de ferramentas',
+  'Show/Hide Sub Tool Panel': 'Mostrar/ocultar painel de subferramentas',
+  'Show/Hide Tool Property Panel': 'Mostrar/ocultar painel de propriedades da ferramenta',
+  'Show/Hide Brush Size Panel': 'Mostrar/ocultar painel de tamanho do pincel',
+  'Show/Hide Navigator Panel': 'Mostrar/ocultar painel do navegador',
+  'Show/Hide References Panel': 'Mostrar/ocultar painel de referências',
+  'Show/Hide 3D Studio Panel': 'Mostrar/ocultar painel do Estúdio 3D',
+  'Show/Hide Info Panel': 'Mostrar/ocultar painel de informações',
+  'Show/Hide Color Wheel Panel': 'Mostrar/ocultar painel da roda de cores',
+  'Show/Hide Color Sliders Panel': 'Mostrar/ocultar painel de controles de cor',
+  'Show/Hide Color Sets Panel': 'Mostrar/ocultar painel de conjuntos de cores',
+  'Show/Hide Color History Panel': 'Mostrar/ocultar painel de histórico de cores',
+  'Show/Hide Layer Panel': 'Mostrar/ocultar painel de camadas',
+  'Show/Hide History Panel': 'Mostrar/ocultar painel de histórico',
+  'Show/Hide Quick Access Panel': 'Mostrar/ocultar painel de acesso rápido',
+  'Show/Hide Auto Action Panel': 'Mostrar/ocultar painel de ações automáticas',
+};

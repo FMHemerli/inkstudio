@@ -18,6 +18,7 @@ type TranslatedLanguage = Exclude<ResolvedLanguage, 'en'>;
 const DICTIONARY_IMPORTERS: Record<TranslatedLanguage, () => Promise<TranslationDictionary>> = {
   ja: () => import('./ja').then((mod) => mod.JA_DICTIONARY),
   es: () => import('./es').then((mod) => mod.ES_DICTIONARY),
+  pt: () => import('./pt').then((mod) => mod.PT_DICTIONARY),
 };
 
 const loadedDictionaries = new Map<TranslatedLanguage, TranslationDictionary>();
@@ -52,6 +53,10 @@ export function registerEsDictionary(dict: TranslationDictionary): void {
   registerDictionary('es', dict);
 }
 
+export function registerPtDictionary(dict: TranslationDictionary): void {
+  registerDictionary('pt', dict);
+}
+
 export async function ensureLanguageLoaded(
   lang: ResolvedLanguage = currentState.resolved
 ): Promise<void> {
@@ -72,6 +77,7 @@ export const VALID_APP_LANGUAGES: ReadonlySet<AppLanguage> = new Set<AppLanguage
   'en',
   'ja',
   'es',
+  'pt',
 ]);
 
 export const DEFAULT_APP_LANGUAGE: AppLanguage = 'auto';
@@ -102,7 +108,7 @@ function isTestRuntime(): boolean {
 }
 
 export function sanitizeAppLanguage(raw: unknown): AppLanguage {
-  if (raw === 'auto' || raw === 'en' || raw === 'ja' || raw === 'es') {
+  if (raw === 'auto' || raw === 'en' || raw === 'ja' || raw === 'es' || raw === 'pt') {
     return raw;
   }
   if (typeof raw === 'string') {
@@ -121,6 +127,16 @@ export function sanitizeAppLanguage(raw: unknown): AppLanguage {
       lower === 'castellano'
     ) {
       return 'es';
+    }
+    if (
+      lower === 'pt' ||
+      lower.startsWith('pt-') ||
+      lower.startsWith('pt_') ||
+      lower === 'portuguese' ||
+      lower === 'portugues' ||
+      lower === 'português'
+    ) {
+      return 'pt';
     }
     if (lower === 'en' || lower.startsWith('en-') || lower === 'english') {
       return 'en';
@@ -163,6 +179,9 @@ export function detectSystemLanguage(
     if (normalized === 'es' || normalized.startsWith('es-') || normalized.startsWith('es_')) {
       return 'es';
     }
+    if (normalized === 'pt' || normalized.startsWith('pt-') || normalized.startsWith('pt_')) {
+      return 'pt';
+    }
     if (normalized === 'en' || normalized.startsWith('en-') || normalized.startsWith('en_')) {
       return 'en';
     }
@@ -176,6 +195,7 @@ export function resolveLanguage(
 ): ResolvedLanguage {
   if (preference === 'ja') return 'ja';
   if (preference === 'es') return 'es';
+  if (preference === 'pt') return 'pt';
   if (preference === 'en') return 'en';
   return detectSystemLanguage(overrideNavigatorLanguages);
 }
@@ -325,6 +345,7 @@ export function td(value: string, context?: string, langOverride?: ResolvedLangu
 export function getLocaleTag(lang: ResolvedLanguage = currentState.resolved): string {
   if (lang === 'ja') return 'ja-JP';
   if (lang === 'es') return 'es-ES';
+  if (lang === 'pt') return 'pt-BR';
   return 'en-US';
 }
 
@@ -408,7 +429,7 @@ export function isImeComposing(e: ImeKeyboardEventLike | null | undefined): bool
 }
 
 /**
- * Reactive React hook returning the active resolved language (`'en' | 'ja' | 'es'`).
+ * Reactive React hook returning the active resolved language (`'en' | 'ja' | 'es' | 'pt'`).
  */
 export function useLanguage(): ResolvedLanguage {
   return useSyncExternalStore(
@@ -419,7 +440,7 @@ export function useLanguage(): ResolvedLanguage {
 }
 
 /**
- * Reactive React hook returning the user's language setting (`'auto' | 'en' | 'ja' | 'es'`).
+ * Reactive React hook returning the user's language setting (`'auto' | 'en' | 'ja' | 'es' | 'pt'`).
  */
 export function useLanguagePreference(): AppLanguage {
   return useSyncExternalStore(
@@ -434,6 +455,7 @@ export interface I18nHookValue {
   readonly languagePreference: AppLanguage;
   readonly isJapanese: boolean;
   readonly isSpanish: boolean;
+  readonly isPortuguese: boolean;
   readonly t: (key: string, params?: TranslationParams, langOverride?: ResolvedLanguage) => string;
   readonly tc: (
     context: string,
@@ -465,6 +487,7 @@ function getI18nBundleSnapshot(): I18nHookValue {
     languagePreference: pref,
     isJapanese: lang === 'ja',
     isSpanish: lang === 'es',
+    isPortuguese: lang === 'pt',
     t: (key: string, params?: TranslationParams, langOverride?: ResolvedLanguage) =>
       t(key, params, langOverride ?? lang),
     tc: (context: string, key: string, params?: TranslationParams, langOverride?: ResolvedLanguage) =>

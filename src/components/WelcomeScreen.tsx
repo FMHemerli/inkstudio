@@ -83,13 +83,14 @@ export const WELCOME_QUICK_PRESETS: readonly WelcomeQuickPreset[] = [
   },
 ] as const;
 
-/** Order the language toggle cycles through (English → Spanish → Japanese → …). */
-const LANGUAGE_CYCLE: readonly ResolvedLanguage[] = ['en', 'es', 'ja'];
+/** Order the language toggle cycles through (English → Spanish → Portuguese → Japanese → …). */
+const LANGUAGE_CYCLE: readonly ResolvedLanguage[] = ['en', 'es', 'pt', 'ja'];
 
 /** Short badge shown on the toggle for each UI language. */
 const LANGUAGE_SHORT_LABELS: Record<ResolvedLanguage, string> = {
   en: 'EN',
   es: 'ES',
+  pt: 'PT',
   ja: '日本語',
 };
 
@@ -97,6 +98,7 @@ const LANGUAGE_SHORT_LABELS: Record<ResolvedLanguage, string> = {
 const LANGUAGE_NATIVE_LABELS: Record<ResolvedLanguage, string> = {
   en: 'English',
   es: 'Español',
+  pt: 'Português (Brasil)',
   ja: '日本語',
 };
 
