@@ -1089,12 +1089,17 @@ mod win_host {
                                 });
                                 return false;
                             }
+                            let mk = hit_test.try_modifier_keys();
                             nav_tx.push(NativeNavEvent::GestureMove {
                                 phys_x: px,
                                 phys_y: py,
-                                // Alt or Ctrl snaps rotation to 15° (matching useCanvasNavigation.ts);
-                                // Shift is the Rotate trigger itself (Space+Shift+Drag / Middle+Shift+Drag).
-                                snap_15_deg: is_vk_pressed(VK_MENU) || is_vk_pressed(VK_CONTROL),
+                                // Alt or Ctrl snaps rotation to 15° (matching useCanvasNavigation.ts),
+                                // unless that modifier itself is bound to trigger Rotate (e.g. Alt+Space).
+                                snap_15_deg: mk.should_snap_rotation_15_deg(
+                                    is_vk_pressed(VK_SPACE),
+                                    is_vk_pressed(VK_CONTROL),
+                                    is_vk_pressed(VK_MENU),
+                                ),
                                 timestamp_ms: now_ms,
                             });
                             return false;

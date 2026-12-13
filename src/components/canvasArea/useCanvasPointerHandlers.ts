@@ -1508,7 +1508,8 @@ export function useCanvasPointerHandlers({
     if (
       resolved.slot !== 'space' &&
       resolved.slot !== 'shiftSpace' &&
-      resolved.slot !== 'ctrlSpace'
+      resolved.slot !== 'ctrlSpace' &&
+      resolved.slot !== 'altSpace'
     ) {
       return false;
     }
