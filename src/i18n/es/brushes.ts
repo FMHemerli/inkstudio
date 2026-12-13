@@ -1507,15 +1507,22 @@ export const ES_BRUSHES: TranslationDictionary = {
   'Paint Unfilled Area': 'Pintar las zonas sin rellenar',
   'Paint Unfilled': 'Pintar sin rellenar',
   'Lasso Fill': 'Relleno con lazo',
+  'Lasso Erase': 'Borrado con lazo',
   'Draw a lasso around complex line art to fill all closed areas inside without affecting the background':
     'Dibuja un lazo alrededor de un lineart complejo para rellenar todas las zonas cerradas de su interior sin afectar al fondo',
   'Brush over outlines to fill only tiny enclosed unfilled corners and crevices':
     'Pasa el pincel sobre los contornos para rellenar solo las esquinas y rendijas cerradas que quedaron sin rellenar',
   'Draw a freehand shape to fill directly':
     'Dibuja una forma a mano alzada para rellenarla directamente',
+  'Draw a freehand shape to erase directly inside the enclosed area':
+    'Dibuja una forma a mano alzada para borrar directamente el área interior',
+  'Draw a freehand lasso to erase inside the enclosed area':
+    'Dibuja un lazo a mano alzada para borrar el área interior',
   'Transparent (Erase)': 'Transparente (borrar)',
   'Draw a closed shape on canvas to fill. Press Esc to cancel.':
     'Dibuja una forma cerrada en el lienzo para rellenarla. Pulsa Esc para cancelar.',
+  'Draw a closed shape on canvas to erase. Press Esc to cancel.':
+    'Dibuja una forma cerrada en el lienzo para borrarla. Pulsa Esc para cancelar.',
   'Refer Source': 'Origen de la referencia',
   Reference: 'Referencia',
   'Target Area': 'Zona de destino',

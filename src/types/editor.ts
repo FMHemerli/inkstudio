@@ -847,6 +847,7 @@ export type FillMethod =
   | 'refer-active'
   | 'refer-reference'
   | 'lasso'
+  | 'lasso-erase'
   | 'enclose-and-fill'
   | 'paint-unfilled';
 

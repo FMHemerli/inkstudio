@@ -1507,15 +1507,22 @@ export const JA_BRUSHES: TranslationDictionary = {
   'Paint Unfilled Area': '塗り残し部分に塗る',
   'Paint Unfilled': '塗り残し塗り',
   'Lasso Fill': '投げなわ塗り',
+  'Lasso Erase': '投げなわ消去',
   'Draw a lasso around complex line art to fill all closed areas inside without affecting the background':
     '複雑な線画を投げなわで囲み、背景を塗らずに閉じた内側領域を一括で塗りつぶします',
   'Brush over outlines to fill only tiny enclosed unfilled corners and crevices':
     '線画の上をなぞって、細かい角や隙間の塗り残し部分だけを塗りつぶします',
   'Draw a freehand shape to fill directly':
     'フリーハンドで囲んだ範囲をそのまま塗りつぶします',
+  'Draw a freehand shape to erase directly inside the enclosed area':
+    'フリーハンドで囲んだ範囲の内側をそのまま消去します',
+  'Draw a freehand lasso to erase inside the enclosed area':
+    'フリーハンドの投げなわで囲んだ範囲の内側を消去します',
   'Transparent (Erase)': '透明色（消去）',
   'Draw a closed shape on canvas to fill. Press Esc to cancel.':
     'キャンバス上に閉じた形を描くと塗りつぶします。Esc でキャンセル。',
+  'Draw a closed shape on canvas to erase. Press Esc to cancel.':
+    'キャンバス上に閉じた形を描くと消去します。Esc でキャンセル。',
   'Refer Source': '参照先',
   Reference: '参照',
   'Target Area': '塗り対象',

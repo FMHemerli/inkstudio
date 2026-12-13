@@ -638,6 +638,11 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
                     label: 'Lasso Fill',
                     title: 'Draw a freehand shape to fill directly',
                   },
+                  {
+                    id: 'lasso-erase',
+                    label: 'Lasso Erase',
+                    title: 'Draw a freehand shape to erase directly inside the enclosed area',
+                  },
                 ] as const
               ).map((m) => (
                 <button
@@ -655,7 +660,7 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
                 </button>
               ))}
             </div>
-            {method === 'lasso' ? (
+            {method === 'lasso' || method === 'lasso-erase' ? (
               <div className="space-y-2.5 pt-1 border-t border-ui-subtle">
                 <CompactSlider
                   label={t('Opacity')}
@@ -669,12 +674,24 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
                 />
                 <ToggleSwitch
                   size="xs"
-                  label={t('Transparent (Erase)')}
-                  checked={isTransparentColor}
-                  onChange={() => toolStoreActions.toggleTransparentColor()}
+                  label={t('Anti-Alias')}
+                  checked={fillSettings.antiAlias ?? true}
+                  onChange={(checked) =>
+                    toolStoreActions.updateFillSettings({ antiAlias: checked })
+                  }
                 />
+                {method === 'lasso' && (
+                  <ToggleSwitch
+                    size="xs"
+                    label={t('Transparent (Erase)')}
+                    checked={isTransparentColor}
+                    onChange={() => toolStoreActions.toggleTransparentColor()}
+                  />
+                )}
                 <div className="text-[10px] text-ui-muted">
-                  {t('Draw a closed shape on canvas to fill. Press Esc to cancel.')}
+                  {method === 'lasso-erase'
+                    ? t('Draw a closed shape on canvas to erase. Press Esc to cancel.')
+                    : t('Draw a closed shape on canvas to fill. Press Esc to cancel.')}
                 </div>
               </div>
             ) : isSmartFill ? (

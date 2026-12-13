@@ -210,6 +210,13 @@ export const DEFAULT_COMMANDS: readonly CommandDefinition[] = [
     springLoaded: true,
   },
   {
+    id: 'tool.lassoErase',
+    label: 'Lasso Erase',
+    description: 'Draw a freehand lasso to erase inside the enclosed area',
+    category: 'Tools',
+    defaultShortcut: '',
+  },
+  {
     id: 'tool.gradient',
     label: 'Gradient Tool',
     description: 'Draw linear, radial, and interactive mesh gradients',

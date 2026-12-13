@@ -125,6 +125,7 @@ const FILL_METHOD_OPTIONS: ReadonlyArray<{ value: FillMethod; label: string }> =
   { value: 'refer-active', label: 'Active Layer' },
   { value: 'refer-reference', label: 'Reference Layer' },
   { value: 'lasso', label: 'Lasso Fill' },
+  { value: 'lasso-erase', label: 'Lasso Erase' },
   { value: 'enclose-and-fill', label: 'Enclose & Fill' },
   { value: 'paint-unfilled', label: 'Paint Unfilled' },
 ];
@@ -540,6 +541,22 @@ const BrushOptionsSegment: React.FC<{ tool: ToolType }> = React.memo(({ tool }) 
           document.body
         )}
 
+      {/* Quick switch to Lasso Erase when using Eraser */}
+      {isEraser && (
+        <>
+          <BarDivider />
+          <ToggleChip
+            active={false}
+            label={t('Lasso Erase')}
+            title={t('Draw a freehand shape to erase directly inside the enclosed area')}
+            onClick={() => {
+              toolStoreActions.selectTool('fill');
+              toolStoreActions.updateFillSettings({ method: 'lasso-erase' });
+            }}
+          />
+        </>
+      )}
+
       {/* Blend Mode (Combine Mode) */}
       {isPaintTool(tool) && (
         <>
@@ -786,7 +803,10 @@ const FillOptionsSegment: React.FC = React.memo(() => {
 
   return (
     <>
-      <ToolLabelBadge icon={<PaintBucket className="w-3 h-3" />} label={t('Fill')} />
+      <ToolLabelBadge
+        icon={method === 'lasso-erase' ? <Eraser className="w-3 h-3" /> : <PaintBucket className="w-3 h-3" />}
+        label={method === 'lasso-erase' ? t('Lasso Erase') : t('Fill')}
+      />
       <select
         aria-label={t('Fill Method')}
         data-testid="tool-options-fill-method"
@@ -836,7 +856,7 @@ const FillOptionsSegment: React.FC = React.memo(() => {
         />
       </div>
 
-      {method !== 'lasso' && (
+      {method !== 'lasso' && method !== 'lasso-erase' && (
         <>
           <div className="w-[100px] shrink-0">
             <ScrubSlider

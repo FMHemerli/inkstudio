@@ -643,6 +643,10 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
         },
 
         // Tools & Colors
+        'tool.lassoErase': () => {
+          toolStoreActions.selectTool('fill');
+          toolStoreActions.updateFillSettings({ method: 'lasso-erase' });
+        },
         'tool.3d': () => {
           if (propsRef.current.hasOpenDocument) {
             toolStoreActions.selectTool('3d');
