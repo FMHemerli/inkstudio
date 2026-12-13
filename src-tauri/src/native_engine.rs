@@ -134,6 +134,10 @@ pub const EVENT_DEVICE_RECOVERED: &str = "native-engine://device-recovered";
 pub const EVENT_READY: &str = "native-engine://ready";
 pub const EVENT_ENGINE_CRASHED: &str = "native-engine://engine-crashed";
 pub const EVENT_BRUSH_TEXTURES_EVICTED: &str = "native-engine://brush-textures-evicted";
+/// Linux only: the toplevel's GTK scale factor changed (the window entered a monitor with
+/// another scale). tao never emits `ScaleFactorChanged` on GTK, so the web view would keep
+/// converting CSS to physical pixels with the startup scale. Payload: the new integer scale.
+pub const EVENT_WINDOW_SCALE_CHANGED: &str = "native-engine://window-scale-changed";
 /// Document pixels changed outside local strokes / history (e.g. collaborators' tile deltas),
 /// so previews such as the Navigator must refresh. Payload: [`DocPixelsChangedPayload`].
 pub const EVENT_DOC_PIXELS_CHANGED: &str = "native-engine://doc-pixels-changed";
