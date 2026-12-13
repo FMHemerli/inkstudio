@@ -375,11 +375,12 @@ mod win_host {
         GetMessageW, GetSystemMetrics, GetWindow, GetWindowLongW, GetWindowRect, IsIconic,
         IsWindow, IsWindowVisible, PostThreadMessageW, SetWindowsHookExW, TranslateMessage,
         UnhookWindowsHookEx, GA_ROOT, GA_ROOTOWNER, GWL_EXSTYLE, GW_HWNDPREV, HHOOK, MSG,
-        MSLLHOOKSTRUCT, SIZE_MINIMIZED, SM_SWAPBUTTON, WA_INACTIVE, WH_MOUSE_LL, WM_ACTIVATE,
-        WM_ACTIVATEAPP, WM_APP, WM_CANCELMODE, WM_CAPTURECHANGED, WM_DISPLAYCHANGE,
+        MSLLHOOKSTRUCT, SC_KEYMENU, SIZE_MINIMIZED, SM_SWAPBUTTON, WA_INACTIVE, WH_MOUSE_LL,
+        WM_ACTIVATE, WM_ACTIVATEAPP, WM_APP, WM_CANCELMODE, WM_CAPTURECHANGED, WM_DISPLAYCHANGE,
         WM_DPICHANGED, WM_ENDSESSION, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP,
         WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_MOVE, WM_NCDESTROY, WM_QUIT, WM_SIZE,
-        WM_WINDOWPOSCHANGED, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOPMOST, WS_EX_TRANSPARENT,
+        WM_SYSCOMMAND, WM_WINDOWPOSCHANGED, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOPMOST,
+        WS_EX_TRANSPARENT,
     };
 
     const LIFECYCLE_SUBCLASS_ID: usize = 0x494E_4B45; // "INKE"
@@ -1564,6 +1565,16 @@ mod win_host {
         uid_subclass: usize,
         _dw_ref_data: usize,
     ) -> LRESULT {
+        // Suppress the Windows System Menu (Restore/Move/Size/Minimize/Maximize/Close) on
+        // Alt+Space so Ink Studio can use Alt+Space as a canvas modifier (e.g. Rotate/Zoom)
+        // or Animation Timeline Play/Pause without popping up the Win32 window menu.
+        if msg == WM_SYSCOMMAND
+            && (wparam & 0xFFF0) == SC_KEYMENU as usize
+            && (lparam == VK_SPACE as isize || is_vk_pressed(VK_SPACE))
+        {
+            return 0;
+        }
+
         let _ = std::panic::catch_unwind(|| match msg {
             WM_MOVE | WM_WINDOWPOSCHANGED => {
                 refresh_cached_client_screen_rect(hwnd);
