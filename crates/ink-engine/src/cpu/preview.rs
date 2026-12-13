@@ -108,8 +108,6 @@ pub fn render_brush_preview_rgba8(
         b.is_transparent_ink = false;
         b.brush_combine_mode = crate::brush::CspBrushCombineMode::Normal;
         b.fg_color = [0.42, 0.45, 0.52];
-    } else {
-        b.fg_color = [0.92, 0.93, 0.96];
     }
     let lut = b.effective_pressure_curve().map(CompiledCurveLut::compile);
     let steps = 48usize;
@@ -252,5 +250,58 @@ mod tests {
         let (w, h, rgba) = render_brush_preview_rgba8(&mut tips, &brush, 300, 80);
         assert_eq!(rgba.len(), (w * h * 4) as usize);
         assert!(rgba.chunks_exact(4).any(|p| p[3] > 200), "S-curve must be painted");
+    }
+
+    /// Mean colour of the opaque core of a preview, as 0..=255 channel values.
+    fn opaque_mean_rgb(rgba: &[u8]) -> [f32; 3] {
+        let mut sum = [0.0f32; 3];
+        let mut n = 0.0f32;
+        for p in rgba.chunks_exact(4).filter(|p| p[3] > 200) {
+            for c in 0..3 {
+                sum[c] += p[c] as f32;
+            }
+            n += 1.0;
+        }
+        assert!(n > 0.0, "S-curve must be painted");
+        [sum[0] / n, sum[1] / n, sum[2] / n]
+    }
+
+    #[test]
+    fn brush_preview_uses_the_received_ink_colour() {
+        let mut tips = CpuTipStore::new();
+        let mut brush = NativeBrushConfig::from_basic_params(&crate::types::BrushParams::default());
+
+        // Dark ink, as a light theme sends it: the stroke must not come back near-white.
+        brush.fg_color = [0.1, 0.1, 0.1];
+        let (_, _, dark) = render_brush_preview_rgba8(&mut tips, &brush, 300, 80);
+        let dark_mean = opaque_mean_rgb(&dark);
+        assert!(
+            dark_mean.iter().all(|c| *c < 64.0),
+            "dark ink must stay dark, got {dark_mean:?}"
+        );
+
+        // A saturated colour must keep its hue, so the colour is passed through, not replaced.
+        brush.fg_color = [0.9, 0.1, 0.1];
+        let (_, _, red) = render_brush_preview_rgba8(&mut tips, &brush, 300, 80);
+        let red_mean = opaque_mean_rgb(&red);
+        assert!(
+            red_mean[0] > 180.0 && red_mean[1] < 80.0 && red_mean[2] < 80.0,
+            "red ink must stay red, got {red_mean:?}"
+        );
+    }
+
+    #[test]
+    fn eraser_preview_stays_visible() {
+        let mut tips = CpuTipStore::new();
+        let mut brush = NativeBrushConfig::from_basic_params(&crate::types::BrushParams::default());
+        brush.is_eraser = true;
+        brush.fg_color = [0.1, 0.1, 0.1];
+        let (_, _, rgba) = render_brush_preview_rgba8(&mut tips, &brush, 300, 80);
+        // The eraser is swapped for a fixed mid-grey ink so its shape shows on any theme.
+        let mean = opaque_mean_rgb(&rgba);
+        assert!(
+            mean.iter().all(|c| *c > 80.0 && *c < 160.0),
+            "eraser preview must use the substitute ink, got {mean:?}"
+        );
     }
 }

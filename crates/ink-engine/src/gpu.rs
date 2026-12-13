@@ -3119,14 +3119,13 @@ impl GpuRenderer {
         if preview_brush.size > max_prev_size {
             preview_brush.size = max_prev_size;
         }
-        // Use dark ink on transparent preview card for pure white / eraser brushes so shape is visible
+        // Erasers paint nothing visible, so swap them for a mid-grey ink that reads on light and
+        // dark cards. Every other brush keeps the ink colour the caller sent (the theme's).
         if preview_brush.is_effective_eraser() {
             preview_brush.is_eraser = false;
             preview_brush.is_transparent_ink = false;
             preview_brush.brush_combine_mode = crate::brush::CspBrushCombineMode::Normal;
             preview_brush.fg_color = [0.42, 0.45, 0.52];
-        } else {
-            preview_brush.fg_color = [0.92, 0.93, 0.96];
         }
         // Always clean preview brush state and use a dedicated ephemeral preset key
         preview_brush.preset_key = Some("__preview__".to_string());
