@@ -33,7 +33,7 @@ import {
   Minus,
   Keyboard,
 } from 'lucide-react';
-import { CanvasColorMode, CspBrush } from '../types/editor';
+import { CanvasColorMode, CspBrush, MenuSection } from '../types/editor';
 import { ThemePreset } from '../types/settings';
 import {
   BOTTOM_DOCK_COL_ID,
@@ -265,6 +265,7 @@ export interface DockWorkspaceProps {
   themePreset: ThemePreset;
   colorMode: CanvasColorMode;
   commandHandlers: WorkspaceCommandHandlers;
+  menuSections?: MenuSection[];
   // Tool / selection callbacks
   onDeselect?: () => void;
   onTransformSelection?: () => void;
@@ -2641,6 +2642,7 @@ export const DockWorkspace: React.FC<DockWorkspaceProps> = React.memo(({
   themePreset,
   colorMode,
   commandHandlers,
+  menuSections,
   onDeselect,
   onTransformSelection,
   onClearSelection,
@@ -3205,6 +3207,7 @@ export const DockWorkspace: React.FC<DockWorkspaceProps> = React.memo(({
           return (
             <QuickAccessPanel
               handlers={commandHandlers}
+              menuSections={menuSections}
               themePreset={themePreset}
             />
           );
@@ -3220,6 +3223,7 @@ export const DockWorkspace: React.FC<DockWorkspaceProps> = React.memo(({
       commandHandlers,
       customBrushes,
       layerSidebarProps,
+      menuSections,
       navigatorProps,
       onClearSelection,
       onContractSelection,

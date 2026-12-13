@@ -37,6 +37,8 @@ import {
   Tag,
   X,
   Ban,
+  ArrowUpToLine,
+  ArrowDownToLine,
 } from 'lucide-react';
 import {
   HistoryItemMeta,
@@ -66,7 +68,13 @@ import { ColorPanel } from './ColorPanel';
 import { notifyOccludersDirty } from './focus/focusHudUtils';
 import { acquireWorkspaceInteractionLock } from '../utils/workspacePointerGuard';
 import { positionContextMenu } from '../utils/contextMenuPosition';
-import { useToolStore, toolStoreActions, useUiStore } from '../stores';
+import {
+  useToolStore,
+  toolStoreActions,
+  useUiStore,
+  useWorkspaceStore,
+  workspaceStoreActions,
+} from '../stores';
 import type { LayerThumbSize } from '../types/appearance';
 import {
   HairlineTabs,
@@ -445,6 +453,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
 
   const [contextMenu, setContextMenu] = useState<{ layerId: string; x: number; y: number } | null>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
+  const [actionBarMenu, setActionBarMenu] = useState<{ x: number; y: number } | null>(null);
+  const actionBarMenuRef = useRef<HTMLDivElement>(null);
   const [bgColorPicker, setBgColorPicker] = useState<{
     layerId: string;
     x: number;
@@ -589,6 +599,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
     return () => notifyOccludersDirty();
   }, [
     Boolean(contextMenu),
+    Boolean(actionBarMenu),
     isColorLabelPickerOpen,
     colorLabelPopoverPos.left,
     colorLabelPopoverPos.top,
@@ -723,6 +734,30 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
     return () => window.removeEventListener('resize', place);
   });
 
+  useEffect(() => {
+    if (!actionBarMenu) return;
+    const handleOutsideClick = (e: MouseEvent) => {
+      if (actionBarMenuRef.current && !actionBarMenuRef.current.contains(e.target as Node)) {
+        setActionBarMenu(null);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (isImeComposing(e)) return;
+      if (e.key === 'Escape') setActionBarMenu(null);
+    };
+    window.addEventListener('pointerdown', handleOutsideClick);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.removeEventListener('pointerdown', handleOutsideClick);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [actionBarMenu]);
+
+  useLayoutEffect(() => {
+    if (!actionBarMenu || !actionBarMenuRef.current) return;
+    positionContextMenu(actionBarMenuRef.current, actionBarMenu.x, actionBarMenu.y);
+  }, [actionBarMenu]);
+
   const [isResizing, setIsResizing] = useState(false);
   const startXRef = useRef(0);
   const startWidthRef = useRef(width);
@@ -767,6 +802,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
     (s) => s.appSettings.appearance.layerThumbSize ?? 'standard'
   );
   const density = useUiStore((s) => s.appSettings.appearance.density ?? 'balanced');
+  const layerActionBarPosition = useWorkspaceStore((s) => s.layerActionBarPosition);
   const thumbMetrics = LAYER_THUMB_METRICS[layerThumbSize] ?? LAYER_THUMB_METRICS.standard;
 
   const activeLayer = hasOpenDocument ? layers.find((l) => l.id === activeLayerId) || layers[0] : undefined;
@@ -1126,6 +1162,125 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
     window.addEventListener('keydown', handleKeyDown);
   };
 
+  const layerActionBarNode = (
+    <div
+      data-testid="layers-action-bar"
+      data-position={layerActionBarPosition}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setActionBarMenu({ x: e.clientX, y: e.clientY });
+      }}
+      className={`shrink-0 px-1.5 py-1 ${
+        layerActionBarPosition === 'top' ? 'border-b' : 'border-t'
+      } border-ui-subtle bg-ui-header flex items-center justify-between gap-1`}
+    >
+      <div className="flex items-center gap-0.5">
+        <IconButton
+          size="xs"
+          onClick={() => onAddLayer('raster')}
+          title={t('New Layer (Ctrl+Shift+N)')}
+          icon={<Plus className="w-3.5 h-3.5" />}
+        />
+        <IconButton
+          size="xs"
+          onClick={() => {
+            if (onGroupSelectedLayers && selectedLayerIds && selectedLayerIds.length > 1) {
+              onGroupSelectedLayers();
+            } else {
+              onAddLayer('folder');
+            }
+          }}
+          title={t('New Folder / Group (Ctrl+G)')}
+          icon={<FolderPlus className="w-3 h-3" />}
+        />
+        {(onAddLayerMask || onToggleLayerMask) && (
+          <IconButton
+            size="xs"
+            disabled={!activeLayerCanHaveMask}
+            active={Boolean(activeLayerHasMask && activeLayer?.maskEnabled !== false)}
+            onClick={() => {
+              if (!activeLayer) return;
+              if (activeLayerHasMask) {
+                onToggleLayerMask?.(activeLayer.id);
+              } else {
+                onAddLayerMask?.(activeLayer.id);
+              }
+            }}
+            title={
+              activeLayerHasMask
+                ? activeLayer?.maskEnabled === false
+                  ? t('Enable Layer Mask')
+                  : t('Toggle Layer Mask')
+                : t('Add Layer Mask')
+            }
+            icon={<LayerMaskIcon className="w-3 h-3" />}
+          />
+        )}
+        {onOpenAdjustmentModal && (
+          <IconButton
+            size="xs"
+            onClick={() => onOpenAdjustmentModal(undefined, 'curves')}
+            title={t('New Adjustment Layer')}
+            icon={<SlidersHorizontal className="w-3 h-3" />}
+          />
+        )}
+        {onOpenLayerStylesModal && (
+          <IconButton
+            size="xs"
+            disabled={!activeLayerCanHaveStyles}
+            onClick={() => activeLayer && onOpenLayerStylesModal(activeLayer.id)}
+            title={t('Layer Styles (fx)')}
+            label="fx"
+            className="px-1 font-ui-mono"
+          />
+        )}
+      </div>
+
+      <div className="flex items-center gap-0.5">
+        {activeLayer && (
+          <IconButton
+            size="xs"
+            onClick={() => onDuplicateLayer(activeLayer.id)}
+            title={t('Duplicate Layer (Ctrl+J)')}
+            icon={<Copy className="w-3 h-3" />}
+          />
+        )}
+        <IconButton
+          size="xs"
+          variant="danger"
+          disabled={!activeLayer}
+          onClick={() => {
+            if (onDeleteSelectedLayers && selectedLayerIds && selectedLayerIds.length > 1) {
+              onDeleteSelectedLayers();
+            } else if (activeLayerId) {
+              onDeleteLayer(activeLayerId);
+            }
+          }}
+          title={t('Delete Layer')}
+          icon={<Trash2 className="w-3 h-3" />}
+        />
+        <IconButton
+          size="xs"
+          data-testid="layers-action-bar-position-toggle"
+          onClick={() => workspaceStoreActions.toggleLayerActionBarPosition()}
+          title={
+            layerActionBarPosition === 'top'
+              ? t('Move Layer Bar to Bottom')
+              : t('Move Layer Bar to Top')
+          }
+          icon={
+            layerActionBarPosition === 'top' ? (
+              <ArrowDownToLine className="w-3 h-3" />
+            ) : (
+              <ArrowUpToLine className="w-3 h-3" />
+            )
+          }
+        />
+      </div>
+    </div>
+  );
+
   return (
     <aside
       style={isDockedSingle ? undefined : { width }}
@@ -1265,6 +1420,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
               </div>
             ) : (
               <>
+                {layerActionBarPosition === 'top' && layerActionBarNode}
+
                 {/* Sticky Layer Properties Header: Blend Mode + Opacity + Quick Flags Strip */}
                 {activeLayer && (
                   <div
@@ -2724,98 +2881,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                   </div>
                 )}
 
-                {/* Crisp Bottom Action Bar: Add Layer, Add Folder, Mask, Adjustments, Layer Styles, Delete */}
-                <div
-                  data-testid="layers-bottom-action-bar"
-                  className="shrink-0 px-1.5 py-1 border-t border-ui-subtle bg-ui-header flex items-center justify-between gap-1"
-                >
-                  <div className="flex items-center gap-0.5">
-                    <IconButton
-                      size="xs"
-                      onClick={() => onAddLayer('raster')}
-                      title={t('New Layer (Ctrl+Shift+N)')}
-                      icon={<Plus className="w-3.5 h-3.5" />}
-                    />
-                    <IconButton
-                      size="xs"
-                      onClick={() => {
-                        if (onGroupSelectedLayers && selectedLayerIds && selectedLayerIds.length > 1) {
-                          onGroupSelectedLayers();
-                        } else {
-                          onAddLayer('folder');
-                        }
-                      }}
-                      title={t('New Folder / Group (Ctrl+G)')}
-                      icon={<FolderPlus className="w-3 h-3" />}
-                    />
-                    {(onAddLayerMask || onToggleLayerMask) && (
-                      <IconButton
-                        size="xs"
-                        disabled={!activeLayerCanHaveMask}
-                        active={Boolean(activeLayerHasMask && activeLayer?.maskEnabled !== false)}
-                        onClick={() => {
-                          if (!activeLayer) return;
-                          if (activeLayerHasMask) {
-                            onToggleLayerMask?.(activeLayer.id);
-                          } else {
-                            onAddLayerMask?.(activeLayer.id);
-                          }
-                        }}
-                        title={
-                          activeLayerHasMask
-                            ? activeLayer?.maskEnabled === false
-                              ? t('Enable Layer Mask')
-                              : t('Toggle Layer Mask')
-                            : t('Add Layer Mask')
-                        }
-                        icon={<LayerMaskIcon className="w-3 h-3" />}
-                      />
-                    )}
-                    {onOpenAdjustmentModal && (
-                      <IconButton
-                        size="xs"
-                        onClick={() => onOpenAdjustmentModal(undefined, 'curves')}
-                        title={t('New Adjustment Layer')}
-                        icon={<SlidersHorizontal className="w-3 h-3" />}
-                      />
-                    )}
-                    {onOpenLayerStylesModal && (
-                      <IconButton
-                        size="xs"
-                        disabled={!activeLayerCanHaveStyles}
-                        onClick={() => activeLayer && onOpenLayerStylesModal(activeLayer.id)}
-                        title={t('Layer Styles (fx)')}
-                        label="fx"
-                        className="px-1 font-ui-mono"
-                      />
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-0.5">
-                    {activeLayer && (
-                      <IconButton
-                        size="xs"
-                        onClick={() => onDuplicateLayer(activeLayer.id)}
-                        title={t('Duplicate Layer (Ctrl+J)')}
-                        icon={<Copy className="w-3 h-3" />}
-                      />
-                    )}
-                    <IconButton
-                      size="xs"
-                      variant="danger"
-                      disabled={!activeLayer}
-                      onClick={() => {
-                        if (onDeleteSelectedLayers && selectedLayerIds && selectedLayerIds.length > 1) {
-                          onDeleteSelectedLayers();
-                        } else if (activeLayerId) {
-                          onDeleteLayer(activeLayerId);
-                        }
-                      }}
-                      title={t('Delete Layer')}
-                      icon={<Trash2 className="w-3 h-3" />}
-                    />
-                  </div>
-                </div>
+                {/* Crisp Action Bar (bottom position; when set to 'top', rendered above layer properties) */}
+                {layerActionBarPosition !== 'top' && layerActionBarNode}
               </>
             )}
           </div>
@@ -3292,6 +3359,44 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
             document.body
           );
         })()}
+
+      {/* Layer Action Bar Context Menu (Move to Top / Move to Bottom) */}
+      {actionBarMenu &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={actionBarMenuRef}
+            data-testid="layers-action-bar-context-menu"
+            data-native-occluder="true"
+            style={{ left: actionBarMenu.x, top: actionBarMenu.y, zIndex: 1000 }}
+            className="fixed min-w-[164px] rounded-ui-md bg-ui-elevated border border-ui-default shadow-ui-popover p-1 text-[11px] text-ui-primary select-none"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                workspaceStoreActions.setLayerActionBarPosition(
+                  layerActionBarPosition === 'top' ? 'bottom' : 'top'
+                );
+                setActionBarMenu(null);
+              }}
+              className="w-full flex items-center gap-2 text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover text-ui-secondary hover:text-ui-primary cursor-pointer"
+            >
+              {layerActionBarPosition === 'top' ? (
+                <>
+                  <ArrowDownToLine className="w-3 h-3 shrink-0" />
+                  <span>{t('Move to Bottom')}</span>
+                </>
+              ) : (
+                <>
+                  <ArrowUpToLine className="w-3 h-3 shrink-0" />
+                  <span>{t('Move to Top')}</span>
+                </>
+              )}
+            </button>
+          </div>,
+          document.body
+        )}
 
       {/* Quick Background Layer Color Picker Popover */}
       {bgColorPicker &&
