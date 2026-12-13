@@ -688,4 +688,13 @@ export const JA_LAYERS: TranslationDictionary = {
   'expressionColor::Mono': 'モノクロ',
   'transformMode::Free': '自由変形',
   'transformMode::Perspective': 'パース変形',
+  'Move Layer Bar to Bottom': 'レイヤーのボタンバーを下へ移動',
+  'Move Layer Bar to Top': 'レイヤーのボタンバーを上へ移動',
+  'Move to Bottom': '下へ移動',
+  'Move to Top': '上へ移動',
+  'Background Color': '背景色',
+  'Raise Pin Depth': 'ピンの重なりを手前へ',
+  'Lower Pin Depth': 'ピンの重なりを奥へ',
+  'Remove Selected Pin': '選択中のピンを削除',
+  'Click to reset rotation to 0°': 'クリックで回転を0°に戻す',
 };

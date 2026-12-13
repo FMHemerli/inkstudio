@@ -688,4 +688,13 @@ export const ES_LAYERS: TranslationDictionary = {
   'expressionColor::Mono': 'Monocromo',
   'transformMode::Free': 'Transformación libre',
   'transformMode::Perspective': 'Transformación en perspectiva',
+  'Move Layer Bar to Bottom': 'Mover la barra de capas abajo',
+  'Move Layer Bar to Top': 'Mover la barra de capas arriba',
+  'Move to Bottom': 'Mover abajo',
+  'Move to Top': 'Mover arriba',
+  'Background Color': 'Color de fondo',
+  'Raise Pin Depth': 'Subir profundidad del pin',
+  'Lower Pin Depth': 'Bajar profundidad del pin',
+  'Remove Selected Pin': 'Quitar el pin seleccionado',
+  'Click to reset rotation to 0°': 'Haz clic para restablecer la rotación a 0°',
 };
