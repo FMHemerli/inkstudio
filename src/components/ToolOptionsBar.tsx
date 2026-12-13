@@ -81,6 +81,7 @@ import {
   workspaceStoreActions,
 } from '../stores';
 import { ScrubSlider } from './ui';
+import { BRUSH_COMBINE_OPTIONS } from './brushCombineOptions';
 import { isImeComposing, useI18n } from '../i18n';
 
 export interface ToolOptionsBarProps {
@@ -95,30 +96,6 @@ export interface ToolOptionsBarProps {
   onFlipVertical?: () => void;
   onResetRotation?: () => void;
 }
-
-const BRUSH_COMBINE_OPTIONS: ReadonlyArray<{ value: CspBrushCombineMode; label: string }> = [
-  { value: 'normal', label: 'Normal' },
-  { value: 'behind', label: 'Behind' },
-  { value: 'clear', label: 'Clear' },
-  { value: 'compare-density', label: 'Compare Density' },
-  { value: 'multiply', label: 'Multiply' },
-  { value: 'darken', label: 'Darken' },
-  { value: 'color-burn', label: 'Color Burn' },
-  { value: 'linear-burn', label: 'Linear Burn' },
-  { value: 'lighten', label: 'Lighten' },
-  { value: 'screen', label: 'Screen' },
-  { value: 'add', label: 'Add (Glow)' },
-  { value: 'color-dodge', label: 'Color Dodge' },
-  { value: 'overlay', label: 'Overlay' },
-  { value: 'soft-light', label: 'Soft Light' },
-  { value: 'hard-light', label: 'Hard Light' },
-  { value: 'vivid-light', label: 'Vivid Light' },
-  { value: 'difference', label: 'Difference' },
-  { value: 'hue', label: 'Hue' },
-  { value: 'saturation', label: 'Saturation' },
-  { value: 'color', label: 'Color' },
-  { value: 'luminosity', label: 'Luminosity' },
-];
 
 const FILL_METHOD_OPTIONS: ReadonlyArray<{ value: FillMethod; label: string }> = [
   { value: 'refer-all', label: 'Refer All Layers' },
@@ -742,14 +719,10 @@ const BrushOptionsSegment: React.FC<{ tool: ToolType }> = React.memo(({ tool }) 
               presetId={normalizedPresetId}
               customBrushes={customBrushes}
               onPatch={handlePatchBrushSettings}
-              onOpenStudioPressure={
-                isPaintTool(tool)
-                  ? () => {
-                      setPressureOpen(false);
-                      uiStoreActions.setBrushStudioModalOpen(true, 'pressure');
-                    }
-                  : undefined
-              }
+              onOpenStudioPressure={() => {
+                setPressureOpen(false);
+                uiStoreActions.setBrushStudioModalOpen(true, 'pressure');
+              }}
               showToast={(msg) => uiStoreActions.showToast(msg)}
             />
           </div>,
@@ -777,18 +750,14 @@ const BrushOptionsSegment: React.FC<{ tool: ToolType }> = React.memo(({ tool }) 
       )}
 
       {/* Quick Brush Studio Trigger */}
-      {isPaintTool(tool) && (
-        <>
-          <BarDivider />
-          <ActionChip
-            data-testid="tool-options-brush-studio-btn"
-            icon={<Sliders className="w-3 h-3 text-ui-accent" />}
-            label={t('Brush Studio')}
-            title={t('Open Full Brush Studio')}
-            onClick={() => uiStoreActions.setBrushStudioModalOpen(true)}
-          />
-        </>
-      )}
+      <BarDivider />
+      <ActionChip
+        data-testid="tool-options-brush-studio-btn"
+        icon={<Sliders className="w-3 h-3 text-ui-accent" />}
+        label={t('Brush Studio')}
+        title={t('Open Full Brush Studio')}
+        onClick={() => uiStoreActions.setBrushStudioModalOpen(true)}
+      />
     </>
   );
 });
