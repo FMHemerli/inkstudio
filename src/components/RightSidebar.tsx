@@ -64,6 +64,14 @@ import {
   filterLayerTree,
   getLayerColorLabelPreset,
 } from '../utils/layerOrganization';
+import {
+  LayerTintSwatch,
+  addLayerTintSwatch,
+  isSameTintSwatchPair,
+  loadLayerTintSwatches,
+  removeLayerTintSwatch,
+  saveLayerTintSwatches,
+} from '../utils/layerTintSwatches';
 import { ColorPanel } from './ColorPanel';
 import { notifyOccludersDirty } from './focus/focusHudUtils';
 import { acquireWorkspaceInteractionLock } from '../utils/workspacePointerGuard';
@@ -460,6 +468,28 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
     x: number;
     y: number;
   } | null>(null);
+
+  const [layerTintSwatches, setLayerTintSwatches] = useState<LayerTintSwatch[]>(() =>
+    loadLayerTintSwatches()
+  );
+
+  const handleAddLayerTintSwatch = useCallback((mainColor: string, subColor: string) => {
+    setLayerTintSwatches((prev) => {
+      const next = addLayerTintSwatch(prev, mainColor, subColor);
+      if (next.length !== prev.length) {
+        saveLayerTintSwatches(next);
+      }
+      return next;
+    });
+  }, []);
+
+  const handleRemoveLayerTintSwatch = useCallback((swatchId: string) => {
+    setLayerTintSwatches((prev) => {
+      const next = removeLayerTintSwatch(prev, swatchId);
+      saveLayerTintSwatches(next);
+      return next;
+    });
+  }, []);
 
   // Custom accessible Blend Mode popover with live canvas hover preview & mouse-wheel cycling
   const [blendMenuOpen, setBlendMenuOpen] = useState(false);
@@ -2848,35 +2878,121 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                         onChange={() => onToggleLayerColor?.(activeLayer.id)}
                       />
 
-                      {activeLayer.layerColorEnabled && (
-                        <div className="space-y-1.5">
-                          <div className="flex items-center justify-between text-[10px]">
-                            <span className="text-ui-muted">{t('Main')}</span>
-                            <input
-                              type="color"
-                              value={activeLayer.layerColor || '#1c73c2'}
-                              onChange={(e) => onSetLayerColor?.(activeLayer.id, e.target.value)}
-                              className="w-5 h-4 bg-transparent cursor-pointer"
-                            />
+                      {activeLayer.layerColorEnabled && (() => {
+                        const currentMainTint = activeLayer.layerColor || '#1c73c2';
+                        const currentSubTint = activeLayer.layerSubColor || '#ffffff';
+                        const currentPairExists = layerTintSwatches.some((s) =>
+                          isSameTintSwatchPair(s, currentMainTint, currentSubTint)
+                        );
+                        return (
+                          <div className="space-y-1.5" data-testid="layer-tint-controls">
+                            <div className="flex items-center justify-between text-[10px]">
+                              <span className="text-ui-muted">{t('Main')}</span>
+                              <input
+                                type="color"
+                                aria-label={t('Main')}
+                                value={currentMainTint}
+                                onChange={(e) => onSetLayerColor?.(activeLayer.id, e.target.value)}
+                                className="w-5 h-4 bg-transparent cursor-pointer"
+                              />
+                            </div>
+                            <div className="flex items-center justify-between text-[10px]">
+                              <span className="text-ui-muted">{t('Sub')}</span>
+                              <input
+                                type="color"
+                                aria-label={t('Sub')}
+                                value={currentSubTint}
+                                onChange={(e) => onSetLayerSubColor?.(activeLayer.id, e.target.value)}
+                                className="w-5 h-4 bg-transparent cursor-pointer"
+                              />
+                            </div>
+
+                            {/* Custom Layer Tint Swatches (Main / Sub pairs) */}
+                            <div className="space-y-1 pt-0.5" data-testid="layer-tint-swatches">
+                              <div className="flex items-center justify-between text-[10px]">
+                                <span className="text-ui-muted">{t('Swatches')}</span>
+                                <button
+                                  type="button"
+                                  data-testid="layer-tint-add-swatch"
+                                  disabled={currentPairExists}
+                                  onClick={() =>
+                                    handleAddLayerTintSwatch(currentMainTint, currentSubTint)
+                                  }
+                                  title={t('Add current colors as swatch')}
+                                  className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-ui-xs bg-ui-control hover:bg-ui-control-hover border border-ui-subtle text-[9.5px] text-ui-secondary hover:text-ui-primary disabled:opacity-45 disabled:cursor-default transition-colors cursor-pointer"
+                                >
+                                  <Plus className="w-2.5 h-2.5" />
+                                  <span>{t('Add')}</span>
+                                </button>
+                              </div>
+                              {layerTintSwatches.length > 0 && (
+                                <div className="flex flex-wrap items-center gap-1">
+                                  {layerTintSwatches.map((swatch) => {
+                                    const isActive = isSameTintSwatchPair(
+                                      swatch,
+                                      currentMainTint,
+                                      currentSubTint
+                                    );
+                                    const swatchTitle = `${t('Main')}: ${swatch.mainColor.toUpperCase()} / ${t('Sub')}: ${swatch.subColor.toUpperCase()}`;
+                                    return (
+                                      <div
+                                        key={swatch.id}
+                                        data-testid={`layer-tint-swatch-${swatch.id}`}
+                                        className={`group inline-flex items-center rounded-ui-xs border transition-colors ${
+                                          isActive
+                                            ? 'border-ui-accent bg-ui-control-hover ring-1 ring-ui-accent/50'
+                                            : 'border-ui-subtle bg-ui-control hover:border-ui-default'
+                                        }`}
+                                      >
+                                        <button
+                                          type="button"
+                                          data-testid={`layer-tint-swatch-apply-${swatch.id}`}
+                                          title={swatchTitle}
+                                          aria-label={swatchTitle}
+                                          aria-pressed={isActive}
+                                          onClick={() => {
+                                            onSetLayerColor?.(activeLayer.id, swatch.mainColor);
+                                            onSetLayerSubColor?.(activeLayer.id, swatch.subColor);
+                                          }}
+                                          className="flex items-center gap-1 pl-1 pr-0.5 py-0.5 cursor-pointer"
+                                        >
+                                          <span
+                                            className="w-4 h-3.5 rounded-[2px] border border-black/30 shrink-0"
+                                            style={{
+                                              background: `linear-gradient(135deg, ${swatch.mainColor} 50%, ${swatch.subColor} 50%)`,
+                                            }}
+                                          />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          data-testid={`layer-tint-swatch-remove-${swatch.id}`}
+                                          title={t('Remove swatch')}
+                                          aria-label={t('Remove swatch')}
+                                          onClick={(e) => {
+                                            e.stopPropagation();
+                                            handleRemoveLayerTintSwatch(swatch.id);
+                                          }}
+                                          className="px-0.5 py-0.5 text-ui-muted hover:text-ui-danger transition-colors cursor-pointer"
+                                        >
+                                          <X className="w-2.5 h-2.5" />
+                                        </button>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => onApplyLayerColor?.(activeLayer.id)}
+                              className="w-full py-1 rounded-ui-xs bg-ui-control hover:bg-ui-control-hover border border-ui-subtle text-[10px] text-ui-secondary hover:text-ui-primary transition-colors cursor-pointer"
+                            >
+                              {t('Apply Tint')}
+                            </button>
                           </div>
-                          <div className="flex items-center justify-between text-[10px]">
-                            <span className="text-ui-muted">{t('Sub')}</span>
-                            <input
-                              type="color"
-                              value={activeLayer.layerSubColor || '#ffffff'}
-                              onChange={(e) => onSetLayerSubColor?.(activeLayer.id, e.target.value)}
-                              className="w-5 h-4 bg-transparent cursor-pointer"
-                            />
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => onApplyLayerColor?.(activeLayer.id)}
-                            className="w-full py-1 rounded-ui-xs bg-ui-control hover:bg-ui-control-hover border border-ui-subtle text-[10px] text-ui-secondary hover:text-ui-primary transition-colors cursor-pointer"
-                          >
-                            {t('Apply Tint')}
-                          </button>
-                        </div>
-                      )}
+                        );
+                      })()}
                     </SectionDisclosure>
                   </div>
                 )}
