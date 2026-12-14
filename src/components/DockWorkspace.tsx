@@ -290,6 +290,9 @@ export interface DockWorkspaceProps {
   autoActionProps?: AutoActionPanelProps;
   // Optional StatusBar pinned strictly below the Bottom Dock Zone
   statusBar?: React.ReactNode;
+  // Lock workspace panels/docks while a modal Transform session is active
+  isTransformActive?: boolean;
+  onTransformBlocked?: () => void;
   // Center canvas area (DocumentTabBar + CanvasArea)
   children: React.ReactNode;
 }
@@ -2661,6 +2664,8 @@ export const DockWorkspace: React.FC<DockWorkspaceProps> = React.memo(({
   studio3DProps,
   autoActionProps,
   statusBar,
+  isTransformActive = false,
+  onTransformBlocked,
   children,
 }) => {
   const { t, td } = useI18n();
@@ -3249,11 +3254,22 @@ export const DockWorkspace: React.FC<DockWorkspaceProps> = React.memo(({
       ? pointerDragUi.dropTarget
       : null;
 
+  const handleTransformBlockedInteraction = useCallback(
+    (e: React.SyntheticEvent) => {
+      if (!isTransformActive) return;
+      e.preventDefault();
+      e.stopPropagation();
+      onTransformBlocked?.();
+    },
+    [isTransformActive, onTransformBlocked]
+  );
+
   return (
     <div
       ref={workspaceRef}
       data-testid="dock-workspace"
       data-palettes-hidden={String(palettesHidden)}
+      data-transform-locked={isTransformActive ? 'true' : undefined}
       className="flex flex-1 min-h-0 overflow-hidden relative gap-px bg-ui-void"
     >
       {/* Left Dock Zone */}
@@ -3261,7 +3277,12 @@ export const DockWorkspace: React.FC<DockWorkspaceProps> = React.memo(({
         <div
           ref={leftDockRef}
           data-testid="left-dock-zone"
-          className="flex h-full shrink-0 gap-px relative z-20"
+          aria-disabled={isTransformActive || undefined}
+          onPointerDownCapture={isTransformActive ? handleTransformBlockedInteraction : undefined}
+          onClickCapture={isTransformActive ? handleTransformBlockedInteraction : undefined}
+          className={`flex h-full shrink-0 gap-px relative z-20 transition-opacity ${
+            isTransformActive ? 'opacity-45 cursor-not-allowed' : ''
+          }`}
         >
           {(layout?.leftDocks ?? []).map((col, colIdx) => (
             <DockColumnView
@@ -3338,27 +3359,43 @@ export const DockWorkspace: React.FC<DockWorkspaceProps> = React.memo(({
           )}
 
           {/* Floating Quick-Access Brush Panel (stays accessible in Focus Mode when keepQuickBrushPanel is on) */}
-          <QuickBrushPanel customBrushes={customBrushes} />
+          <div
+            className={isTransformActive ? 'opacity-45 [&_*]:cursor-not-allowed' : undefined}
+            aria-disabled={isTransformActive || undefined}
+            onPointerDownCapture={isTransformActive ? handleTransformBlockedInteraction : undefined}
+            onClickCapture={isTransformActive ? handleTransformBlockedInteraction : undefined}
+          >
+            <QuickBrushPanel customBrushes={customBrushes} />
 
-          {/* Artist-First Focus Mode Floating Micro-HUD Overlay (zero overhead in normal mode) */}
-          <FocusModeOverlay
-            colorMode={colorMode}
-            commandHandlers={commandHandlers}
-            onTransformSelection={onTransformSelection}
-            onToggleTransparentColor={onToggleTransparentColor}
-          />
+            {/* Artist-First Focus Mode Floating Micro-HUD Overlay (zero overhead in normal mode) */}
+            <FocusModeOverlay
+              colorMode={colorMode}
+              commandHandlers={commandHandlers}
+              onTransformSelection={onTransformSelection}
+              onToggleTransparentColor={onToggleTransparentColor}
+            />
+          </div>
         </div>
 
         {/* Bottom Dock Zone (directly beneath canvas viewport, above StatusBar, hidden in Focus Mode) */}
         {!palettesHidden && layout.bottomDock && layout.bottomDock.cells.length > 0 && (
-          <BottomDockView
-            bottomDock={layout.bottomDock}
-            draggingPanelId={draggingPanelId}
-            onStartDragPanel={handleStartDragPanel}
-            onEndDragPanel={handleEndDragPanel}
-            onStartPointerTabDrag={handleStartDockedTabDrag}
-            renderPanelBody={renderPanelBody}
-          />
+          <div
+            aria-disabled={isTransformActive || undefined}
+            onPointerDownCapture={isTransformActive ? handleTransformBlockedInteraction : undefined}
+            onClickCapture={isTransformActive ? handleTransformBlockedInteraction : undefined}
+            className={`transition-opacity ${
+              isTransformActive ? 'opacity-45 cursor-not-allowed' : ''
+            }`}
+          >
+            <BottomDockView
+              bottomDock={layout.bottomDock}
+              draggingPanelId={draggingPanelId}
+              onStartDragPanel={handleStartDragPanel}
+              onEndDragPanel={handleEndDragPanel}
+              onStartPointerTabDrag={handleStartDockedTabDrag}
+              renderPanelBody={renderPanelBody}
+            />
+          </div>
         )}
 
         {/* Status Bar sits cleanly beneath Bottom Dock */}
@@ -3370,7 +3407,12 @@ export const DockWorkspace: React.FC<DockWorkspaceProps> = React.memo(({
         <div
           ref={rightDockRef}
           data-testid="right-dock-zone"
-          className="flex h-full shrink-0 gap-px relative z-20"
+          aria-disabled={isTransformActive || undefined}
+          onPointerDownCapture={isTransformActive ? handleTransformBlockedInteraction : undefined}
+          onClickCapture={isTransformActive ? handleTransformBlockedInteraction : undefined}
+          className={`flex h-full shrink-0 gap-px relative z-20 transition-opacity ${
+            isTransformActive ? 'opacity-45 cursor-not-allowed' : ''
+          }`}
         >
           {/* Right-side New Column Drop Zone while HTML5-dragging */}
           {draggingPanelId && !workspaceLocks.lockMove && (
@@ -3433,6 +3475,8 @@ export const DockWorkspace: React.FC<DockWorkspaceProps> = React.memo(({
             renderPanelBody={renderPanelBody}
             onStartHeaderDrag={handleStartFloatingHeaderDrag}
             onStartTabDrag={handleStartFloatingTabDrag}
+            isTransformActive={isTransformActive}
+            onTransformBlocked={onTransformBlocked}
           />
         ))}
 

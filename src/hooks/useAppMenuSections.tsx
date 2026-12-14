@@ -500,21 +500,24 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
           },
           {
             id: 'edit-delete',
-            // Mirrors the Del key: clears selected pixels when there is a selection, otherwise deletes the layer
-            label: selection ? t('Delete Selected Pixels') : t('Delete Layer'),
+            // Mirrors Delete / Backspace: clears selected pixels when there is a selection, otherwise clears the active layer content
+            label: selection ? t('Delete Selected Pixels') : t('Clear Active Layer'),
             shortcut: sc('edit.delete'),
-            danger: true,
             disabled: selection
               ? !hasOpenDocument
-              : !hasOpenDocument || layers.length <= 1,
-            onClick: selection ? handleClearSelection : handleDeleteSelectedLayer,
+              : !hasOpenDocument || !activeLayer || Boolean(activeLayer.locked),
+            onClick: selection ? handleClearSelection : handleClearActiveLayer,
           },
-          {
-            id: 'edit-clear-layer',
-            label: t('Clear Active Layer'),
-            disabled: !hasOpenDocument || !activeLayer,
-            onClick: handleClearActiveLayer,
-          },
+          ...(selection
+            ? [
+                {
+                  id: 'edit-clear-layer',
+                  label: t('Clear Active Layer'),
+                  disabled: !hasOpenDocument || !activeLayer || Boolean(activeLayer.locked),
+                  onClick: handleClearActiveLayer,
+                },
+              ]
+            : []),
           {
             id: 'edit-transform',
             label: t('Free Transform'),

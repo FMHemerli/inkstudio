@@ -6,6 +6,7 @@ import {
   AlignRight,
   Bold,
   Box,
+  Check,
   ChevronDown,
   Eraser,
   FlipHorizontal,
@@ -95,6 +96,9 @@ export interface ToolOptionsBarProps {
   onFlipHorizontal?: () => void;
   onFlipVertical?: () => void;
   onResetRotation?: () => void;
+  isTransformActive?: boolean;
+  onApplyTransform?: () => void;
+  onCancelTransform?: () => void;
 }
 
 const FILL_METHOD_OPTIONS: ReadonlyArray<{ value: FillMethod; label: string }> = [
@@ -1141,6 +1145,9 @@ const TransformOptionsSegment: React.FC<{
   onFlipHorizontal?: () => void;
   onFlipVertical?: () => void;
   onResetRotation?: () => void;
+  isTransformActive?: boolean;
+  onApplyTransform?: () => void;
+  onCancelTransform?: () => void;
 }> = React.memo(
   ({ tool, onTransformSelection, onFlipHorizontal, onFlipVertical, onResetRotation }) => {
     const { t } = useI18n();
@@ -2022,6 +2029,77 @@ const MiscToolOptionsSegment: React.FC<{ tool: ToolType }> = React.memo(({ tool 
 });
 MiscToolOptionsSegment.displayName = 'MiscToolOptionsSegment';
 
+const ActiveTransformOptionsSegment: React.FC<{
+  onApplyTransform?: () => void;
+  onCancelTransform?: () => void;
+}> = React.memo(({ onApplyTransform, onCancelTransform }) => {
+  const { t } = useI18n();
+  const [pulse, setPulse] = useState(false);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let timer: number | null = null;
+    const handleAttention = () => {
+      setPulse(true);
+      if (timer !== null) window.clearTimeout(timer);
+      timer = window.setTimeout(() => setPulse(false), 650);
+    };
+    window.addEventListener('ink:transform-attention', handleAttention);
+    return () => {
+      window.removeEventListener('ink:transform-attention', handleAttention);
+      if (timer !== null) window.clearTimeout(timer);
+    };
+  }, []);
+
+  return (
+    <div
+      data-testid="transform-active-options-bar"
+      className="flex items-center gap-1.5 min-w-0"
+    >
+      <span className="h-[22px] px-2 rounded-ui-xs bg-ui-accent-subtle border border-ui-accent-border text-ui-accent text-[10.5px] font-medium flex items-center gap-1 shrink-0">
+        <Scaling className="w-3 h-3" />
+        <span>{t('Transform Active')}</span>
+      </span>
+
+      <button
+        type="button"
+        data-testid="options-bar-transform-apply"
+        onClick={onApplyTransform}
+        title={t('Apply Transform (Enter)')}
+        className={`h-[22px] px-2 rounded-ui-xs bg-ui-accent text-ui-accent-contrast hover:opacity-90 text-[10.5px] font-medium flex items-center gap-1 shrink-0 cursor-pointer transition-all ${
+          pulse ? 'ring-2 ring-ui-accent ring-offset-1 ring-offset-ui-header scale-[1.03]' : ''
+        }`}
+      >
+        <Check className="w-3 h-3" />
+        <span>{t('Apply')}</span>
+      </button>
+
+      <button
+        type="button"
+        data-testid="options-bar-transform-cancel"
+        onClick={onCancelTransform}
+        title={t('Cancel Transform (Esc)')}
+        className={`h-[22px] px-2 rounded-ui-xs bg-ui-control hover:bg-ui-control-hover border border-ui-subtle text-ui-primary text-[10.5px] flex items-center gap-1 shrink-0 cursor-pointer transition-all ${
+          pulse ? 'ring-2 ring-ui-accent ring-offset-1 ring-offset-ui-header' : ''
+        }`}
+      >
+        <X className="w-3 h-3" />
+        <span>{t('Cancel')}</span>
+      </button>
+
+      <BarDivider />
+
+      <span className="text-[10.5px] text-ui-secondary pl-0.5 truncate">
+        {t('Apply or cancel transform to use other tools')}
+      </span>
+      <span className="text-[10px] text-ui-muted pl-1 shrink-0">
+        {t('Shift: keep aspect · Enter: apply · Esc: cancel')}
+      </span>
+    </div>
+  );
+});
+ActiveTransformOptionsSegment.displayName = 'ActiveTransformOptionsSegment';
+
 const ToolOptionsBarInner: React.FC<Omit<ToolOptionsBarProps, 'forceVisible'>> = React.memo(
   ({
     onDeselect,
@@ -2032,11 +2110,22 @@ const ToolOptionsBarInner: React.FC<Omit<ToolOptionsBarProps, 'forceVisible'>> =
     onFlipHorizontal,
     onFlipVertical,
     onResetRotation,
+    isTransformActive = false,
+    onApplyTransform,
+    onCancelTransform,
   }) => {
     const { t } = useI18n();
     const tool = useToolStore((s) => s.tool);
 
     const renderToolSegment = () => {
+      if (isTransformActive) {
+        return (
+          <ActiveTransformOptionsSegment
+            onApplyTransform={onApplyTransform}
+            onCancelTransform={onCancelTransform}
+          />
+        );
+      }
       if (isBrushLikeTool(tool)) {
         return <BrushOptionsSegment tool={tool} />;
       }
@@ -2102,21 +2191,28 @@ const ToolOptionsBarInner: React.FC<Omit<ToolOptionsBarProps, 'forceVisible'>> =
         aria-label={t('Contextual Tool Options')}
         data-testid="tool-options-bar"
         data-chrome-bar="options"
-        data-active-tool={tool}
-        className="h-[var(--ui-options-bar-height,32px)] px-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap shrink-0 select-none bg-ui-header border-b border-ui-subtle text-ui-primary tabular-nums z-30 ui-icon-stroke"
+        data-active-tool={isTransformActive ? 'transform' : tool}
+        data-transform-active={isTransformActive ? 'true' : undefined}
+        className={`h-[var(--ui-options-bar-height,32px)] px-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap shrink-0 select-none border-b text-ui-primary tabular-nums z-30 ui-icon-stroke ${
+          isTransformActive
+            ? 'bg-ui-elevated border-ui-accent-border'
+            : 'bg-ui-header border-ui-subtle'
+        }`}
       >
         <div className="flex items-center gap-1.5 min-w-0 flex-1">{renderToolSegment()}</div>
 
-        <button
-          type="button"
-          data-testid="tool-options-bar-close"
-          onClick={() => workspaceStoreActions.setShowToolOptionsBar(false)}
-          title={t('Hide Tool Options Bar (Window → Tool Options Bar)')}
-          aria-label={t('Hide Tool Options Bar')}
-          className="w-5 h-5 rounded-ui-xs flex items-center justify-center text-ui-muted hover:text-ui-primary hover:bg-ui-control-hover transition-colors shrink-0 cursor-pointer"
-        >
-          <X className="w-3 h-3" />
-        </button>
+        {!isTransformActive && (
+          <button
+            type="button"
+            data-testid="tool-options-bar-close"
+            onClick={() => workspaceStoreActions.setShowToolOptionsBar(false)}
+            title={t('Hide Tool Options Bar (Window → Tool Options Bar)')}
+            aria-label={t('Hide Tool Options Bar')}
+            className="w-5 h-5 rounded-ui-xs flex items-center justify-center text-ui-muted hover:text-ui-primary hover:bg-ui-control-hover transition-colors shrink-0 cursor-pointer"
+          >
+            <X className="w-3 h-3" />
+          </button>
+        )}
       </div>
     );
   }

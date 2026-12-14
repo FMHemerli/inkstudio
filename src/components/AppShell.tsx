@@ -1,4 +1,4 @@
-import React, { useMemo, useCallback, useEffect } from 'react';
+import React, { useMemo, useCallback, useEffect, useRef } from 'react';
 import {
   AnimationTimeline,
   BlendMode,
@@ -1122,6 +1122,30 @@ export const AppShell: React.FC<AppShellProps> = React.memo(
       ]
     );
 
+    const isTransformActive = Boolean(canvasProps.transformSession?.active);
+    const lastTransformBlockedToastRef = useRef<number>(0);
+
+    const handleTransformBlockedInteraction = useCallback(() => {
+      const now = Date.now();
+      if (now - lastTransformBlockedToastRef.current > 350) {
+        lastTransformBlockedToastRef.current = now;
+        showToast(t('Finish or cancel the current transform first'));
+      }
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('ink:transform-attention'));
+      }
+    }, [showToast, t]);
+
+    const handleBlockedBarEvent = useCallback(
+      (e: React.SyntheticEvent) => {
+        if (!isTransformActive) return;
+        e.preventDefault();
+        e.stopPropagation();
+        handleTransformBlockedInteraction();
+      },
+      [isTransformActive, handleTransformBlockedInteraction]
+    );
+
     const autoActionProps = useMemo(
       () =>
         onPlayAutoAction
@@ -1214,6 +1238,8 @@ export const AppShell: React.FC<AppShellProps> = React.memo(
             softProofSettings={softProofSettings}
             appView={appView}
             onSelectAppView={handleSelectAppView}
+            isTransformActive={isTransformActive}
+            onTransformBlocked={handleTransformBlockedInteraction}
           />
         )}
 
@@ -1228,6 +1254,9 @@ export const AppShell: React.FC<AppShellProps> = React.memo(
             onFlipHorizontal={toggleFlipHorizontal}
             onFlipVertical={toggleFlipVertical}
             onResetRotation={resetRotation}
+            isTransformActive={isTransformActive}
+            onApplyTransform={canvasProps.onApplyTransform}
+            onCancelTransform={canvasProps.onCancelTransform}
           />
         )}
 
@@ -1271,27 +1300,47 @@ export const AppShell: React.FC<AppShellProps> = React.memo(
               navigatorProps={navigatorProps}
               studio3DProps={studio3DProps}
               autoActionProps={autoActionProps}
+              isTransformActive={isTransformActive}
+              onTransformBlocked={handleTransformBlockedInteraction}
               statusBar={
                 showStatusBar && !palettesHidden ? (
-                  <StatusBarContainer
-                    zoom={zoom}
-                    rotation={rotation}
-                    onResetRotation={resetRotation}
-                    onResetZoomTo100={handleZoomActualSize}
-                  />
+                  <div
+                    aria-disabled={isTransformActive || undefined}
+                    onPointerDownCapture={isTransformActive ? handleBlockedBarEvent : undefined}
+                    onClickCapture={isTransformActive ? handleBlockedBarEvent : undefined}
+                    className={`transition-opacity ${
+                      isTransformActive ? 'opacity-45 cursor-not-allowed' : ''
+                    }`}
+                  >
+                    <StatusBarContainer
+                      zoom={zoom}
+                      rotation={rotation}
+                      onResetRotation={resetRotation}
+                      onResetZoomTo100={handleZoomActualSize}
+                    />
+                  </div>
                 ) : null
               }
             >
               {showDocumentTabs && !palettesHidden && (
-                <DocumentTabBar
-                  documents={documents}
-                  activeDocumentId={activeDocumentId}
-                  onSelectDocument={handleSelectDocument}
-                  onCloseDocument={handleCloseDocument}
-                  onNewDocument={handleOpenNewCanvas}
-                  onRenameDocument={handleRenameDocument}
-                  themePreset={themePreset}
-                />
+                <div
+                  aria-disabled={isTransformActive || undefined}
+                  onPointerDownCapture={isTransformActive ? handleBlockedBarEvent : undefined}
+                  onClickCapture={isTransformActive ? handleBlockedBarEvent : undefined}
+                  className={`transition-opacity ${
+                    isTransformActive ? 'opacity-45 cursor-not-allowed' : ''
+                  }`}
+                >
+                  <DocumentTabBar
+                    documents={documents}
+                    activeDocumentId={activeDocumentId}
+                    onSelectDocument={handleSelectDocument}
+                    onCloseDocument={handleCloseDocument}
+                    onNewDocument={handleOpenNewCanvas}
+                    onRenameDocument={handleRenameDocument}
+                    themePreset={themePreset}
+                  />
+                </div>
               )}
 
               <div

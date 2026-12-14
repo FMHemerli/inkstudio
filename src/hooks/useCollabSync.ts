@@ -1653,6 +1653,10 @@ export function useCollabSync({
       }
     }
     const active = layersRef.current.find((l) => l.id === activeLayerId);
+    if (active?.locked) {
+      showToast(t('Layer is locked'));
+      return;
+    }
     if (active?.type === 'vector') {
       active.vectorStrokes = [];
     }

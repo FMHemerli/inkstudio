@@ -85,6 +85,8 @@ export interface HeaderProps {
   softProofSettings?: SoftProofSettings;
   appView?: 'home' | 'workspace';
   onSelectAppView?: (view: 'home' | 'workspace') => void;
+  isTransformActive?: boolean;
+  onTransformBlocked?: () => void;
 }
 
 export const Header: React.FC<HeaderProps> = React.memo(({
@@ -125,6 +127,8 @@ export const Header: React.FC<HeaderProps> = React.memo(({
   softProofSettings,
   appView = 'workspace',
   onSelectAppView,
+  isTransformActive = false,
+  onTransformBlocked,
 }) => {
   const { t } = useI18n();
   const propRotated = Math.abs(rotation % 360) > 0.05;
@@ -196,17 +200,30 @@ export const Header: React.FC<HeaderProps> = React.memo(({
     ]
   );
 
+  const handleBlockedInteraction = (e: React.SyntheticEvent) => {
+    if (!isTransformActive) return;
+    e.preventDefault();
+    e.stopPropagation();
+    onTransformBlocked?.();
+  };
+
   return (
     <header
       data-tauri-drag-region
       data-chrome-bar="header"
       data-theme-preset={themePreset}
+      data-transform-locked={isTransformActive ? 'true' : undefined}
       className="h-[36px] px-2 flex items-center justify-between gap-2 select-none z-40 shrink-0 bg-ui-header text-ui-primary border-b border-ui-subtle"
     >
       {/* Left: Brand Mark + Compact Home | Workspace Switcher + Menu Bar */}
       <div
-        className="flex items-center gap-1.5 min-w-0 shrink overflow-x-auto no-scrollbar"
+        className={`relative flex items-center gap-1.5 min-w-0 shrink overflow-x-auto no-scrollbar transition-opacity ${
+          isTransformActive ? 'opacity-45 cursor-not-allowed' : ''
+        }`}
         style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+        onPointerDownCapture={isTransformActive ? handleBlockedInteraction : undefined}
+        onClickCapture={isTransformActive ? handleBlockedInteraction : undefined}
+        aria-disabled={isTransformActive || undefined}
       >
         <div className="w-5 h-5 flex items-center justify-center shrink-0">
           <img
@@ -258,7 +275,14 @@ export const Header: React.FC<HeaderProps> = React.memo(({
       </div>
 
       {/* Center: Customizable CSP Command Bar + Workspace Preset Selector */}
-      <div className="flex-1 min-w-0 overflow-hidden flex items-center justify-center px-1">
+      <div
+        className={`relative flex-1 min-w-0 overflow-hidden flex items-center justify-center px-1 transition-opacity ${
+          isTransformActive ? 'opacity-45 cursor-not-allowed' : ''
+        }`}
+        onPointerDownCapture={isTransformActive ? handleBlockedInteraction : undefined}
+        onClickCapture={isTransformActive ? handleBlockedInteraction : undefined}
+        aria-disabled={isTransformActive || undefined}
+      >
         {appView === 'workspace' && hasOpenDocument && (
           <CommandBar handlers={resolvedHandlers} themePreset={themePreset} />
         )}
@@ -269,6 +293,14 @@ export const Header: React.FC<HeaderProps> = React.memo(({
         className="flex items-center gap-1.5 shrink-0"
         style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
       >
+        <div
+          className={`flex items-center gap-1.5 shrink-0 transition-opacity ${
+            isTransformActive ? 'opacity-45 cursor-not-allowed' : ''
+          }`}
+          onPointerDownCapture={isTransformActive ? handleBlockedInteraction : undefined}
+          onClickCapture={isTransformActive ? handleBlockedInteraction : undefined}
+          aria-disabled={isTransformActive || undefined}
+        >
         {hasOpenDocument && colorMode !== 'color' && (
           <span className="text-[10px] font-ui-mono uppercase px-1.5 py-0.5 rounded-ui-xs bg-ui-input border border-ui-subtle text-ui-muted">
             {colorMode === 'monochrome' ? t('1-bit') : t('Gray')}
@@ -523,6 +555,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
             <Search className="w-3.5 h-3.5" />
           </button>
         )}
+        </div>
 
         <WindowControls themePreset={themePreset} />
       </div>

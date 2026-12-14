@@ -8,6 +8,7 @@ import {
   LayerTreeDelta,
   Point2D,
   TileDelta,
+  ToolType,
   TransformMode,
   TransformSession,
 } from '../../types/editor';
@@ -52,7 +53,7 @@ import {
   type NativeTransformSessionSnapshot,
   type NativeWandReferMode,
 } from '../../utils/nativeEngineBridge';
-import { documentStoreActions, useDocumentStore, useToolStore } from '../../stores';
+import { documentStoreActions, toolStoreActions, useDocumentStore, useToolStore } from '../../stores';
 import { multiplayerService } from '../../services/multiplayerService';
 import { t } from '../../i18n';
 import { meshWarpNeedsGpuMessage } from '../../utils/nativeGpuApi';
@@ -630,8 +631,25 @@ export function useSelectionTools({
 
   // --- Interactive 5-Mode DX12 GPU Transform & Warp ---
 
+  const preTransformToolRef = useRef<ToolType>('brush');
+
+  const activateTransformToolState = useCallback(() => {
+    const currentTool = useToolStore.getState().tool;
+    if (currentTool !== 'transform') {
+      preTransformToolRef.current = currentTool;
+    }
+    toolStoreActions.selectTool('transform');
+  }, []);
+
+  const restorePreTransformToolState = useCallback(() => {
+    if (useToolStore.getState().tool === 'transform') {
+      toolStoreActions.selectTool(preTransformToolRef.current || 'brush');
+    }
+  }, []);
+
   const handleStartTransform = useCallback(
     (initialMode: TransformMode = 'affine') => {
+      if (transformSession?.active) return;
       if (!activeLayer) {
         showToast(t('Select a layer to transform'));
         return;
@@ -658,6 +676,7 @@ export function useSelectionTools({
             showToast(t('Nothing to transform on selected layer'));
             return;
           }
+          activateTransformToolState();
           setTransformSession(nativeTransformSnapshotToSession(snap, fallbackId, hasSel));
         })
         .catch((err) => {
@@ -669,7 +688,16 @@ export function useSelectionTools({
           );
         });
     },
-    [activeLayer, activeLayerId, selectedLayerIds, selection, flushPendingHistoryTasks, showToast]
+    [
+      transformSession?.active,
+      activeLayer,
+      activeLayerId,
+      selectedLayerIds,
+      selection,
+      flushPendingHistoryTasks,
+      showToast,
+      activateTransformToolState,
+    ]
   );
 
   const handleStartTransformLayer = useCallback(
@@ -687,13 +715,14 @@ export function useSelectionTools({
       void nativeTransformBegin(mode, [layerId], ignoreSelection)
         .then((snap) => {
           if (!snap || !snap.active) return;
+          activateTransformToolState();
           setTransformSession(nativeTransformSnapshotToSession(snap, layerId, hasSel));
         })
         .catch((err) => {
           console.warn('[NativeTransform] imported layer begin failed:', err);
         });
     },
-    [selection, flushPendingHistoryTasks]
+    [selection, flushPendingHistoryTasks, activateTransformToolState]
   );
 
   const quickTransformInFlightRef = useRef(false);
@@ -783,6 +812,7 @@ export function useSelectionTools({
     const docId = documentStore.getActiveDocumentId();
     const fallbackIds = transformSession.layerIds ?? [transformSession.layerId];
     setTransformSession(null);
+    restorePreTransformToolState();
     // Another participant may have locked a layer while the transform was open: committing
     // would desync this peer, so the transform is rolled back instead.
     if (!guardCollabEdit(fallbackIds)) {
@@ -799,13 +829,14 @@ export function useSelectionTools({
     } catch (err) {
       console.warn('[NativeTransform] commit failed:', err);
     }
-  }, [transformSession, updateLayerThumbnail]);
+  }, [transformSession, updateLayerThumbnail, restorePreTransformToolState]);
 
   const handleCancelTransform = useCallback(() => {
     if (!transformSession) return;
     setTransformSession(null);
+    restorePreTransformToolState();
     void nativeTransformCancel();
-  }, [transformSession]);
+  }, [transformSession, restorePreTransformToolState]);
 
   // --- Pointer Interactions for Selection Tools ---
 

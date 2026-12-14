@@ -107,6 +107,7 @@ export interface GlobalShortcutListenerProps {
   toggleFlipHorizontal: () => void;
   toggleFlipVertical: () => void;
   handleClearSelection: () => void;
+  handleClearActiveLayer?: () => void;
   handleDeleteSelectedLayer: () => void;
   handleCancelTransform: () => void;
   handleCancelText: () => void;
@@ -126,6 +127,19 @@ export interface GlobalShortcutListenerProps {
   handleCropToSelection?: () => void;
   rotateViewBy?: (deltaDeg: number) => void;
 }
+
+const TRANSFORM_ALLOWED_SHORTCUT_IDS = new Set<string>([
+  'edit.undo',
+  'view.zoomIn',
+  'view.zoomOut',
+  'view.resetZoom',
+  'view.zoomActualSize',
+  'view.resetRotation',
+  'view.rotateLeft',
+  'view.rotateRight',
+  'view.flipHorizontal',
+  'view.flipVertical',
+]);
 
 const NON_REPEATABLE_COMMANDS = new Set<string>([
   'color.swap',
@@ -432,7 +446,7 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
           // Active TransformOverlay owns Delete/Backspace (with native Rust GPU sync)
           if (p.transformSession?.active) return;
           if (p.selection) p.handleClearSelection();
-          else p.handleDeleteSelectedLayer();
+          else p.handleClearActiveLayer?.();
         },
         'edit.transform': () => {
           if (propsRef.current.hasOpenDocument) propsRef.current.handleStartTransform('affine');
@@ -766,6 +780,25 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
           return false;
         }
 
+        // While a Transform session is active, block all non-navigation shortcuts so the user
+        // cannot switch tools, edit layers, or trigger unrelated commands until they apply or cancel.
+        if (p.transformSession?.active) {
+          // Let TransformOverlay handle Delete/Backspace for deleting puppet pins / cage points
+          if (matched.id === 'edit.delete') {
+            return false;
+          }
+          if (!TRANSFORM_ALLOWED_SHORTCUT_IDS.has(matched.id)) {
+            if (!e.repeat) {
+              preventDefault?.();
+              p.showToast(t('Finish or cancel the current transform first'));
+              if (typeof window !== 'undefined') {
+                window.dispatchEvent(new CustomEvent('ink:transform-attention'));
+              }
+            }
+            return true;
+          }
+        }
+
         // Direct SubTool shortcut (with spring-loaded hold-to-revert support)
         if (matched.subToolPresetId) {
           if (e.repeat) return true;
@@ -861,7 +894,8 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
           (e.key === 'Alt' || e.key === 'Control' || e.key === 'Shift') &&
           !p.isSpaceDown &&
           !p.isDrawingRef.current &&
-          !p.isSelectionPenDrawingRef.current
+          !p.isSelectionPenDrawingRef.current &&
+          !p.transformSession?.active
         ) {
           const onlyAlt = e.key === 'Alt' && !e.ctrlKey && !e.metaKey && !e.shiftKey;
           const onlyCtrl = e.key === 'Control' && !e.metaKey && !e.altKey && !e.shiftKey;

@@ -742,8 +742,8 @@ export const DEFAULT_COMMANDS: readonly CommandDefinition[] = [
   },
   {
     id: 'edit.delete',
-    label: 'Clear / Delete Layer',
-    description: 'Clear active selection or delete selected layer',
+    label: 'Clear Selection / Layer',
+    description: 'Clear active selection or clear active layer content',
     category: 'Edit',
     defaultShortcut: 'Delete',
     altDefaultShortcut: 'Backspace',
