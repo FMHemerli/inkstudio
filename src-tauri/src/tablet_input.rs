@@ -6018,9 +6018,12 @@ mod win_impl {
 /// to the engine's first tablet ring with `backend = 1`; the WebKitGTK DOM fallback goes to the
 /// second ring with `backend = 2` (pen) and `backend = 4` (touch), as on Windows.
 ///
-/// The native ring is written from the GTK main thread only, the DOM ring from IPC threads:
+/// The native ring is written from the UI main thread only, the DOM ring from IPC threads:
 /// each sits behind its own mutex, so neither path waits for the other.
-#[cfg(target_os = "linux")]
+///
+/// macOS shares this pipeline: AppKit packets come from `macos_host::input`, DOM packets from
+/// WKWebView.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 mod linux_impl {
     use super::*;
     use std::sync::atomic::{AtomicBool, AtomicU16, AtomicU64, Ordering};
@@ -6091,7 +6094,7 @@ mod linux_impl {
     static LAST_NATIVE_CONTACT_MS_BITS: AtomicU64 = AtomicU64::new(0);
     /// Keyboard modifiers as `NativeInputSample::buttons` high bits, kept by `linux_input`.
     static MODIFIER_BITS: AtomicU16 = AtomicU16::new(0);
-    /// `"wayland-tablet"` or `"xinput2"`, set when `linux_input` attaches.
+    /// `"wayland-tablet"`, `"xinput2"` or `"cocoa-tablet"`, set when native input attaches.
     static SESSION_BACKEND: parking_lot::Mutex<&'static str> = parking_lot::const_mutex("none");
     static DEVICE_NAME: LazyLock<parking_lot::Mutex<Option<String>>> =
         LazyLock::new(|| parking_lot::Mutex::new(None));
@@ -6268,7 +6271,7 @@ mod linux_impl {
             windows_ink_available: false,
             device_name: DEVICE_NAME.lock().clone(),
             // zwp_tablet_tool_v2 pressure is 0..65535; GDK normalizes either session to 0..1.
-            max_pressure: if backend == "wayland-tablet" { 65535 } else { 1024 },
+            max_pressure: if matches!(backend, "wayland-tablet" | "cocoa-tablet") { 65535 } else { 1024 },
         }
     }
 
@@ -6530,7 +6533,7 @@ mod linux_impl {
     }
 }
 
-#[cfg(not(any(target_os = "windows", target_os = "linux")))]
+#[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
 mod fallback_impl {
     use super::*;
 
@@ -6573,11 +6576,11 @@ pub fn start_tablet_input(
     {
         win_impl::start(window, mode, channel)
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         linux_impl::start(window, mode, channel)
     }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
     {
         fallback_impl::start(window, mode, channel)
     }
@@ -6586,9 +6589,9 @@ pub fn start_tablet_input(
 pub fn stop_tablet_input() {
     #[cfg(target_os = "windows")]
     win_impl::stop();
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     linux_impl::stop();
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
     fallback_impl::stop();
 }
 
@@ -6597,11 +6600,11 @@ pub fn get_tablet_status() -> TabletStatus {
     {
         win_impl::get_status()
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         linux_impl::get_status()
     }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
     {
         fallback_impl::get_status()
     }
@@ -6612,11 +6615,11 @@ pub fn push_webview_pen_samples(samples: &[WebviewPenSample]) -> bool {
     {
         win_impl::push_webview_pen_samples(samples)
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         linux_impl::push_webview_pen_samples(samples)
     }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
     {
         fallback_impl::push_webview_pen_samples(samples)
     }
@@ -6627,17 +6630,17 @@ pub fn push_webview_touch_samples(samples: &[WebviewTouchSample]) -> bool {
     {
         win_impl::push_webview_touch_samples(samples)
     }
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     {
         linux_impl::push_webview_touch_samples(samples)
     }
-    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
     {
         fallback_impl::push_webview_touch_samples(samples)
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn attach_engine_rings(
     native_tx: ink_engine::TabletRingProducer,
     webview_tx: ink_engine::TabletRingProducer,
@@ -6646,16 +6649,19 @@ pub fn attach_engine_rings(
     linux_impl::attach_engine_rings(native_tx, webview_tx, hit_test);
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub fn detach_engine_rings() {
     linux_impl::detach_engine_rings();
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use linux_impl::{
     cancel_native_stroke, is_stylus_in_contact, note_stylus_device,
     push_native_stylus_sample, set_modifier_bits, set_session_backend,
 };
+
+#[cfg(target_os = "macos")]
+pub use linux_impl::native_enabled;
 
 #[cfg(target_os = "windows")]
 pub fn attach_engine_rings(

@@ -52,3 +52,7 @@ libc = "0.2"
 # no link-time or pkg-config dependency is added.
 wayland-backend = { version = "0.3", features = ["client_system", "dlopen"] }
 wayland-client = "0.31"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+wgpu = { version = "30", default-features = false, features = ["metal"] }
+libc = "0.2"

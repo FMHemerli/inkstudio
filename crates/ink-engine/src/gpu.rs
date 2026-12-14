@@ -37,7 +37,7 @@ use crate::types::{
 use bytemuck::{Pod, Zeroable};
 use std::borrow::Cow;
 use std::collections::HashMap;
-#[cfg(target_os = "windows")]
+#[cfg(any(target_os = "windows", target_os = "macos"))]
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -48,13 +48,17 @@ pub(crate) const SOFTWARE_ADAPTER_VRAM_CAP_BYTES: u64 = 64 * 1024 * 1024;
 /// GPU API name shown in diagnostics (`EngineDiagnostics::backend`, composition labels).
 #[cfg(target_os = "windows")]
 pub(crate) const GPU_BACKEND_LABEL: &str = "DX12";
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
+pub(crate) const GPU_BACKEND_LABEL: &str = "Metal";
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub(crate) const GPU_BACKEND_LABEL: &str = "Vulkan";
 
 /// Name of the OS software rasterizer the GPU path can fall back to (headless targets only).
 #[cfg(target_os = "windows")]
 const SOFTWARE_ADAPTER_LABEL: &str = "WARP";
-#[cfg(not(target_os = "windows"))]
+#[cfg(target_os = "macos")]
+const SOFTWARE_ADAPTER_LABEL: &str = "software";
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 const SOFTWARE_ADAPTER_LABEL: &str = "llvmpipe";
 
 /// Swapchain frame latency. DX12 keeps 1 (DXGI waitable object, lowest input lag). On Linux
@@ -901,6 +905,18 @@ impl GpuRenderer {
                     },
                     #[cfg(target_os = "linux")]
                     SurfaceTarget::ExternalFrame { .. } => None,
+                    #[cfg(target_os = "macos")]
+                    SurfaceTarget::CoreAnimationLayer { layer_ptr } => unsafe {
+                        match Self::create_metal_layer_surface(&instance, *layer_ptr) {
+                            Ok(s) => Some(s),
+                            Err(e) => {
+                                attempt_errors.push(format!(
+                                    "{compiler_label}: CAMetalLayer create_surface_unsafe failed: {e}"
+                                ));
+                                continue;
+                            }
+                        }
+                    },
                 };
 
                 // Fast path: probe the single OS/user-preferred DX12 adapter first via `request_adapter`
@@ -975,6 +991,10 @@ impl GpuRenderer {
                         },
                         #[cfg(target_os = "linux")]
                         SurfaceTarget::ExternalFrame { .. } => None,
+                        #[cfg(target_os = "macos")]
+                        SurfaceTarget::CoreAnimationLayer { layer_ptr } => unsafe {
+                            Self::create_metal_layer_surface(&instance, *layer_ptr).ok()
+                        },
                     };
                     let mut adapters =
                         pollster::block_on(instance.enumerate_adapters(Self::active_backends()));
@@ -1215,6 +1235,12 @@ impl GpuRenderer {
                     external_sink = Some(sink);
                     (None, None, None, None, Some((width.max(1), height.max(1))))
                 }
+                #[cfg(target_os = "macos")]
+                SurfaceTarget::CoreAnimationLayer { layer_ptr } => {
+                    let surface = unsafe { Self::create_metal_layer_surface(&instance, layer_ptr) }
+                        .map_err(|e| format!("Failed to create wgpu Metal layer surface: {e}"))?;
+                    (Some(surface), None, None, None, None)
+                }
             };
 
         let adapter_info = adapter.get_info();
@@ -1355,7 +1381,9 @@ impl GpuRenderer {
                 };
 
                 let pm_label = format!("{present_mode:?}");
-                #[cfg(not(target_os = "linux"))]
+                #[cfg(target_os = "macos")]
+                let comp_label = "CoreAnimation (Metal)".to_string();
+                #[cfg(not(any(target_os = "linux", target_os = "macos")))]
                 let comp_label = if is_software_adapter {
                     "DirectComposition (DX12 WARP Software)".to_string()
                 } else {
@@ -1899,10 +1927,10 @@ impl GpuRenderer {
         compiler_order
     }
 
-    /// Vulkan compiles WGSL through Naga to SPIR-V: one pass, and the DX12 compiler value is unused.
+    /// Vulkan and Metal compile WGSL through Naga: one pass, and the DX12 compiler value is unused.
     #[cfg(not(target_os = "windows"))]
     fn shader_compiler_passes() -> Vec<(&'static str, wgpu::Dx12Compiler)> {
-        vec![("Vulkan", wgpu::Dx12Compiler::Auto)]
+        vec![(GPU_BACKEND_LABEL, wgpu::Dx12Compiler::Auto)]
     }
 
     /// GPU APIs the engine enumerates adapters on.
@@ -1911,7 +1939,12 @@ impl GpuRenderer {
         wgpu::Backends::DX12
     }
 
-    #[cfg(not(target_os = "windows"))]
+    #[cfg(target_os = "macos")]
+    fn active_backends() -> wgpu::Backends {
+        wgpu::Backends::METAL
+    }
+
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
     fn active_backends() -> wgpu::Backends {
         wgpu::Backends::VULKAN
     }
@@ -1973,7 +2006,27 @@ impl GpuRenderer {
         .map_err(|e| e.to_string())
     }
 
-    /// DirectComposition exists only on Windows; Linux hosts never build this target.
+    /// Creates the Metal swapchain surface on the host's `CAMetalLayer`.
+    ///
+    /// # Safety
+    /// `layer_ptr` must be a live `CAMetalLayer*` (see `SurfaceTarget::CoreAnimationLayer`).
+    #[cfg(target_os = "macos")]
+    unsafe fn create_metal_layer_surface(
+        instance: &wgpu::Instance,
+        layer_ptr: usize,
+    ) -> Result<wgpu::Surface<'static>, String> {
+        if layer_ptr == 0 {
+            return Err("null CAMetalLayer".to_string());
+        }
+        unsafe {
+            instance.create_surface_unsafe(wgpu::SurfaceTargetUnsafe::CoreAnimationLayer(
+                layer_ptr as *mut c_void,
+            ))
+        }
+        .map_err(|e| e.to_string())
+    }
+
+    /// DirectComposition exists only on Windows; Linux and macOS hosts never build this target.
     #[cfg(not(target_os = "windows"))]
     unsafe fn create_visual_surface(
         _instance: &wgpu::Instance,

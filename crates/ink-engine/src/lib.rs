@@ -18,9 +18,9 @@ pub mod cpu;
 pub mod document;
 pub mod engine;
 pub mod gpu;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod gpu_adapters;
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use gpu_adapters::{enumerate_gpu_adapters, GpuAdapterKind, GpuAdapterSummary};
 pub mod gpu_sync;
 pub mod gpu_timing;

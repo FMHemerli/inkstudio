@@ -1,0 +1,123 @@
+name: macOS beta
+
+# Builds the Apple Silicon .app and .dmg with the release config (updater signature with a
+# throwaway key) without publishing anything. They are kept as run artifacts for the beta tester.
+#
+# The beta is ad-hoc signed and not notarized, so macOS quarantines the download. After copying
+# the app to Applications, the tester runs once in Terminal:
+#
+#   xattr -cr "/Applications/Ink Studio.app"
+
+on:
+  push:
+    branches: ['macos-port/**']
+  pull_request:
+    paths:
+      - 'src-tauri/tauri*.conf.json'
+      - 'src-tauri/Info.plist'
+      - 'src-tauri/Cargo.toml'
+      - 'src-tauri/src/macos_host/**'
+      - 'crates/**'
+      - '.github/workflows/macos-bundle.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  bundle:
+    name: bundle (macos-14, arm64)
+    runs-on: macos-14
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: '. -> target'
+          key: macos-bundle
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      # `tauri::generate_context!` embeds `dist`, so the frontend is built before `cargo test`.
+      - name: Build frontend
+        run: npm run build
+
+      - name: Frontend tests
+        run: npm test
+
+      - name: Rust tests
+        run: cargo test --workspace --target aarch64-apple-darwin
+
+      # The key is generated per run and never leaves the runner.
+      - name: Generate a throwaway updater signing key
+        run: |
+          npx tauri signer generate --ci -p "" -w "$RUNNER_TEMP/ci-updater.key"
+          echo "TAURI_SIGNING_PRIVATE_KEY=$RUNNER_TEMP/ci-updater.key" >> "$GITHUB_ENV"
+          echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=" >> "$GITHUB_ENV"
+
+      - name: Build macOS bundles
+        id: build
+        run: npx tauri build --ci --config src-tauri/tauri.release.conf.json --target aarch64-apple-darwin
+
+      - name: Check bundle contents
+        run: |
+          bundle=target/aarch64-apple-darwin/release/bundle
+          app="$bundle/macos/Ink Studio.app"
+          test -d "$app" || { echo "::error::missing $app"; exit 1; }
+          ls "$bundle"/dmg/*.dmg
+          plist="$app/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleURLTypes' "$plist" | grep -w inkstudio
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleDocumentTypes' "$plist" | grep -w inkb
+          file "$app/Contents/MacOS/"* | grep arm64
+          codesign --verify --deep --strict --verbose=2 "$app"
+
+      # Catches crashes at start-up (missing symbols, AppKit main-thread violations). The runner's
+      # virtual GPU is not an M1, so the canvas itself still needs a test on real hardware.
+      - name: Smoke-start the app
+        run: |
+          app="target/aarch64-apple-darwin/release/bundle/macos/Ink Studio.app"
+          "$app/Contents/MacOS/"* > "$RUNNER_TEMP/app.log" 2>&1 &
+          pid=$!
+          sleep 30
+          alive=no
+          kill -0 "$pid" 2>/dev/null && alive=yes
+          kill "$pid" 2>/dev/null || true
+          echo "--- app output (tail)"; tail -n 40 "$RUNNER_TEMP/app.log"
+          echo "--- engine log"
+          cat "$HOME/Library/Application Support/com.inkstudio.app/engine.log" || echo "<no engine log>"
+          [ "$alive" = yes ] || { echo "::error::the app exited within 30 s"; exit 1; }
+
+      # Uploaded even when a check above failed, so the build can still be looked at by hand.
+      - name: Upload macOS beta
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: ink-studio-macos-arm64-beta
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
+            target/aarch64-apple-darwin/release/bundle/macos/*.app.tar.gz

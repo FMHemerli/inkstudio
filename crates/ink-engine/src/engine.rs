@@ -260,6 +260,13 @@ impl EngineHandle {
                 config.gpu_preferences = gpu_prefs;
                 // Kept for the CPU fallback: `new_with_options` consumes the target.
                 let cpu_target = target.clone();
+                // A target without a CPU presenter always goes to the GPU: CPU mode there would
+                // leave the canvas blank.
+                let has_cpu_presenter = target.has_cpu_presenter();
+                if !has_cpu_presenter {
+                    gpu_prefs.force_cpu_renderer = false;
+                    config.gpu_preferences = gpu_prefs;
+                }
                 let gpu_result: Result<GpuRenderer, String> = if gpu_prefs.force_cpu_renderer {
                     Err("CPU renderer requested (software compatibility mode)".to_string())
                 } else {
@@ -284,7 +291,9 @@ impl EngineHandle {
                 // unless CPU mode was asked for explicitly.
                 let (renderer, cpu_backend) = match gpu_result {
                     Ok(r) => (Some(r), None),
-                    Err(err) if is_visual_target || gpu_prefs.force_cpu_renderer => {
+                    Err(err)
+                        if has_cpu_presenter && (is_visual_target || gpu_prefs.force_cpu_renderer) =>
+                    {
                         if !gpu_prefs.force_cpu_renderer {
                             eprintln!("[ink-engine] DX12 unavailable ({err}); using the CPU renderer");
                         }
@@ -5868,7 +5877,7 @@ impl EngineThreadState {
                 self.recent_device_lost_ms.len()
             ));
         }
-        if let Some(reason) = cpu_switch_reason {
+        if let Some(reason) = cpu_switch_reason.filter(|_| target.has_cpu_presenter()) {
             let reason = format!("{reason}; last loss: {}", self.last_device_lost_reason);
             self.switch_to_cpu_backend(target, doc_w, doc_h, reason);
             return;

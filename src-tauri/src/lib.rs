@@ -6,8 +6,9 @@ mod file_open;
 mod gpu_guard;
 #[cfg(target_os = "linux")]
 mod linux_input;
-/// The Linux input mapping rules are pure: their unit tests also run on the other OSes.
-#[cfg(all(test, not(target_os = "linux")))]
+/// The Linux input mapping rules are pure: macOS input uses them too, and their unit tests also
+/// run on the other OSes.
+#[cfg(any(target_os = "macos", all(test, not(target_os = "linux"))))]
 #[path = "linux_input/mapping.rs"]
 #[allow(dead_code)]
 mod linux_input_mapping;
@@ -762,14 +763,19 @@ fn take_pending_deep_links() -> Vec<String> {
 
 /// Whether the updater may replace this installation itself: always on Windows; on Linux only
 /// an AppImage can (a `.deb` / `.rpm` install belongs to the package manager, so the UI links
-/// to the GitHub release instead).
+/// to the GitHub release instead). Never on macOS yet: the beta is unsigned and releases carry
+/// no macOS update.
 #[tauri::command]
 fn can_self_update() -> bool {
     #[cfg(target_os = "linux")]
     {
         std::env::var_os("APPIMAGE").is_some_and(|p| !p.is_empty())
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    {
+        false
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         true
     }
@@ -3025,6 +3031,63 @@ fn install_crash_panic_hook() {
     });
 }
 
+/// The macOS menu bar. Its "Quit" closes the main window, so Cmd+Q goes through the same
+/// unsaved-work prompt as the close button: AppKit's own `terminate:` would skip it.
+#[cfg(target_os = "macos")]
+fn install_macos_menu(app: &tauri::AppHandle) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem as Item, Submenu};
+    const QUIT_ID: &str = "quit-ink-studio";
+
+    let quit = MenuItem::with_id(app, QUIT_ID, "Quit Ink Studio", true, Some("CmdOrCtrl+Q"))?;
+    let app_menu = Submenu::with_items(
+        app,
+        "Ink Studio",
+        true,
+        &[
+            &Item::about(app, None, None)?,
+            &Item::separator(app)?,
+            &Item::hide(app, None)?,
+            &Item::hide_others(app, None)?,
+            &Item::show_all(app, None)?,
+            &Item::separator(app)?,
+            &quit,
+        ],
+    )?;
+    // Without an Edit menu, Cmd+C / V / X / A do nothing in text fields.
+    let edit_menu = Submenu::with_items(
+        app,
+        "Edit",
+        true,
+        &[
+            &Item::undo(app, None)?,
+            &Item::redo(app, None)?,
+            &Item::separator(app)?,
+            &Item::cut(app, None)?,
+            &Item::copy(app, None)?,
+            &Item::paste(app, None)?,
+            &Item::select_all(app, None)?,
+        ],
+    )?;
+    let window_menu = Submenu::with_items(
+        app,
+        "Window",
+        true,
+        &[&Item::minimize(app, None)?, &Item::maximize(app, None)?, &Item::fullscreen(app, None)?],
+    )?;
+    app.set_menu(Menu::with_items(app, &[&app_menu, &edit_menu, &window_menu])?)?;
+    app.on_menu_event(|app, event| {
+        if event.id().as_ref() == QUIT_ID {
+            match app.get_webview_window(MAIN_WINDOW_LABEL) {
+                Some(window) => {
+                    let _ = window.close();
+                }
+                None => app.exit(0),
+            }
+        }
+    });
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     install_crash_panic_hook();
@@ -3111,6 +3174,10 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
         .setup(move |app| {
+            #[cfg(target_os = "macos")]
+            if let Err(err) = install_macos_menu(app.handle()) {
+                eprintln!("[macos_menu] Failed to install the application menu: {}", err);
+            }
             // Register the `inkstudio://` custom URL protocol for the current user on Windows
             // so Cloudflare Tunnel / LAN invite links can launch or focus Ink Studio directly.
             #[cfg(target_os = "windows")]
@@ -3265,7 +3332,39 @@ pub fn run() {
                             emit_splash_progress(app.handle(), 55, Some("Loading studio..."), false);
                         }
                     }
-                    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+                    #[cfg(target_os = "macos")]
+                    {
+                        let on_engine_done_app = app.handle().clone();
+                        if let Err(err) = native_engine::init_for_main_window(
+                            app.handle().clone(),
+                            &main_window,
+                            startup_gpu_prefs,
+                            startup_vram_budget_bytes,
+                            move |engine_ok| {
+                                emit_splash_progress(
+                                    &on_engine_done_app,
+                                    55,
+                                    Some("Loading studio..."),
+                                    false,
+                                );
+                                if engine_ok
+                                    && MAIN_WINDOW_REVEALED
+                                        .load(std::sync::atomic::Ordering::Acquire)
+                                {
+                                    native_engine::notify_window_shown();
+                                    let _ = on_engine_done_app.emit_to(
+                                        MAIN_WINDOW_LABEL,
+                                        native_engine::EVENT_VIEWPORT_INVALIDATED,
+                                        (),
+                                    );
+                                }
+                            },
+                        ) {
+                            eprintln!("[native_engine] initialization failed (falling back): {err}");
+                            emit_splash_progress(app.handle(), 55, Some("Loading studio..."), false);
+                        }
+                    }
+                    #[cfg(not(any(target_os = "windows", target_os = "linux", target_os = "macos")))]
                     {
                         native_engine::mark_init_finished();
                         emit_splash_progress(app.handle(), 55, Some("Loading studio..."), false);
@@ -3277,6 +3376,18 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // The canvas view under the web view is placed by hand, and the event monitor
+            // cannot see releases that happen while another app has the focus.
+            #[cfg(target_os = "macos")]
+            if window.label() == MAIN_WINDOW_LABEL {
+                match event {
+                    tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. } => {
+                        native_engine::notify_window_resized();
+                    }
+                    tauri::WindowEvent::Focused(false) => native_engine::notify_window_deactivated(),
+                    _ => {}
+                }
+            }
             if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 if !paths.is_empty() {
                     let dropped = paths.clone();
