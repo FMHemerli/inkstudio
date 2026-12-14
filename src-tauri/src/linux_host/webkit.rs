@@ -226,6 +226,19 @@ fn disable_damage_compositing(settings: &webkit2gtk::Settings) -> Vec<&'static s
 /// acceleration only when `WEBKIT_DISABLE_DMABUF_RENDERER` is explicitly active (older
 /// WebKitGTK or user override); `WEBKIT_DMABUF_RENDERER_FORCE_SHM=1` keeps `Always` so the
 /// accelerated compositor clears transparent frames cleanly over SHM. Main thread only.
+/// Quick P2P rooms (the default collaboration mode) use `RTCPeerConnection`, which WebKitGTK
+/// only exposes with `enable-webrtc` (off by default, added in 2.38). Looked up by name, so an
+/// older WebKitGTK without the property keeps working (P2P then reports itself unavailable).
+#[cfg(target_os = "linux")]
+fn enable_webrtc(settings: &webkit2gtk::Settings) -> bool {
+    use gtk::glib::prelude::ObjectExt;
+    if settings.find_property("enable-webrtc").is_none() {
+        return false;
+    }
+    settings.set_property("enable-webrtc", true);
+    settings.property::<bool>("enable-webrtc")
+}
+
 #[cfg(target_os = "linux")]
 pub fn configure_webview(webview: &webkit2gtk::WebView) {
     use webkit2gtk::{HardwareAccelerationPolicy, SettingsExt, WebViewExt};
@@ -239,11 +252,13 @@ pub fn configure_webview(webview: &webkit2gtk::WebView) {
         HardwareAccelerationPolicy::Always
     };
     let mut disabled_damage = Vec::new();
+    let mut webrtc_enabled = false;
     if let Some(settings) = WebViewExt::settings(webview) {
         settings.set_hardware_acceleration_policy(policy);
         settings.set_enable_webgl(true);
         settings.set_enable_back_forward_navigation_gestures(false);
         settings.set_enable_developer_extras(cfg!(debug_assertions));
+        webrtc_enabled = enable_webrtc(&settings);
         disabled_damage = disable_damage_compositing(&settings);
     }
     let version_str = match runtime_webkit_version() {
@@ -251,8 +266,8 @@ pub fn configure_webview(webview: &webkit2gtk::WebView) {
         None => "unknown".to_string(),
     };
     super::log_engine_line(&format!(
-        "WebKitGTK configured (version={}, dmabuf_disabled={}, dmabuf_force_shm={}, hw_accel={:?}, disabled_damage_features={:?})",
-        version_str, dmabuf_disabled, dmabuf_force_shm, policy, disabled_damage
+        "WebKitGTK configured (version={}, dmabuf_disabled={}, dmabuf_force_shm={}, hw_accel={:?}, webrtc={}, disabled_damage_features={:?})",
+        version_str, dmabuf_disabled, dmabuf_force_shm, policy, webrtc_enabled, disabled_damage
     ));
     if !cfg!(debug_assertions) {
         // `true` = handled: no native menu (the app draws its own).
