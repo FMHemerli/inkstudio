@@ -700,8 +700,6 @@ export const JA_MANGA_AND_3D: TranslationDictionary = {
   // =========================================================================
   'Asaro Male': 'アサロ（男性頭部）',
   'Female': '女性頭部',
-  'Asaro Male Full Body': 'アサロ男性（全身）',
-  'Asaro Female Full Body': 'アサロ女性（全身）',
   'Asaro Reference Models': 'アサロ参照モデル',
   'Asaro Models': 'アサロモデル',
   'Uploaded Models': 'アップロード済みモデル',

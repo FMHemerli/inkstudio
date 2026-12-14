@@ -700,8 +700,6 @@ export const ES_MANGA_AND_3D: TranslationDictionary = {
   // =========================================================================
   'Asaro Male': 'Asaro hombre',
   'Female': 'Mujer',
-  'Asaro Male Full Body': 'Asaro hombre cuerpo completo',
-  'Asaro Female Full Body': 'Asaro mujer cuerpo completo',
   'Asaro Reference Models': 'Modelos de referencia Asaro',
   'Asaro Models': 'Modelos Asaro',
   'Uploaded Models': 'Modelos subidos',

@@ -1,8 +1,6 @@
 export type BuiltinStudio3DModelId =
   | 'asaro-male'
-  | 'asaro-female'
-  | 'asaro-male-full'
-  | 'asaro-female-full';
+  | 'asaro-female';
 
 export interface BuiltinStudio3DModelDef {
   id: BuiltinStudio3DModelId;
@@ -38,26 +36,6 @@ export const BUILTIN_STUDIO_3D_MODELS: readonly BuiltinStudio3DModelDef[] = [
     defaultDistance: 3.15,
     defaultTargetY: 0.02,
     swatch: '#e0b9a4',
-  },
-  {
-    id: 'asaro-male-full',
-    name: 'Asaro Male Full Body',
-    shortName: 'Male Body',
-    category: 'body',
-    fileName: 'AsarobodyMale.glb',
-    defaultDistance: 3.3,
-    defaultTargetY: 0.0,
-    swatch: '#9eb6b8',
-  },
-  {
-    id: 'asaro-female-full',
-    name: 'Asaro Female Full Body',
-    shortName: 'Female Body',
-    category: 'body',
-    fileName: 'AsarobodyFemale.glb',
-    defaultDistance: 3.3,
-    defaultTargetY: 0.0,
-    swatch: '#b8a4b8',
   },
 ] as const;
 

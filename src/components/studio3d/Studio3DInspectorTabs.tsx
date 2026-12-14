@@ -278,7 +278,7 @@ export const Studio3DInspectorTabs: React.FC<Studio3DInspectorTabsProps> = ({
   if (activeTab === 'stage') {
     return (
       <div data-testid="studio3d-tab-stage" className="divide-y divide-ui-subtle text-[11px]">
-        {/* Built-in 4 Asaro Models Catalog */}
+        {/* Built-in Asaro head models catalog */}
         <div className="p-2 space-y-1.5">
           <div className="flex items-center justify-between gap-1">
             <span className="text-[10px] font-medium uppercase tracking-wider text-ui-muted">
