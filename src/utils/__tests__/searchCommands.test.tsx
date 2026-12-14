@@ -597,6 +597,8 @@ describe('Header Magnifying Glass, SearchCommandsPanel UI & Settings Rebinding',
   let root: Root;
 
   beforeEach(() => {
+    // These tests read `Ctrl+…` labels; on a Mac runner the app would show `Cmd+…`.
+    vi.stubGlobal('navigator', { platform: 'Win32', userAgent: 'Mozilla/5.0 (Windows NT 10.0)' });
     Object.defineProperty(globalThis, 'localStorage', {
       value: createMemoryStorage(),
       configurable: true,
@@ -616,6 +618,7 @@ describe('Header Magnifying Glass, SearchCommandsPanel UI & Settings Rebinding',
       root.unmount();
     });
     dom.cleanup();
+    vi.unstubAllGlobals();
     if (prevStorage === undefined) {
       delete (globalThis as Record<string, unknown>).localStorage;
     } else {

@@ -57,22 +57,28 @@ jobs:
         with:
           workspaces: '. -> target'
           key: macos-bundle
+          cache-on-failure: true
 
       - name: Install frontend dependencies
         run: npm ci
 
       # `tauri::generate_context!` embeds `dist`, so the frontend is built before `cargo test`.
       - name: Build frontend
+        id: frontend
         run: npm run build
 
       - name: Frontend tests
         run: npm test
 
+      # A failed test turns the run red, but the steps below still run: one run reports every
+      # failure and leaves a build to try.
       - name: Rust tests
-        run: cargo test --workspace --target aarch64-apple-darwin
+        if: ${{ !cancelled() && steps.frontend.outcome == 'success' }}
+        run: cargo test --workspace --no-fail-fast --target aarch64-apple-darwin
 
       # The key is generated per run and never leaves the runner.
       - name: Generate a throwaway updater signing key
+        if: ${{ !cancelled() && steps.frontend.outcome == 'success' }}
         run: |
           npx tauri signer generate --ci -p "" -w "$RUNNER_TEMP/ci-updater.key"
           echo "TAURI_SIGNING_PRIVATE_KEY=$RUNNER_TEMP/ci-updater.key" >> "$GITHUB_ENV"
@@ -80,9 +86,11 @@ jobs:
 
       - name: Build macOS bundles
         id: build
+        if: ${{ !cancelled() && steps.frontend.outcome == 'success' }}
         run: npx tauri build --ci --config src-tauri/tauri.release.conf.json --target aarch64-apple-darwin
 
       - name: Check bundle contents
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           bundle=target/aarch64-apple-darwin/release/bundle
           app="$bundle/macos/Ink Studio.app"
@@ -97,6 +105,7 @@ jobs:
       # Catches crashes at start-up (missing symbols, AppKit main-thread violations). The runner's
       # virtual GPU is not an M1, so the canvas itself still needs a test on real hardware.
       - name: Smoke-start the app
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           app="target/aarch64-apple-darwin/release/bundle/macos/Ink Studio.app"
           "$app/Contents/MacOS/"* > "$RUNNER_TEMP/app.log" 2>&1 &
