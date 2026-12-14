@@ -61,6 +61,16 @@ const SOFTWARE_ADAPTER_LABEL: &str = "software";
 #[cfg(not(any(target_os = "windows", target_os = "macos")))]
 const SOFTWARE_ADAPTER_LABEL: &str = "llvmpipe";
 
+/// Logs which shader compiler built the renderer. Only DX12 has a choice (DXC / FXC / Auto);
+/// Metal and Vulkan always use their single path, so there it just names the API.
+fn log_shader_compiler(compiler_label: &str) {
+    if cfg!(target_os = "windows") {
+        eprintln!("[ink-engine] DX12 shader compiler: {compiler_label}");
+    } else {
+        eprintln!("[ink-engine] GPU API: {GPU_BACKEND_LABEL}");
+    }
+}
+
 /// Swapchain frame latency. DX12 keeps 1 (DXGI waitable object, lowest input lag). On Linux
 /// Vulkan 2 avoids stalling the FIFO frame-callback chain on Mesa/Mutter/NVIDIA Wayland.
 #[cfg(not(target_os = "linux"))]
@@ -856,7 +866,14 @@ impl GpuRenderer {
         // PCs that ended up there (issue #8). WARP stays available as an explicit debug choice
         // (`INK_ENGINE_BACKEND=warp`) and as the last resort for headless tests / exports.
         let allow_warp_fallback = !target.is_visual();
-        let software_passes: &[bool] = if preferences.force_software_adapter {
+        // Metal has no software adapter, so on macOS a forced software mode
+        // (`INK_ENGINE_BACKEND=warp`) uses the real GPU instead of failing to start.
+        let software_passes: &[bool] = if cfg!(target_os = "macos") {
+            if preferences.force_software_adapter {
+                eprintln!("[ink-engine] Metal has no software adapter; using the GPU");
+            }
+            &[false]
+        } else if preferences.force_software_adapter {
             &[true]
         } else if allow_warp_fallback {
             &[false, true]
@@ -866,7 +883,7 @@ impl GpuRenderer {
         for &software_pass in software_passes {
             if software_pass && !preferences.force_software_adapter {
                 eprintln!(
-                    "[ink-engine] No hardware DX12 adapter initialized ({}); falling back to WARP",
+                    "[ink-engine] No hardware {GPU_BACKEND_LABEL} adapter initialized ({}); falling back to {SOFTWARE_ADAPTER_LABEL}",
                     attempt_errors.join(" | ")
                 );
             }
@@ -965,7 +982,7 @@ impl GpuRenderer {
                         false,
                     ) {
                         Ok(renderer) => {
-                            eprintln!("[ink-engine] DX12 shader compiler: {compiler_label}");
+                            log_shader_compiler(compiler_label);
                             return Ok(renderer);
                         }
                         Err(err) => {
@@ -1067,8 +1084,8 @@ impl GpuRenderer {
 
                 if adapters.is_empty() {
                     attempt_errors.push(format!(
-                        "{compiler_label}: no compatible DX12 {} adapters found",
-                        if software_pass { "software (WARP)" } else { "hardware" }
+                        "{compiler_label}: no compatible {GPU_BACKEND_LABEL} {} adapters found",
+                        if software_pass { SOFTWARE_ADAPTER_LABEL } else { "hardware" }
                     ));
                     continue;
                 }
@@ -1097,7 +1114,7 @@ impl GpuRenderer {
                         false,
                     ) {
                         Ok(renderer) => {
-                            eprintln!("[ink-engine] DX12 shader compiler: {compiler_label}");
+                            log_shader_compiler(compiler_label);
                             return Ok(renderer);
                         }
                         Err(err) => {
@@ -1125,7 +1142,7 @@ impl GpuRenderer {
                         true,
                     ) {
                         Ok(renderer) => {
-                            eprintln!("[ink-engine] DX12 shader compiler: {compiler_label}");
+                            log_shader_compiler(compiler_label);
                             return Ok(renderer);
                         }
                         Err(err) => {
@@ -6066,8 +6083,16 @@ mod startup_resilience_tests {
             renderer.adapter_name(),
             renderer.composition_mode_label()
         );
+        // macOS: Metal has no software adapter, so the forced software mode starts on the GPU.
+        #[cfg(target_os = "macos")]
+        assert!(
+            !renderer.is_software_adapter(),
+            "Expected the Metal GPU, got '{}' ({})",
+            renderer.adapter_name(),
+            renderer.composition_mode_label()
+        );
         // Linux: Mesa lavapipe, the software Vulkan driver (adapter name "llvmpipe ...").
-        #[cfg(not(target_os = "windows"))]
+        #[cfg(not(any(target_os = "windows", target_os = "macos")))]
         assert!(
             renderer.is_software_adapter(),
             "Expected a software Vulkan adapter (lavapipe), got '{}' ({})",

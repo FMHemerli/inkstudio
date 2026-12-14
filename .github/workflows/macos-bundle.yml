@@ -7,6 +7,10 @@ name: macOS beta
 # the app to Applications, the tester runs once in Terminal:
 #
 #   xattr -cr "/Applications/Ink Studio.app"
+#
+# Two jobs run side by side: `test` (frontend + Rust tests) and `bundle` (the app). They compile
+# with different cargo profiles and share nothing, so in sequence they took ~30 min; in parallel
+# the run takes as long as the slower one.
 
 on:
   push:
@@ -20,6 +24,11 @@ on:
       - 'crates/**'
       - '.github/workflows/macos-bundle.yml'
   workflow_dispatch:
+    inputs:
+      full_lto:
+        description: 'Build with the full release optimisation (fat LTO, 1 codegen unit; much slower)'
+        type: boolean
+        default: false
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -32,10 +41,10 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  bundle:
-    name: bundle (macos-15, arm64)
+  test:
+    name: test (macos-15, arm64)
     runs-on: macos-15
-    timeout-minutes: 90
+    timeout-minutes: 60
 
     steps:
       - name: Checkout repository
@@ -49,14 +58,12 @@ jobs:
 
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
         with:
           workspaces: '. -> target'
-          key: macos-bundle
+          key: macos-test
           cache-on-failure: true
 
       - name: Install frontend dependencies
@@ -70,29 +77,63 @@ jobs:
       - name: Frontend tests
         run: npm test
 
-      # A failed test turns the run red, but the steps below still run: one run reports every
-      # failure and leaves a build to try.
+      # Runs even when a frontend test failed, so one run reports every failure.
       - name: Rust tests
         if: ${{ !cancelled() && steps.frontend.outcome == 'success' }}
-        run: cargo test --workspace --no-fail-fast --target aarch64-apple-darwin
+        run: cargo test --workspace --no-fail-fast
+
+  bundle:
+    name: bundle (macos-15, arm64)
+    runs-on: macos-15
+    timeout-minutes: 90
+
+    env:
+      # The beta builds with thin LTO and parallel codegen: the release profile's fat LTO with a
+      # single codegen unit re-optimises the whole program in one thread and is most of the
+      # build time. Thin LTO keeps nearly all of the run-time speed. `full_lto` (manual run)
+      # builds exactly like a release.
+      CARGO_PROFILE_RELEASE_LTO: ${{ inputs.full_lto && 'true' || 'thin' }}
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: ${{ inputs.full_lto && '1' || '16' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: 'npm'
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: '. -> target'
+          key: macos-bundle-${{ inputs.full_lto && 'fat' || 'thin' }}
+          cache-on-failure: true
+
+      - name: Install frontend dependencies
+        run: npm ci
 
       # The key is generated per run and never leaves the runner.
       - name: Generate a throwaway updater signing key
-        if: ${{ !cancelled() && steps.frontend.outcome == 'success' }}
         run: |
           npx tauri signer generate --ci -p "" -w "$RUNNER_TEMP/ci-updater.key"
           echo "TAURI_SIGNING_PRIVATE_KEY=$RUNNER_TEMP/ci-updater.key" >> "$GITHUB_ENV"
           echo "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=" >> "$GITHUB_ENV"
 
+      # The runner is arm64 already, so no `--target`: the output lands in target/release.
+      # `tauri build` runs `npm run build` itself (beforeBuildCommand).
       - name: Build macOS bundles
         id: build
-        if: ${{ !cancelled() && steps.frontend.outcome == 'success' }}
-        run: npx tauri build --ci --config src-tauri/tauri.release.conf.json --target aarch64-apple-darwin
+        run: npx tauri build --ci --config src-tauri/tauri.release.conf.json
 
       - name: Check bundle contents
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          bundle=target/aarch64-apple-darwin/release/bundle
+          bundle=target/release/bundle
           app="$bundle/macos/Ink Studio.app"
           test -d "$app" || { echo "::error::missing $app"; exit 1; }
           ls "$bundle"/dmg/*.dmg
@@ -107,7 +148,7 @@ jobs:
       - name: Smoke-start the app
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
-          app="target/aarch64-apple-darwin/release/bundle/macos/Ink Studio.app"
+          app="target/release/bundle/macos/Ink Studio.app"
           "$app/Contents/MacOS/"* > "$RUNNER_TEMP/app.log" 2>&1 &
           pid=$!
           sleep 30
@@ -128,5 +169,5 @@ jobs:
           retention-days: 14
           if-no-files-found: error
           path: |
-            target/aarch64-apple-darwin/release/bundle/dmg/*.dmg
-            target/aarch64-apple-darwin/release/bundle/macos/*.app.tar.gz
+            target/release/bundle/dmg/*.dmg
+            target/release/bundle/macos/*.app.tar.gz

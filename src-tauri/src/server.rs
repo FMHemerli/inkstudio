@@ -8736,7 +8736,7 @@ mod cloudflared_pin_tests {
     #[test]
     fn pinned_asset_matches_the_build_target() {
         let Some((url, sha)) = pinned_cloudflared_asset() else {
-            // No pinned build for this target (e.g. macOS): nothing else to check.
+            // No pinned build for this target (e.g. Linux on another CPU): nothing else to check.
             return;
         };
         assert!(url.starts_with(&format!(
@@ -8748,6 +8748,12 @@ mod cloudflared_pin_tests {
         let asset = url.rsplit('/').next().unwrap();
         let expected = if cfg!(target_os = "windows") {
             "cloudflared-windows-amd64.exe"
+        } else if cfg!(target_os = "macos") {
+            if cfg!(target_arch = "aarch64") {
+                "cloudflared-darwin-arm64.tgz"
+            } else {
+                "cloudflared-darwin-amd64.tgz"
+            }
         } else if cfg!(target_arch = "aarch64") {
             "cloudflared-linux-arm64"
         } else {
