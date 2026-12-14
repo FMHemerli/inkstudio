@@ -5,7 +5,7 @@ pub mod gpu_ants;
 pub mod mask;
 pub mod ops;
 
-pub use gpu_ants::{GpuSelectionOverlay, MARCHING_ANTS_WGSL};
+pub use gpu_ants::{GpuSelectionOverlay, LiveSelectionStroke, MARCHING_ANTS_WGSL};
 pub use mask::{
     FloatingSelection, SelectionClipboard, SelectionCombineMode, SelectionMetaSnapshot,
     SparseSelectionMask, WandReferMode,

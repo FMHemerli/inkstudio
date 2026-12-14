@@ -513,6 +513,7 @@ pub struct GpuBrushEngine {
     use_resolved_output: bool,
     /// True while a Select Pen / Select Eraser stroke is active (disables clipping the live stroke preview to the old selection mask).
     is_selection_brush_stroke: bool,
+    is_selection_brush_erase: bool,
 }
 
 impl GpuBrushEngine {
@@ -1053,6 +1054,7 @@ impl GpuBrushEngine {
             dirty_post_tiles: HashSet::new(),
             use_resolved_output: false,
             is_selection_brush_stroke: false,
+            is_selection_brush_erase: false,
         }
     }
 
@@ -1493,11 +1495,25 @@ impl GpuBrushEngine {
     #[inline]
     pub fn set_selection_brush_stroke(&mut self, active: bool) {
         self.is_selection_brush_stroke = active;
+        if !active {
+            self.is_selection_brush_erase = false;
+        }
+    }
+
+    #[inline]
+    pub fn set_selection_brush_stroke_mode(&mut self, active: bool, erase: bool) {
+        self.is_selection_brush_stroke = active;
+        self.is_selection_brush_erase = active && erase;
     }
 
     #[inline]
     pub fn is_selection_brush_stroke(&self) -> bool {
         self.is_selection_brush_stroke
+    }
+
+    #[inline]
+    pub fn is_selection_brush_erase(&self) -> bool {
+        self.is_selection_brush_stroke && self.is_selection_brush_erase
     }
 
     #[allow(clippy::too_many_arguments)]

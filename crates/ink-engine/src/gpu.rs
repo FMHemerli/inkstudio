@@ -2512,6 +2512,11 @@ impl GpuRenderer {
         self.brush_engine.set_selection_brush_stroke(active);
     }
 
+    pub fn set_selection_brush_stroke_mode(&mut self, active: bool, erase: bool) {
+        self.brush_engine
+            .set_selection_brush_stroke_mode(active, erase);
+    }
+
     /// Hands stroke pool pages (and oversized commit/dab staging buffers) back once they have sat
     /// unused for [`crate::brush::sparse_stroke::STROKE_POOL_IDLE_TTL`]. Cheap no-op otherwise;
     /// the engine calls it from its idle tick.
@@ -2524,6 +2529,7 @@ impl GpuRenderer {
             return false;
         }
         self.compositor.invalidate_live_stroke_bind_groups();
+        self.selection_overlay.clear_live_stroke_bind_group();
         let _ = self.device.poll(wgpu::PollType::Poll);
         let after = self.total_allocated_vram_bytes();
         self.uma_freed_bytes_since_flush = self
@@ -2547,6 +2553,7 @@ impl GpuRenderer {
     pub fn clear_live_stroke(&mut self) {
         let before = self.total_allocated_vram_bytes();
         self.compositor.clear_live_stroke();
+        self.selection_overlay.clear_live_stroke_bind_group();
         self.brush_engine.set_selection_brush_stroke(false);
         self.brush_engine.clear_stroke();
         if self
@@ -5501,18 +5508,37 @@ impl GpuRenderer {
         crate::gpu_timing::ensure_installed(&self.device, &self.queue);
         crate::gpu_timing::begin(&mut encoder);
 
-        // Project sparse R8Unorm selection mask into viewport space before compositor so live strokes
-        // clip accurately to the active selection, then draw floating pixels & GPU Marching Ants after!
-        self.selection_overlay.encode_viewport_mask(
-            &self.device,
-            &self.queue,
-            &mut encoder,
-            doc.selection.as_ref(),
-            camera,
-            vp_w,
-            vp_h,
-            dpr,
-        );
+        // Project sparse R8Unorm selection mask (plus any live Select Pen / Select Eraser
+        // stroke tiles) into viewport space so live brush strokes clip accurately to the active
+        // selection AND animated GPU Marching Ants appear in real time while dragging!
+        let live_sel_stroke = if self.brush_engine.is_active()
+            && self.brush_engine.is_selection_brush_stroke()
+        {
+            let (pool_id, page_views, coord_to_slot) =
+                self.brush_engine.active_stroke_atlas_with_id();
+            Some(crate::selection::LiveSelectionStroke {
+                pool_id,
+                page_views,
+                coord_to_slot,
+                doc_width: doc.dimensions.width.max(1),
+                doc_height: doc.dimensions.height.max(1),
+                erase: self.brush_engine.is_selection_brush_erase(),
+            })
+        } else {
+            None
+        };
+        self.selection_overlay
+            .encode_viewport_mask_with_live_stroke(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                doc.selection.as_ref(),
+                live_sel_stroke.as_ref(),
+                camera,
+                vp_w,
+                vp_h,
+                dpr,
+            );
 
         let sel_vp_view_and_id =
             if self.selection_overlay.is_active() && !self.brush_engine.is_selection_brush_stroke()
@@ -5589,7 +5615,7 @@ impl GpuRenderer {
         self.last_composite_encode_ns = t_encode.elapsed().as_nanos().min(u64::MAX as u128) as u64;
 
         // Phase 6: Floating selection pixels + animated display-resolution GPU Marching Ants
-        if self.selection_overlay.is_active() {
+        if self.selection_overlay.has_visible_ants() {
             let ants_time = self.ants_start_instant.elapsed().as_secs_f32();
             self.selection_overlay.encode_floating_and_ants(
                 &self.device,

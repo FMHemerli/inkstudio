@@ -2247,6 +2247,7 @@ impl EngineThreadState {
                 mono_layer,
                 is_mask_stroke,
                 is_selection_stroke,
+                is_selection_erase,
                 &stroke_brush,
             );
             ActiveStrokeKind::Stamp
@@ -2321,7 +2322,8 @@ impl EngineThreadState {
                 stroke_brush.clone(),
                 grain_offset,
             );
-            self.renderer.set_selection_brush_stroke(is_selection_stroke);
+            self.renderer
+                .set_selection_brush_stroke_mode(is_selection_stroke, is_selection_erase);
             ActiveStrokeKind::Stamp
         };
 
@@ -3021,8 +3023,10 @@ impl EngineThreadState {
                             active.brush.clone(),
                             p_emitter.stroke_grain_offset,
                         );
-                        self.renderer
-                            .set_selection_brush_stroke(active.is_selection_stroke);
+                        self.renderer.set_selection_brush_stroke_mode(
+                            active.is_selection_stroke,
+                            active.is_selection_erase,
+                        );
                         // The re-raster replaces the live dabs (their pending batch was dropped above).
                         self.active_stroke_dabs = p_dabs.len() as u64;
                         if !p_dabs.is_empty() || !s_dabs.is_empty() {
@@ -3048,8 +3052,10 @@ impl EngineThreadState {
                         active.brush.clone(),
                         grain_offset,
                     );
-                    self.renderer
-                        .set_selection_brush_stroke(active.is_selection_stroke);
+                    self.renderer.set_selection_brush_stroke_mode(
+                        active.is_selection_stroke,
+                        active.is_selection_erase,
+                    );
                     let (tw, th, sub_c) = self.renderer.resolve_ribbon_tip_dims(&active.brush);
                     let mut p_builder =
                         RibbonMeshBuilder::new(tw, th, sub_c, active.stroke_seed);
@@ -3926,8 +3932,12 @@ impl EngineThreadState {
 
             // Animate marching ants at Wave 2A's 18 Hz idle cadence (both GPU and CPU backends)
             // using lock-free cached selection presence (ZERO `documents.read()` per wake!).
-            let has_active_sel =
-                self.visible && self.has_selection_cache.load(Ordering::Relaxed);
+            let has_active_sel = self.visible
+                && (self.has_selection_cache.load(Ordering::Relaxed)
+                    || self
+                        .active_gpu_stroke
+                        .as_ref()
+                        .is_some_and(|s| s.is_selection_stroke));
             let should_redraw_ants = if let Some(cpu) = self.cpu.as_ref() {
                 cpu.should_redraw_marching_ants_idle(now)
             } else {
@@ -5595,7 +5605,12 @@ impl EngineThreadState {
                 self.needs_idle_gpu_poll = true;
 
                 let after_ms = clock::now_ms();
-                if self.has_selection_cache.load(Ordering::Relaxed) {
+                if self.has_selection_cache.load(Ordering::Relaxed)
+                    || self
+                        .active_gpu_stroke
+                        .as_ref()
+                        .is_some_and(|s| s.is_selection_stroke)
+                {
                     self.renderer.mark_marching_ants_rendered(after_ms);
                 }
                 let frame_ms = (after_ms - frame_start_ms).max(0.01) as f32;

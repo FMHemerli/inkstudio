@@ -736,6 +736,8 @@ pub struct CpuStroke {
     selection: Option<SparseSelectionMask>,
     sel_cache: HashMap<TileCoord, Option<Arc<Vec<u8>>>>,
     mask_default: u8,
+    selection_erase: bool,
+    acc_version: u64,
 }
 
 impl CpuStroke {
@@ -797,7 +799,39 @@ impl CpuStroke {
             selection: selection.filter(|s| !s.is_empty()),
             sel_cache: HashMap::new(),
             mask_default,
+            selection_erase: false,
+            acc_version: 0,
         }
+    }
+
+    #[inline]
+    pub fn set_selection_erase(&mut self, erase: bool) {
+        self.selection_erase = erase;
+    }
+
+    #[inline]
+    pub fn is_selection_stroke(&self) -> bool {
+        self.target == CpuStrokeTarget::Selection
+    }
+
+    #[inline]
+    pub fn is_selection_erase(&self) -> bool {
+        self.target == CpuStrokeTarget::Selection && self.selection_erase
+    }
+
+    #[inline]
+    pub fn acc_version(&self) -> u64 {
+        self.acc_version
+    }
+
+    #[inline]
+    pub fn acc_tile(&self, coord: TileCoord) -> Option<&[u16]> {
+        self.acc.get(&coord).map(|b| &b[..])
+    }
+
+    #[inline]
+    pub fn acc_tile_coords(&self) -> impl Iterator<Item = TileCoord> + '_ {
+        self.acc.keys().copied()
     }
 
     pub fn touched_coords(&self) -> Vec<TileCoord> {
@@ -818,6 +852,7 @@ impl CpuStroke {
             }
             self.pending.insert(c);
         }
+        self.acc_version = self.acc_version.wrapping_add(1);
     }
 
     /// Composites `dabs` (in order) into the accumulator. Returns tiles touched for the first time.
@@ -871,6 +906,9 @@ impl CpuStroke {
                 (coord, tile)
             })
             .collect();
+        if !done.is_empty() {
+            self.acc_version = self.acc_version.wrapping_add(1);
+        }
         for (coord, tile) in done {
             self.pending.insert(coord);
             self.acc.insert(coord, tile);
