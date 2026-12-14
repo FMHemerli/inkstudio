@@ -3429,6 +3429,11 @@ mod linux_host;
 #[path = "linux_host/geometry.rs"]
 mod linux_host_geometry_tests;
 
+#[cfg(all(test, not(target_os = "linux")))]
+#[allow(dead_code)]
+#[path = "linux_host/webkit.rs"]
+mod linux_host_webkit_tests;
+
 #[cfg(target_os = "linux")]
 pub use linux_host::webkit::prepare_environment as prepare_linux_webkit_environment;
 

@@ -47,7 +47,6 @@
     const uaData = navigator.userAgentData && navigator.userAgentData.platform;
     const raw = (uaData || navigator.platform || navigator.userAgent || '').toLowerCase();
     if (raw.includes('win')) return 'windows';
-    if (raw.includes('mac') || raw.includes('darwin')) return 'macos';
     if (raw.includes('linux') || raw.includes('x11')) return 'linux';
     return 'windows';
   }
@@ -133,22 +132,6 @@
         label: `Windows Portable (${arch})`,
         badge: 'Portable (.zip)',
         recommended: false,
-        name,
-        url,
-        size,
-        downloads,
-      };
-    }
-    if (lower.endsWith('.dmg')) {
-      const isArm = lower.includes('aarch64') || lower.includes('arm64');
-      const isIntel = lower.includes('x64') || lower.includes('x86_64');
-      const arch = isArm ? 'Apple Silicon' : isIntel ? 'Intel x64' : 'Universal';
-      return {
-        os: 'macos',
-        priority: isArm ? 1 : 2,
-        label: `macOS Disk Image (${arch})`,
-        badge: `${arch} (.dmg)`,
-        recommended: isArm || (!isArm && !isIntel),
         name,
         url,
         size,
@@ -366,7 +349,7 @@
     if (osKey === 'source') {
       renderBuildFromSource(
         container,
-        'Compile native Windows, macOS, or Linux binaries directly from source:'
+        'Compile native Windows or Linux binaries directly from source:'
       );
       return;
     }
@@ -393,7 +376,7 @@
 
     const matching = latest.assets.filter((a) => a.os === osKey);
     if (matching.length === 0) {
-      const osLabel = osKey === 'macos' ? 'macOS' : osKey === 'linux' ? 'Linux' : 'Windows';
+      const osLabel = osKey === 'linux' ? 'Linux' : 'Windows';
       renderBuildFromSource(
         container,
         `Prebuilt ${osLabel} binaries are not attached to ${latest.tag} yet. Build locally from source or check GitHub Releases:`
