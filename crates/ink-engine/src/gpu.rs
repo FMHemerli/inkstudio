@@ -3196,14 +3196,13 @@ impl GpuRenderer {
         if preview_brush.size > max_prev_size {
             preview_brush.size = max_prev_size;
         }
-        // Use dark ink on transparent preview card for pure white / eraser brushes so shape is visible
+        // Brushes keep the ink colour the UI sent: it is the theme's text colour, so strokes stay
+        // readable on light and dark cards. Erasers get a neutral grey that works on both.
         if preview_brush.is_effective_eraser() {
             preview_brush.is_eraser = false;
             preview_brush.is_transparent_ink = false;
             preview_brush.brush_combine_mode = crate::brush::CspBrushCombineMode::Normal;
             preview_brush.fg_color = [0.42, 0.45, 0.52];
-        } else {
-            preview_brush.fg_color = [0.92, 0.93, 0.96];
         }
         // Always clean preview brush state and use a dedicated ephemeral preset key
         preview_brush.preset_key = Some("__preview__".to_string());
@@ -3255,6 +3254,14 @@ impl GpuRenderer {
             let mid_swab_y = h as f32 * 0.5;
             let wave_amp = (h as f32 * 0.14).max(2.0);
             let sigma_y = (h as f32 * 0.20).max(3.5);
+            // Dark ink means a light card: the pale half of the ribbon would vanish on it.
+            let [ink_r, ink_g, ink_b] = preview_brush.fg_color;
+            let light_card = ink_r * 0.2126 + ink_g * 0.7152 + ink_b * 0.0722 < 0.5;
+            let (warm, cool) = if light_card {
+                ([0.72_f32, 0.48, 0.28], [0.22_f32, 0.30, 0.48])
+            } else {
+                ([0.96_f32, 0.93, 0.88], [0.34_f32, 0.42, 0.56])
+            };
             let smooth01 = |e0: f32, e1: f32, x: f32| -> f32 {
                 let t = ((x - e0) / (e1 - e0).max(1e-5)).clamp(0.0, 1.0);
                 t * t * (3.0 - 2.0 * t)
@@ -3277,14 +3284,14 @@ impl GpuRenderer {
                     if a <= 0.008 {
                         continue;
                     }
-                    // High-contrast two-tone pigment seam (warm chalk cream <-> cool slate blue)
+                    // High-contrast two-tone pigment seam (warm <-> cool slate blue)
                     // sliced cleanly by the S-curve so chalk tooth drag, Gaussian sfumato melt,
                     // and directional bristle smears read immediately on the brush card!
                     let slant = u + (fy - mid_swab_y) / (w as f32).max(1.0) * 0.45;
                     let right_side = smooth01(0.45, 0.51, slant);
-                    let r = 0.96 + (0.34 - 0.96) * right_side;
-                    let g = 0.93 + (0.42 - 0.93) * right_side;
-                    let b = 0.88 + (0.56 - 0.88) * right_side;
+                    let r = warm[0] + (cool[0] - warm[0]) * right_side;
+                    let g = warm[1] + (cool[1] - warm[1]) * right_side;
+                    let b = warm[2] + (cool[2] - warm[2]) * right_side;
                     let off = ((py * w + px) * 4) as usize;
                     swab[off] = (r * 255.0 + 0.5) as u8;
                     swab[off + 1] = (g * 255.0 + 0.5) as u8;

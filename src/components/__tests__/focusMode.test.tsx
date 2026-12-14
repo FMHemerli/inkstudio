@@ -704,6 +704,7 @@ describe('Pass 6: Focus Mode & Customizable Floating Micro-HUDs', () => {
   });
 
   it('exposes a 1-click Focus Mode toggle button in Header', () => {
+    workspaceStoreActions.toggleHeaderButton('focus-mode');
     const onToggleFocusMode = vi.fn(() => {
       workspaceStoreActions.togglePalettesHidden();
     });

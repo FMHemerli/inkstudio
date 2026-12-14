@@ -31,6 +31,7 @@ import { MenuBar } from './MenuBar';
 import { WindowControls } from './WindowControls';
 import { CommandBar, WorkspaceCommandHandlers } from './CommandBar';
 import { useI18n } from '../i18n';
+import { useWorkspaceStore } from '../stores';
 
 export {
   SYMMETRY_RULER_STORAGE_KEY,
@@ -131,6 +132,16 @@ export const Header: React.FC<HeaderProps> = React.memo(({
   onTransformBlocked,
 }) => {
   const { t } = useI18n();
+  const headerButtonIds = useWorkspaceStore((s) => s.headerButtonIds);
+  // A button the user left off still shows while its mode is on, so it can be turned off.
+  const showValueCheckBtn = Boolean(onToggleValueCheck) && headerButtonIds.includes('value-check');
+  const showFlipHBtn = Boolean(onToggleFlipHorizontal) && headerButtonIds.includes('flip-h');
+  const showFlipVBtn = Boolean(onToggleFlipVertical) && headerButtonIds.includes('flip-v');
+  const showCollabBtn =
+    Boolean(onOpenCollabModal) &&
+    (headerButtonIds.includes('collab') || isCollabConnected || isCollabReconnecting);
+  const showFocusModeBtn = headerButtonIds.includes('focus-mode') || isFocusMode;
+  const showAppearanceBtn = headerButtonIds.includes('appearance') || isAppearanceStudioOpen;
   const propRotated = Math.abs(rotation % 360) > 0.05;
   const [liveRotated, setLiveRotated] = useState(propRotated);
   const latestRotationRef = useRef(rotation);
@@ -237,7 +248,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
           role="tablist"
           aria-label={t('App View')}
           data-testid="header-view-switcher"
-          className="h-6 p-0.5 rounded-ui-sm bg-ui-input border border-ui-subtle flex items-center gap-0.5 shrink-0"
+          className="h-6 p-0.5 rounded-ui-sm bg-ui-input flex items-center gap-0.5 shrink-0"
         >
           <button
             type="button"
@@ -357,7 +368,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
 
         {/* Compact Zoom Control */}
         <div
-          className={`h-6 flex items-center rounded-ui-sm px-0.5 bg-ui-input border border-ui-subtle ${
+          className={`h-6 flex items-center rounded-ui-sm px-0.5 bg-ui-input ${
             !hasOpenDocument ? 'opacity-40 pointer-events-none' : ''
           }`}
         >
@@ -390,13 +401,13 @@ export const Header: React.FC<HeaderProps> = React.memo(({
         </div>
 
         {/* Non-Destructive View Flip & 1-Click Value Check Controls */}
-        {(onToggleFlipHorizontal || onToggleFlipVertical || onToggleValueCheck) && (
+        {(showFlipHBtn || showFlipVBtn || showValueCheckBtn) && (
           <div
-            className={`h-6 flex items-center rounded-ui-sm px-0.5 gap-0.5 bg-ui-input border border-ui-subtle ${
+            className={`h-6 flex items-center rounded-ui-sm px-0.5 gap-0.5 bg-ui-input ${
               !hasOpenDocument ? 'opacity-40 pointer-events-none' : ''
             }`}
           >
-            {onToggleValueCheck && (
+            {showValueCheckBtn && (
               <button
                 type="button"
                 data-testid="header-value-check-btn"
@@ -413,7 +424,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                 <Contrast className="w-3.5 h-3.5" />
               </button>
             )}
-            {onToggleFlipHorizontal && (
+            {showFlipHBtn && (
               <button
                 type="button"
                 onClick={onToggleFlipHorizontal}
@@ -429,7 +440,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
                 <FlipHorizontal className="w-3.5 h-3.5" />
               </button>
             )}
-            {onToggleFlipVertical && (
+            {showFlipVBtn && (
               <button
                 type="button"
                 onClick={onToggleFlipVertical}
@@ -449,7 +460,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
         )}
 
         {/* Collab Session Button */}
-        {onOpenCollabModal && (
+        {showCollabBtn && (
           <button
             type="button"
             onClick={onOpenCollabModal}
@@ -478,7 +489,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
         )}
 
         {/* Focus Mode (Tab) Quick Toggle */}
-        {onToggleFocusMode && appView === 'workspace' && hasOpenDocument && (
+        {showFocusModeBtn && onToggleFocusMode && appView === 'workspace' && hasOpenDocument && (
           <button
             type="button"
             data-testid="header-focus-mode-btn"
@@ -501,7 +512,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
         )}
 
         {/* Live Appearance Studio Toggle */}
-        {onToggleAppearanceStudio && (
+        {showAppearanceBtn && onToggleAppearanceStudio && (
           <button
             type="button"
             data-testid="header-appearance-btn"

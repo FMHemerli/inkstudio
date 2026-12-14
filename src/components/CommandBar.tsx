@@ -40,6 +40,7 @@ import {
   CommandActionId,
   WORKSPACE_PRESET_LABELS,
 } from '../types/workspace';
+import { HEADER_BUTTONS } from '../utils/workspacePresets';
 import { ToolType } from '../types/editor';
 import { ThemePreset } from '../types/settings';
 import { isTauriEnvironment } from '../hooks/useMultiplayer';
@@ -374,6 +375,7 @@ export const CommandBar: React.FC<CommandBarProps> = React.memo(({
 }) => {
   const { t, td } = useI18n();
   const commandBarIds = useWorkspaceStore((s) => s.commandBarIds);
+  const headerButtonIds = useWorkspaceStore((s) => s.headerButtonIds);
   const showCommandBar = useWorkspaceStore((s) => s.showCommandBar);
   const activePreset = useWorkspaceStore((s) => s.activePreset);
   const activeSavedWorkspaceId = useWorkspaceStore((s) => s.activeSavedWorkspaceId);
@@ -461,7 +463,7 @@ export const CommandBar: React.FC<CommandBarProps> = React.memo(({
     >
       {/* Customizable Command Buttons */}
       {showCommandBar && (
-        <div className="flex items-center gap-0.5 px-1 h-6 rounded-ui-sm overflow-x-auto no-scrollbar bg-ui-input border border-ui-subtle">
+        <div className="flex items-center gap-0.5 px-1 h-6 rounded-ui-sm overflow-x-auto no-scrollbar bg-ui-input">
           {commandBarIds.map((cmdId) => {
             const entry = catalogById.get(cmdId);
             if (!entry) return null;
@@ -578,6 +580,33 @@ export const CommandBar: React.FC<CommandBarProps> = React.memo(({
                   </div>
                 )}
 
+                {/* Optional buttons on the right side of the top bar */}
+                <div className="text-[10px] uppercase tracking-wider text-ui-muted px-1 mb-0.5">
+                  {t('Right Side Buttons')}
+                </div>
+                <div className="mb-2 grid grid-cols-1 gap-0.5">
+                  {HEADER_BUTTONS.map((entry) => {
+                    const shown = headerButtonIds.includes(entry.id);
+                    return (
+                      <button
+                        key={entry.id}
+                        type="button"
+                        data-testid={`header-button-toggle-${entry.id}`}
+                        aria-pressed={shown}
+                        onClick={() => workspaceStoreActions.toggleHeaderButton(entry.id)}
+                        className={`w-full flex items-center justify-between gap-2 px-1.5 py-0.5 rounded-ui-xs text-left transition-colors cursor-pointer ${
+                          shown
+                            ? 'bg-ui-control-active text-ui-primary'
+                            : 'text-ui-secondary hover:text-ui-primary hover:bg-ui-control-hover'
+                        }`}
+                      >
+                        <span className="truncate">{td(entry.label)}</span>
+                        {shown && <Check className="w-3 h-3 text-ui-accent shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+
                 {/* Toggle all catalog commands */}
                 <div className="text-[10px] uppercase tracking-wider text-ui-muted px-1 mb-0.5">
                   {t('Available Commands')}
@@ -624,7 +653,7 @@ export const CommandBar: React.FC<CommandBarProps> = React.memo(({
           }}
           data-testid="workspace-preset-trigger"
           title={t('Workspace Archetypes, Saved Profiles & Left-Handed Mirror')}
-          className="h-6 px-2 rounded-ui-sm flex items-center gap-1 text-[11px] transition-colors cursor-pointer bg-ui-input hover:bg-ui-control-hover border border-ui-subtle text-ui-secondary hover:text-ui-primary"
+          className="h-6 px-2 rounded-ui-sm flex items-center gap-1 text-[11px] transition-colors cursor-pointer bg-ui-input hover:bg-ui-control-hover text-ui-secondary hover:text-ui-primary"
         >
           <LayoutGrid className="w-3 h-3 text-ui-accent shrink-0" />
           <span className="hidden xl:inline max-w-[120px] truncate">

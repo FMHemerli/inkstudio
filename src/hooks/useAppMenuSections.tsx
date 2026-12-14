@@ -70,6 +70,8 @@ import {
 } from '../utils/shortcutManager';
 
 export interface UseAppMenuSectionsParams {
+  /** Opens the collaboration dialog; its top-bar button is optional, so the menu offers it too. */
+  onOpenCollabModal?: (open: true) => void;
   hasOpenDocument: boolean;
   dimensions: CanvasDimensions;
   layers: LayerItem[];
@@ -164,6 +166,7 @@ export interface UseAppMenuSectionsParams {
 
 export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSection[] {
   const {
+    onOpenCollabModal,
     hasOpenDocument,
     dimensions,
     layers,
@@ -1946,6 +1949,15 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
             onClick: () => workspaceStoreActions.setShowStatusBar(!showStatusBar),
           },
           { id: 'window-div-appearance', label: '', divider: true },
+          ...(onOpenCollabModal
+            ? [
+                {
+                  id: 'window-collab',
+                  label: t('Collaborative Session'),
+                  onClick: () => onOpenCollabModal(true),
+                },
+              ]
+            : []),
           {
             id: 'window-appearance-studio',
             label: t('Appearance Studio...'),
@@ -2076,6 +2088,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
       handleUpdateAnimationTimeline,
       hasOpenDocument,
       isAppearanceStudioOpen,
+      onOpenCollabModal,
       isSymmetryActive,
       isTimelapseRecording,
       layers,

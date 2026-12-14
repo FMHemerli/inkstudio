@@ -2661,13 +2661,13 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
         {/* Live S-Curve Stroke Preview + Quick Size/Opacity Bar */}
         <div className="shrink-0 bg-ui-header border-t border-ui-subtle px-2 py-1.5 space-y-1.5">
           <div className="flex items-center gap-1">
-            <canvas ref={previewCanvasRef} className="flex-1 h-8 rounded-ui-sm bg-ui-input border border-ui-subtle block min-w-0" />
+            <canvas ref={previewCanvasRef} className="flex-1 h-8 rounded-ui-sm bg-ui-input block min-w-0" />
             <button
               type="button"
               data-testid="tool-property-brush-studio-btn"
               onClick={() => uiStoreActions.setBrushStudioModalOpen(true)}
               title={t('Open Brush Studio')}
-              className="h-8 px-1.5 rounded-ui-sm bg-ui-control hover:bg-ui-control-hover border border-ui-subtle text-ui-secondary hover:text-ui-primary flex items-center gap-1 text-[10px] shrink-0 cursor-pointer"
+              className="h-8 px-2 rounded-ui-sm bg-ui-control hover:bg-ui-control-hover text-ui-secondary hover:text-ui-primary flex items-center gap-1 text-[10px] shrink-0 cursor-pointer"
             >
               <Sliders className="w-3 h-3 text-ui-accent" />
               <span className="hidden sm:inline">{t('Studio')}</span>

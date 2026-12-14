@@ -2291,6 +2291,7 @@ export function App() {
 
   // Memoized Top Menu Bar Sections (independent of brush size & color)
   const menuSections = useAppMenuSections({
+    onOpenCollabModal: collab.setIsHostModalOpen,
     hasOpenDocument,
     dimensions,
     layers: layerMgr.layers,
