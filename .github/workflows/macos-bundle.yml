@@ -8,21 +8,10 @@ name: macOS beta
 #
 #   xattr -cr "/Applications/Ink Studio.app"
 #
-# Two jobs run side by side: `test` (frontend + Rust tests) and `bundle` (the app). They compile
-# with different cargo profiles and share nothing, so in sequence they took ~30 min; in parallel
-# the run takes as long as the slower one.
+# Manual only (Actions -> macOS beta -> Run workflow): a test build for the beta tester.
+# Releases build the macOS bundle in release.yml; macOS tests run in ci.yml on every push.
 
 on:
-  push:
-    branches: [main, 'macos-port/**']
-  pull_request:
-    paths:
-      - 'src-tauri/tauri*.conf.json'
-      - 'src-tauri/Info.plist'
-      - 'src-tauri/Cargo.toml'
-      - 'src-tauri/src/macos_host/**'
-      - 'crates/**'
-      - '.github/workflows/macos-bundle.yml'
   workflow_dispatch:
     inputs:
       full_lto:
@@ -41,47 +30,6 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  test:
-    name: test (macos-15, arm64)
-    runs-on: macos-15
-    timeout-minutes: 60
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: 'npm'
-
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Rust cache
-        uses: swatinem/rust-cache@v2
-        with:
-          workspaces: '. -> target'
-          key: macos-test
-          cache-on-failure: true
-
-      - name: Install frontend dependencies
-        run: npm ci
-
-      # `tauri::generate_context!` embeds `dist`, so the frontend is built before `cargo test`.
-      - name: Build frontend
-        id: frontend
-        run: npm run build
-
-      - name: Frontend tests
-        run: npm test
-
-      # Runs even when a frontend test failed, so one run reports every failure.
-      - name: Rust tests
-        if: ${{ !cancelled() && steps.frontend.outcome == 'success' }}
-        run: cargo test --workspace --no-fail-fast
-
   bundle:
     name: bundle (macos-15, arm64)
     runs-on: macos-15
