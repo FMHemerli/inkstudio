@@ -14,7 +14,7 @@ name: macOS beta
 
 on:
   push:
-    branches: ['macos-port/**']
+    branches: [main, 'macos-port/**']
   pull_request:
     paths:
       - 'src-tauri/tauri*.conf.json'
