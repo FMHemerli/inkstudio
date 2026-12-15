@@ -12,6 +12,7 @@ mod linux_input;
 #[path = "linux_input/mapping.rs"]
 #[allow(dead_code)]
 mod linux_input_mapping;
+mod macos_menu;
 mod native_docs;
 mod native_engine;
 mod native_tools;
@@ -3334,6 +3335,7 @@ pub fn run() {
                     }
                     #[cfg(target_os = "macos")]
                     {
+                        macos_menu::install_initial_macos_menu(app.handle());
                         let on_engine_done_app = app.handle().clone();
                         if let Err(err) = native_engine::init_for_main_window(
                             app.handle().clone(),
@@ -3374,6 +3376,17 @@ pub fn run() {
                 }
             }
             Ok(())
+        })
+        .on_menu_event(|app, event| {
+            #[cfg(target_os = "macos")]
+            {
+                let id = event.id().as_ref();
+                let _ = app.emit_to(MAIN_WINDOW_LABEL, macos_menu::EVENT_MACOS_MENU_ACTION, id);
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = (app, event);
+            }
         })
         .on_window_event(|window, event| {
             // The canvas view under the web view is placed by hand, and the event monitor
@@ -3611,7 +3624,8 @@ pub fn run() {
             apply_performance_config,
             purge_unused_scratch_files,
             splash_report_progress,
-            splash_app_ready
+            splash_app_ready,
+            macos_menu::sync_macos_menu
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

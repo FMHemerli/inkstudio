@@ -88,6 +88,7 @@ import {
   DEFAULT_COMMANDS,
   SHORTCUT_CATEGORIES,
   buildSubToolShortcutCommands,
+  detectShortcutPlatform,
   cloneKeyboardEventLike,
   findShortcutConflicts,
   formatShortcutFromEvent,
@@ -232,7 +233,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     conflicts: CommandDefinition[];
   } | null>(null);
 
-  const osKeyLabel = getOsModifierDisplayName();
+  const shortcutPlatform = detectShortcutPlatform();
+  const osKeyLabel = getOsModifierDisplayName(shortcutPlatform);
 
   const allCommands = useMemo(
     () => [...DEFAULT_COMMANDS, ...buildSubToolShortcutCommands(customBrushes, customSubToolGroups)],
@@ -1586,10 +1588,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     className="px-2.5 py-2 rounded-ui-sm bg-ui-accent-subtle border border-ui-accent-border flex items-center justify-between gap-2 text-[11px]"
                   >
                     <div className="text-ui-primary min-w-0 truncate">
-                      {t(
-                        'Recording shortcut — press any key combo with Ctrl, {osKey}, Shift, or Alt (Esc to cancel)',
-                        { osKey: osKeyLabel }
-                      )}
+                      {shortcutPlatform === 'mac'
+                        ? t(
+                            'Recording shortcut — press any key combo with Cmd, Shift, or Alt (Esc to cancel)'
+                          )
+                        : t(
+                            'Recording shortcut — press any key combo with Ctrl, {osKey}, Shift, or Alt (Esc to cancel)',
+                            { osKey: osKeyLabel }
+                          )}
                     </div>
                     <button
                       type="button"
@@ -1693,10 +1699,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
                     {!recordingCommandId && (
                       <div className="text-[10px] text-ui-muted px-0.5">
-                        {t(
-                          'Click any key badge to rebind. Supports Ctrl, {osKey} (OS), Shift, and Alt — including direct shortcuts for custom sub tools & groups.',
-                          { osKey: osKeyLabel }
-                        )}
+                        {shortcutPlatform === 'mac'
+                          ? t(
+                              'Click any key badge to rebind. Supports Cmd, Shift, and Alt — including direct shortcuts for custom sub tools & groups.'
+                            )
+                          : t(
+                              'Click any key badge to rebind. Supports Ctrl, {osKey} (OS), Shift, and Alt — including direct shortcuts for custom sub tools & groups.',
+                              { osKey: osKeyLabel }
+                            )}
                       </div>
                     )}
 

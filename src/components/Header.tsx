@@ -30,6 +30,7 @@ import { formatRotationDegrees } from '../utils/canvasUtils';
 import { MenuBar } from './MenuBar';
 import { WindowControls } from './WindowControls';
 import { CommandBar, WorkspaceCommandHandlers } from './CommandBar';
+import { isMacWkWebViewRuntime } from '../utils/interfaceScale';
 import { useI18n } from '../i18n';
 import { useWorkspaceStore } from '../stores';
 
@@ -132,6 +133,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
   onTransformBlocked,
 }) => {
   const { t } = useI18n();
+  const useNativeMacMenuBar = isMacWkWebViewRuntime();
   const headerButtonIds = useWorkspaceStore((s) => s.headerButtonIds);
   // A button the user left off still shows while its mode is on, so it can be turned off.
   const showValueCheckBtn = Boolean(onToggleValueCheck) && headerButtonIds.includes('value-check');
@@ -282,7 +284,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
           </button>
         </div>
 
-        <MenuBar sections={menuSections} />
+        {!useNativeMacMenuBar && <MenuBar sections={menuSections} />}
       </div>
 
       {/* Center: Customizable CSP Command Bar + Workspace Preset Selector */}

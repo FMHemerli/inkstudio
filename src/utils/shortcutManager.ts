@@ -44,6 +44,26 @@ export function getOsModifierDisplayName(
   return 'OS';
 }
 
+export function getPrimaryModifierDisplayName(
+  platform: ShortcutPlatform = detectShortcutPlatform()
+): string {
+  return platform === 'mac' ? 'Cmd' : 'Ctrl';
+}
+
+/**
+ * Replaces user-facing `Ctrl` labels with `Cmd` on macOS (display names only; canonical
+ * shortcut storage and key matching stay untouched).
+ */
+export function adaptShortcutTextForPlatform(
+  text: string,
+  platform: ShortcutPlatform = detectShortcutPlatform()
+): string {
+  if (platform !== 'mac' || !text || !text.includes('Ctrl')) {
+    return text;
+  }
+  return text.replace(/\bCtrl\s*\/\s*Cmd\b/g, 'Cmd').replace(/\bCtrl\b/g, 'Cmd');
+}
+
 export interface CommandDefinition {
   id: string;
   label: string;
@@ -1145,7 +1165,7 @@ export function formatShortcutLabel(
   const parsed = parseShortcut(raw);
   if (!parsed) return t('Unassigned');
   const parts: string[] = [];
-  if (parsed.ctrl) parts.push('Ctrl');
+  if (parsed.ctrl) parts.push(platform === 'mac' && !parsed.meta ? 'Cmd' : 'Ctrl');
   if (parsed.meta) parts.push(getOsModifierDisplayName(platform));
   if (parsed.shift) parts.push('Shift');
   if (parsed.alt) parts.push('Alt');

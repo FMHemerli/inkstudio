@@ -39,6 +39,7 @@ import {
 import { HalftoneDotShape } from '../utils/screentoneEngine';
 import { applyInterfaceScale, DEFAULT_INTERFACE_SCALE, getEffectivePhysicalDpr } from '../utils/interfaceScale';
 import { LinuxWindowIntegration } from './LinuxWindowIntegration';
+import { MacNativeMenuSync } from './MacNativeMenuSync';
 import { isNativeCanvasActive, setNativeViewport } from '../utils/nativeEngineBridge';
 import { useTouchPaletteController } from '../hooks/useTouchPaletteController';
 import {
@@ -1190,6 +1191,11 @@ export const AppShell: React.FC<AppShellProps> = React.memo(
 
         <AppearanceRootSync />
         <LinuxWindowIntegration />
+        <MacNativeMenuSync
+          menuSections={menuSections}
+          isTransformActive={isTransformActive}
+          onTransformBlocked={handleTransformBlockedInteraction}
+        />
 
         {/* Consolidated Single Slim 36px Header Bar (retracted in Focus Mode when hideHeaderInFocus is on) */}
         {!hideHeaderNow && (

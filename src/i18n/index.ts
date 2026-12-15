@@ -308,7 +308,18 @@ export function tc(
   if (lang === 'en') {
     return interpolate(key, params);
   }
-  return interpolate(lookup(lang, key, context), params);
+  return adaptPlatformDisplayShortcuts(interpolate(lookup(lang, key, context), params));
+}
+
+function isMacDisplayPlatform(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  const info = `${navigator.platform || ''} ${navigator.userAgent || ''}`.toLowerCase();
+  return info.includes('mac') || info.includes('darwin');
+}
+
+function adaptPlatformDisplayShortcuts(text: string): string {
+  if (!text || !text.includes('Ctrl') || !isMacDisplayPlatform()) return text;
+  return text.replace(/\bCtrl\s*\/\s*Cmd\b/g, 'Cmd').replace(/\bCtrl\b/g, 'Cmd');
 }
 
 /**
@@ -318,8 +329,8 @@ export function tc(
 export function td(value: string, context?: string, langOverride?: ResolvedLanguage): string {
   if (!value) return value;
   const lang = langOverride ?? currentState.resolved;
-  if (lang === 'en') return value;
-  return lookup(lang, value, context);
+  if (lang === 'en') return adaptPlatformDisplayShortcuts(value);
+  return adaptPlatformDisplayShortcuts(lookup(lang, value, context));
 }
 
 export function getLocaleTag(lang: ResolvedLanguage = currentState.resolved): string {

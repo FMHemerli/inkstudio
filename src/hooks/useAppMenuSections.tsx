@@ -281,7 +281,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
         const parsed = parseShortcut(resolveCommandShortcut(cmd, shortcutOverrides));
         if (parsed) {
           const parts: string[] = [];
-          if (parsed.ctrl) parts.push('Ctrl');
+          if (parsed.ctrl) parts.push(platform === 'mac' && !parsed.meta ? 'Cmd' : 'Ctrl');
           if (parsed.meta) parts.push(getOsModifierDisplayName(platform));
           if (parsed.shift) parts.push('Shift');
           if (parsed.alt) parts.push('Alt');
