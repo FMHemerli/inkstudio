@@ -1315,6 +1315,7 @@ export function App() {
     addAdjustmentLayer: layerMgr.addAdjustmentLayer,
     updateAdjustmentData: layerMgr.updateAdjustmentData,
     updateLayerStyles: layerMgr.updateLayerStyles,
+    previewLayerStyles: layerMgr.previewLayerStyles,
     fillScreentoneSelection: layerMgr.fillScreentoneSelection,
     applyExpressionColorOfPreview: layerMgr.applyExpressionColorOfPreview,
     applyLayerColorPermanently: layerMgr.applyLayerColorPermanently,
@@ -3199,6 +3200,7 @@ export function App() {
         handleFilterClose={tonalActions.handleFilterClose}
         handleApplyAdjustment={tonalActions.handleApplyAdjustment}
         handleApplyLayerStyles={tonalActions.handleApplyLayerStyles}
+        handlePreviewLayerStyles={tonalActions.handlePreviewLayerStyles}
         handleConfirmTone={tonalActions.handleConfirmTone}
         isHostModalOpen={collab.isHostModalOpen}
         setIsHostModalOpen={collab.setIsHostModalOpen}

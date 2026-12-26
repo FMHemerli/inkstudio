@@ -393,6 +393,7 @@ export const ES_LAYERS: TranslationDictionary = {
   'Flip Vertical': 'Voltear verticalmente',
   'Reset Transform': 'Restablecer transformación',
   'Fit to Canvas': 'Ajustar al lienzo',
+  'Drag a corner to scale, Shift keeps proportions, Ctrl+drag a corner to distort': 'Arrastra una esquina para escalar, Mayús mantiene las proporciones, Ctrl+arrastrar una esquina para distorsionar',
   'Fill Canvas': 'Rellenar lienzo',
   'Transformed Dimensions (px)': 'Dimensiones transformadas (px)',
   'Grid': 'Cuadrícula',

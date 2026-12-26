@@ -463,6 +463,7 @@ export function useLayerManager({
     addAdjustmentLayer: propertiesAndMasks.addAdjustmentLayer,
     updateAdjustmentData: propertiesAndMasks.updateAdjustmentData,
     updateLayerStyles: propertiesAndMasks.updateLayerStyles,
+    previewLayerStyles: propertiesAndMasks.previewLayerStyles,
     upsertTextLayer: specialLayers.upsertTextLayer,
     createFrameFolder: specialLayers.createFrameFolder,
     divideFrameFolder: specialLayers.divideFrameFolder,

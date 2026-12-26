@@ -996,6 +996,24 @@ describe('Wave 1 Studio UI, Focus Mode HUD, ColorWheel & Ergonomics', () => {
     expect(isWorkspaceInteractionActive()).toBe(false);
   });
 
+  it('ToolStrip has one Selection button that brings back the last selection tool', () => {
+    act(() => {
+      toolStoreActions.selectTool('select-lasso');
+      toolStoreActions.selectTool('brush');
+      root = createRoot(dom.container as unknown as Element);
+      root.render(<ToolStrip />);
+    });
+    for (const tool of ['rect', 'lasso', 'wand', 'pen']) {
+      expect(dom.container.findByAttr('data-testid', `toolstrip-select-${tool}-btn`)).toBeNull();
+    }
+    const button = dom.container.findByAttr('data-testid', 'toolstrip-selection-btn')!;
+    act(() => {
+      button.dispatchEvent(new Event('click', { bubbles: true }) as never);
+    });
+    expect(useToolStore.getState().tool).toBe('select-lasso');
+    act(() => toolStoreActions.selectTool('brush'));
+  });
+
   it('ToolStrip displays accurate shortcut labels matching shortcutManager.ts', () => {
     act(() => {
       root = createRoot(dom.container as unknown as Element);

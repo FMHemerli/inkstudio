@@ -47,6 +47,13 @@ export type ToolType =
   | 'liquify'
   | '3d';
 
+/** Tools behind the one Selection button; which of them is active is chosen in Tool Property. */
+export type SelectionToolType = Extract<ToolType, `select-${string}`>;
+
+export function isSelectionTool(tool: ToolType): tool is SelectionToolType {
+  return tool.startsWith('select-');
+}
+
 export function isPaintTool(tool: ToolType): boolean {
   return tool === 'brush' || tool === 'decoration';
 }
