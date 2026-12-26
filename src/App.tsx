@@ -726,6 +726,12 @@ export function App() {
           removedLayer.name.trim().toLowerCase() !== 'background' &&
           beforeLayers.length > 1
       );
+      // The engine refuses to delete a locked layer, so the cel has to stay too
+      const lockReason = shouldRemoveLayer ? getEffectiveLockReason(beforeLayers, removedCelId) : null;
+      if (lockReason) {
+        showToast(lockReason === 'group' ? t('Group is locked') : t('Layer is locked'));
+        return;
+      }
 
       let nextLayers = beforeLayers;
       let nextActiveLayerId = beforeActiveLayerId;
