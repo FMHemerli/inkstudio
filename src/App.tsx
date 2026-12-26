@@ -75,6 +75,7 @@ import {
 import { useCanvasNavigation } from './hooks/useCanvasNavigation';
 import {
   createLayerTreeSnapshotDelta,
+  getEffectiveLockReason,
   isBackgroundLayerId,
   useLayerManager,
 } from './hooks/useLayerManager';
@@ -2069,10 +2070,15 @@ export function App() {
 
   const handleGuardedRemoveLayerMask = useCallback(
     (...args: Parameters<typeof layerMgr.removeLayerMask>) => {
+      const lockReason = getEffectiveLockReason(layerMgr.layers, args[0]);
+      if (lockReason) {
+        showToast(lockReason === 'group' ? t('Group is locked') : t('Layer is locked'));
+        return;
+      }
       if (!checkCollabLayerEdit(args[0])) return;
       layerMgr.removeLayerMask(...args);
     },
-    [checkCollabLayerEdit, layerMgr.removeLayerMask]
+    [checkCollabLayerEdit, layerMgr.layers, layerMgr.removeLayerMask, showToast]
   );
 
   const handleGuardedToggleLayerMask = useCallback(
@@ -2721,7 +2727,7 @@ export function App() {
     toggleTone: handleToggleTone,
     handleOpenAdjustmentModal: tonalActions.handleOpenAdjustmentModal,
     addLayerMask: layerMgr.addLayerMask,
-    removeLayerMask: layerMgr.removeLayerMask,
+    removeLayerMask: handleGuardedRemoveLayerMask,
     toggleLayerMask: layerMgr.toggleLayerMask,
     toggleMaskLinked: layerMgr.toggleMaskLinked,
     duplicateLayer: handleRecordedDuplicateLayer,
@@ -2731,6 +2737,7 @@ export function App() {
     toggleLayerColor: layerMgr.toggleLayerColor,
     handleConvertLayer: tonalActions.handleConvertLayer,
     deleteLayer: collab.handleDeleteLayer,
+    handleDeleteSelectedLayers: collab.handleDeleteSelectedLayers,
     handleOpenFilter: tonalActions.handleOpenFilter,
     zoomIn: nav.zoomIn,
     zoomOut: nav.zoomOut,
@@ -3156,6 +3163,7 @@ export function App() {
         handleClearSelection={selectionTools.handleClearSelection}
         handleClearActiveLayer={collab.handleClearActiveLayer}
         handleDeleteSelectedLayer={docLifecycle.handleDeleteSelectedLayer}
+        handleDeleteSelectedLayers={collab.handleDeleteSelectedLayers}
         handleCancelTransform={selectionTools.handleCancelTransform}
         handleCancelText={shapeFillTools.handleCancelText}
         handleApplyTransform={selectionTools.handleApplyTransform}
