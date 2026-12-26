@@ -346,7 +346,9 @@ fn test_first_strokes_compile_no_shaders_after_prewarm() {
             return;
         }
     };
-    if handle.diagnostics().adapter_name.contains("Basic Render") {
+    // WARP on Windows, Mesa llvmpipe on Linux (CI)
+    let adapter = handle.diagnostics().adapter_name.clone();
+    if ["Basic Render", "llvmpipe"].iter().any(|name| adapter.contains(name)) {
         eprintln!("Skipping prewarm test (software adapters skip the prewarm)");
         return;
     }
