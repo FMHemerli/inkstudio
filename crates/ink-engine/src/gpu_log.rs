@@ -117,8 +117,11 @@ mod tests {
     fn validation_errors_and_adapter_details_reach_the_sink() {
         static LINES: Mutex<Vec<String>> = Mutex::new(Vec::new());
         let _guard = crate::lock_dx12_test();
-        set_sink(|line| LINES.lock().unwrap().push(line.to_string()));
-        let Ok(renderer) = crate::gpu::GpuRenderer::new_with_options(
+        // The sink outlives this test: a failure here must not poison the lock for all the others.
+        set_sink(|line| {
+            LINES.lock().unwrap_or_else(|e| e.into_inner()).push(line.to_string());
+        });
+        let Ok(renderer) = crate::gpu::GpuRenderer::new_with_options_uncached(
             crate::types::SurfaceTarget::Headless { width: 64, height: 64 },
             64,
             64,
@@ -128,7 +131,7 @@ mod tests {
             return;
         };
         // Zero-sized textures are invalid.
-        let _ = renderer.device().create_texture(&wgpu::TextureDescriptor {
+        let _ = wgpu::Device::create_texture(renderer.device(), &wgpu::TextureDescriptor {
             label: Some("gpu-log-test-invalid"),
             size: wgpu::Extent3d { width: 0, height: 1, depth_or_array_layers: 1 },
             mip_level_count: 1,
@@ -138,7 +141,7 @@ mod tests {
             usage: wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
-        let lines = LINES.lock().unwrap();
+        let lines = LINES.lock().unwrap_or_else(|e| e.into_inner()).clone();
         println!("{lines:#?}");
         assert!(lines.iter().any(|l| l.starts_with("GPU adapter: ") && l.contains("driver=")));
         assert!(lines

@@ -2280,6 +2280,7 @@ fn compile_bristle_pipelines(
     pickup_bgl: &wgpu::BindGroupLayout,
     raster_bgl: &wgpu::BindGroupLayout,
 ) -> BristlePipelines {
+    let _stall = crate::shader_stall::compiling("bristle_pipelines");
     let pickup_src = build_bristle_pickup_wgsl();
     let pickup_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("ink-np-pickup-wgsl"),
@@ -2329,6 +2330,7 @@ fn compile_cmix_pipelines(
     cmix_pickup_bgl: &wgpu::BindGroupLayout,
     cmix_stamp_bgl: &wgpu::BindGroupLayout,
 ) -> CmixPipelines {
+    let _stall = crate::shader_stall::compiling("cmix_pipelines");
     let cmix_pickup_src = build_color_mix_pickup_wgsl();
     let cmix_pickup_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("ink-np-cmix-pickup-wgsl"),
@@ -2377,6 +2379,7 @@ fn compile_cmix_resolve_pipelines(
     device: &wgpu::Device,
     cmix_resolve_bgl: &wgpu::BindGroupLayout,
 ) -> CmixResolvePipelines {
+    let _stall = crate::shader_stall::compiling("cmix_resolve_pipelines");
     let cmix_resolve_src = build_cmix_resolve_wgsl();
     let cmix_resolve_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some("ink-np-cmix-resolve-wgsl"),
