@@ -340,6 +340,24 @@ export const ShapeBristlesTab: React.FC<BrushStudioTabProps> = ({ bs, onPatch })
           valueLabel={`${Math.round((bristle.edgeRidge ?? 0.2) * 100)}%`}
           onChange={(v) => patchBristle({ edgeRidge: v / 100 })}
         />
+        <StudioSlider
+          label={t('Fine Hairs')}
+          value={Math.round((bristle.hairDetail ?? 0) * 100)}
+          min={0}
+          max={100}
+          defaultValue={0}
+          valueLabel={`${Math.round((bristle.hairDetail ?? 0) * 100)}%`}
+          onChange={(v) => patchBristle({ hairDetail: v / 100 })}
+        />
+        <StudioSlider
+          label={t('Paint Body')}
+          value={Math.round((bristle.body ?? 0) * 100)}
+          min={0}
+          max={100}
+          defaultValue={0}
+          valueLabel={`${Math.round((bristle.body ?? 0) * 100)}%`}
+          onChange={(v) => patchBristle({ body: v / 100 })}
+        />
       </StudioSection>
 
       <StudioSection
@@ -712,6 +730,15 @@ export const TextureGrainTab: React.FC<BrushStudioTabProps> = ({ bs, onPatch }) 
           defaultValue={0}
           valueLabel={`${Math.round(natural.dryBrush * 100)}%`}
           onChange={(v) => onPatch({ naturalPaint: { ...natural, dryBrush: v / 100 } })}
+        />
+        <StudioSlider
+          label={t('Paint Streaks')}
+          value={Math.round((natural.streaks ?? 0) * 100)}
+          min={0}
+          max={100}
+          defaultValue={0}
+          valueLabel={`${Math.round((natural.streaks ?? 0) * 100)}%`}
+          onChange={(v) => onPatch({ naturalPaint: { ...natural, streaks: v / 100 } })}
         />
         <StudioSlider
           label={t('Scale')}

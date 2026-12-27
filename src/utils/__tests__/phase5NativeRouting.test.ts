@@ -14,19 +14,23 @@ import {
 // Must match `NATURAL_PAINT_PRESET_IDS` in crates/ink-engine/src/phase5_tests/natural_paint_presets.rs
 const NATURAL_PAINT_PRESET_IDS = [
   'impasto-bristle-oil',
+  'smooth-thick-paint',
   'wet-mixing-filbert',
+  'wide-hog-flat-oil',
   'dry-bristle-rake',
+  'splayed-fan-foliage',
+  'oil-round-sable',
   'heavy-body-acrylic',
   'palette-knife-impasto',
   'velvet-gouache',
   'granulating-watercolor',
-  'oil-bristle-blender',
   'pastel-stick-canvas',
-  'wide-hog-flat-oil',
-  'splayed-fan-foliage',
   'sumi-ink-wash-natural',
-  'matte-casein-tempera',
-  'gilded-trowel-knife',
+  'oil-bristle-blender',
+  'oil-mop-blender',
+  'oil-fan-blender',
+  'oil-finger-blender',
+  'oil-knife-blender',
 ];
 
 describe('Phase 5: 100% Native Rust + wgpu Brush Routing & Serialization', () => {
@@ -83,7 +87,7 @@ describe('Phase 5: 100% Native Rust + wgpu Brush Routing & Serialization', () =>
       'feathered-soften-mop',
       'blender-oil-smear',
       'hair-fur-rake-smudge',
-      // Natural Paint (14)
+      // Natural Paint (18)
       ...NATURAL_PAINT_PRESET_IDS,
       // Eraser (3)
       'tool-eraser',
@@ -160,6 +164,7 @@ describe('Phase 5: 100% Native Rust + wgpu Brush Routing & Serialization', () =>
 
   it('serializes every built-in Natural Paint preset as a native bristle-ribbon brush', async () => {
     for (const id of NATURAL_PAINT_PRESET_IDS) {
+      if (id === 'granulating-watercolor') continue; // a wash, see below
       const def = BUILTIN_BRUSHES.find((b) => b.id === id);
       expect(def, id).toBeTruthy();
       expect(def!.category).toBe('natural-paint');
@@ -198,6 +203,19 @@ describe('Phase 5: 100% Native Rust + wgpu Brush Routing & Serialization', () =>
       const imp = payload.impasto as Record<string, unknown>;
       expect(imp.enabled, id).toBe(s.impasto!.enabled);
       expect(imp.depth, id).toBe(s.impasto!.depth);
+      expect([bristle.hairDetail, bristle.body, np.streaks], id).toEqual([
+        s.bristle!.hairDetail ?? 0,
+        s.bristle!.body ?? 0,
+        s.naturalPaint!.streaks ?? 0,
+      ]);
     }
+  });
+
+  it('paints the built-in watercolor as a wash, not with bristles', async () => {
+    const cfg = getBuiltinBrushConfig('granulating-watercolor')!;
+    const bs = { color: '#112233', preset: 'granulating-watercolor', ...cfg } as BrushSettings;
+    const payload = await buildNativeBrushConfigPayload('brush', bs, '#112233', '#ffffff', false);
+    expect(payload.renderMode).toBe('stamp');
+    expect((payload.watercolor as Record<string, unknown>).enabled).toBe(true);
   });
 });

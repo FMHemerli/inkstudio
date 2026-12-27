@@ -29,6 +29,10 @@ struct Picture {
     out: PathBuf,
     config: NativeBrushConfig,
     strokes: Vec<ScratchpadStrokeInput>,
+    /// Brush of each stroke in `strokes`, as an index into the job's `brushes`; without it every
+    /// stroke uses `config`.
+    #[serde(default)]
+    stroke_brushes: Vec<usize>,
 }
 
 #[derive(Deserialize)]
@@ -37,6 +41,8 @@ struct Job {
     height: u32,
     textures: Vec<Texture>,
     pictures: Vec<Picture>,
+    #[serde(default)]
+    brushes: Vec<NativeBrushConfig>,
 }
 
 fn upload(renderer: &mut GpuRenderer, dir: &Path, tex: Texture) -> Result<(), String> {
@@ -86,9 +92,14 @@ fn run(path: &Path) -> Result<(), String> {
     }
     for pic in job.pictures {
         let started = Instant::now();
-        let (w, h, rgba) = renderer.render_scratchpad_preview_rgba8(
-            &pic.config,
-            &pic.strokes,
+        let strokes: Vec<_> = pic
+            .strokes
+            .iter()
+            .enumerate()
+            .map(|(i, s)| (pic.stroke_brushes.get(i).map_or(&pic.config, |&b| &job.brushes[b]), s))
+            .collect();
+        let (w, h, rgba) = renderer.render_brush_strokes_rgba8(
+            &strokes,
             job.width,
             job.height,
             &Default::default(),

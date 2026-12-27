@@ -134,10 +134,12 @@ struct RasterTileUniforms {
     bin_info: [u32; 4],
     /// `[contrast_factor, brightness_norm, inverted_f, rand_cos]`
     paper_fx: [f32; 4],
-    /// `[stroke_off_x, stroke_off_y, rand_sin, 0.0]`
+    /// `[stroke_off_x, stroke_off_y, rand_sin, bristle_body]`
     paper_off: [f32; 4],
     /// Packed 8-neighbor tile slots `(slot + 1) as u16` for seamless cross-tile `use_blur`
     blur_nb: [u32; 4],
+    /// `[hair_detail, streaks, hairs per half brush width, hair width in px]`
+    hair: [f32; 4],
 }
 
 #[repr(C)]
@@ -600,7 +602,15 @@ fn cs_update_bristle_load(@builtin(global_invocation_id) gid: vec3<u32>) {{
         out_cap.rgba0 = vec4<f32>(start_rgb, eff_a0);
         out_cap.rgba1 = vec4<f32>(cur_rgb, eff_a1);
         out_cap.load_h = vec4<f32>(eff_load0, eff_load1, h0, h1);
-        out_cap.cap_meta = vec4<f32>(wetness, u.fg_pigment.w, u.extra.x, length_f);
+        // Where a pixel sits across the brush: x*dx + y*dy + z, from -1 to 1.
+        let half_w = max(f32(flags_bits >> 6u) * 0.125, 0.5);
+        let side = select(1.0, -1.0, (flags_bits & 16u) != 0u) / half_w;
+        out_cap.cap_meta = vec4<f32>(
+            -sin(cap.motion.w) * side,
+            cos(cap.motion.w) * side,
+            cap.strand.y * sign(side),
+            length_f,
+        );
         if (is_oil_stamp) {{
             // The dab already carries its own pressure: the paint only thins it as it runs out.
             // It never runs out completely, or long strokes would end up painting nothing.
@@ -650,6 +660,7 @@ struct RasterTileUniforms {{
     paper_fx: vec4<f32>,
     paper_off: vec4<f32>,
     blur_nb: vec4<u32>,
+    hair: vec4<f32>,
 }};
 
 struct RasterTileBatch {{
@@ -757,6 +768,12 @@ fn evaluate_tooth_contact(
     avail: f32,
     grain_depth: f32,
     dry_brush: f32,
+    // Fine hairs (`hair` = how many of them, `h_hair` = the paint on this one) reach between the
+    // threads: the canvas shows as soft broken streaks instead of a hard dot screen.
+    hair: f32,
+    h_hair: f32,
+    // Thin paint a closed brush body still leaves between the threads.
+    film: f32,
 ) -> f32 {{
     let a = clamp(avail, 0.0, 1.0);
     let starve = 1.0 - a;
@@ -777,8 +794,8 @@ fn evaluate_tooth_contact(
     }}
     // Threshold rises toward the weave peaks as the brush dries out
     let cutoff = dryness * 0.96 - 0.08;
-    let soft = 0.12 + (1.0 - dryness) * 0.12;
-    let caught = smoothstep(cutoff - soft, cutoff + soft, h_canvas);
+    let soft = 0.12 + (1.0 - dryness) * 0.12 + hair * 0.16 + film * 0.12;
+    let caught = max(smoothstep(cutoff - soft, cutoff + soft, h_canvas + (h_hair - 0.5) * hair * 0.55), film * a);
     return mix(1.0, caught, clamp(dryness * 2.15, 0.0, 1.0));
 }}
 
@@ -1064,13 +1081,21 @@ fn cs_raster_natural_paint(
     let pigment_str = clamp(u.extra.y, 0.0, 1.0);
 
     let half_brush_w = max(2.0, u.surface1.w * 0.5);
-    let self_pass_window = max(14.0, half_brush_w * 0.90);
+    // Hairy brushes cover each pass anew, so a bend must not count as crossing itself.
+    let self_pass_window = max(14.0, half_brush_w * select(0.90, 2.0, max(u.hair.x, u.paper_off.w) > 0.005));
     // Anti-aliased strand edge width in px (softer brushes -> softer bristle edges)
     let edge_soft = clamp(1.05 + (1.0 - hardness) * 1.1, 1.0, 2.4);
     // Bristle crest width relative to the strand's coverage radius: narrow crests carve visible
     // parallel grooves between neighboring bristles while coverage stays solid.
     let crest_frac = clamp(0.94 - bristle_relief * 0.26, 0.62, 0.94);
     let inv_crest = 1.0 / crest_frac;
+
+    let hair_detail = clamp(u.hair.x, 0.0, 1.0);
+    let streaks = clamp(u.hair.y, 0.0, 1.0);
+    let body = clamp(u.paper_off.w, 0.0, 1.0);
+    let has_hair = max(max(hair_detail, streaks), body) > 0.005;
+    // Long bristles hold a hair's line for longer.
+    let hair_run = u.hair.w * clamp(u.sel_info.w / max(u.surface1.w, 1.0), 0.2, 3.0);
 
     var has_static_h = false;
     var static_h_canvas = 0.5;
@@ -1140,7 +1165,7 @@ fn cs_raster_natural_paint(
                     has_static_h = true;
                 }}
                 let avail = clamp((0.28 + 0.72 * cap.geom.z) * sqrt(cap.load_h.y) * 1.12, 0.0, 1.0);
-                dab_a *= evaluate_tooth_contact(static_h_canvas, avail, grain_depth, 0.0);
+                dab_a *= evaluate_tooth_contact(static_h_canvas, avail, grain_depth, 0.0, 0.0, 0.5, 0.0);
             }}
             did_paint_hit = true;
             if (use_blur) {{
@@ -1192,7 +1217,8 @@ fn cs_raster_natural_paint(
         let is_same_bristle = is_same_pass && (!is_underbed) && (last_bristle == bristle_idx);
 
         // Skip exact duplicate trailing endcap of the same continuous bristle
-        if (is_same_bristle && t <= 0.0001) {{
+        // (in a closed body it fills the wedge between two segments of a bend)
+        if (is_same_bristle && t <= 0.0001 && body <= 0.005) {{
             continue;
         }}
 
@@ -1209,7 +1235,8 @@ fn cs_raster_natural_paint(
         var avail_scale = 1.0;
         if (is_underbed) {{
             // Cohesive paint body: flat plateau with a soft shoulder
-            let flank_t = clamp((norm_d - 0.55) / 0.45, 0.0, 1.0);
+            let core = mix(0.55, 0.60 + 0.28 * hardness, body);
+            let flank_t = clamp((norm_d - core) / (1.0 - core), 0.0, 1.0);
             let core_env = 1.0 - flank_t * flank_t * (3.0 - 2.0 * flank_t);
             base_alpha = interp_a * core_env;
             crest = core_env;
@@ -1254,7 +1281,80 @@ fn cs_raster_natural_paint(
             crest = c1 * (0.55 + 0.45 * c1);
         }}
 
-        base_alpha = base_alpha * sel_a;
+        // Hairs keep their place across the brush, so their grooves and streaks run along the stroke
+        // through every tuft and the paint body below.
+        var hair_h = 0.5;
+        var tone = 0.0;
+        var film_cap = 1.0;
+        var body_shape = 1.0;
+        if (has_hair && !is_hybrid) {{
+            let is_knife = (flags_bits & 4u) != 0u;
+            let across = dot(diff, cap.cap_meta.xy) + cap.cap_meta.z;
+            let lane = across * u.hair.z;
+            let fine = np_lane_noise(lane + 700.0, arc_u / (hair_run * 38.0), 3.0);
+            let tuft = np_lane_noise(lane * 0.27 + 1900.0, arc_u / (hair_run * 95.0), 19.0);
+            hair_h = smoothstep(0.12, 0.88, mix(fine * 0.62 + tuft * 0.38, tuft, select(0.0, 0.85, is_knife)));
+            let relief = hair_detail * select(1.0, 0.22, is_knife);
+            if (is_underbed) {{
+                crest = crest * mix(1.0, 0.45 + 0.85 * hair_h, relief);
+            }} else {{
+                crest = mix(crest, sqrt(max(crest, 0.0)) * (0.22 + 0.98 * hair_h), relief * 0.85);
+                base_alpha *= 1.0 - relief * smoothstep(0.35, 1.0, norm_d) * (1.0 - hair_h) * 0.9;
+            }}
+            tone = (tuft * 0.6 + fine * 0.4 - 0.5) * 2.0 * streaks;
+            let film = smoothstep(0.12, 0.80 + 0.20 * streaks, load * avail_scale * (0.12 + 0.88 * pressure));
+            film_cap = 1.0 - streaks * (1.0 - film) * (0.30 + 0.70 * (1.0 - hair_h)) * 0.92;
+            // Distance from the tuft's line only: the round joints of its segments must not show.
+            let lat = select(norm_d, abs(ab.x * diff.y - ab.y * diff.x) / (sqrt(max(ab2, 1e-6)) * rad), ab2 > 1e-6);
+            if (!is_underbed && !is_knife) {{
+                // A tuft pressed on the canvas squeezes its paint out to both sides.
+                base_alpha *= 1.0 - (1.0 - body) * streaks * (1.0 - smoothstep(0.0, 0.62, lat)) * (0.62 - 0.45 * film);
+            }}
+            if (body > 0.005) {{
+                // Round joints outwards, or every segment of a bend leaves a tooth on the rim.
+                let side = across - cap.cap_meta.z;
+                let out_px = length(diff) * length(cap.cap_meta.xy);
+                let off = select(abs(across), abs(cap.cap_meta.z) + out_px, side * cap.cap_meta.z > 0.0);
+                // The body starts and ends as uneven as its hairs, or round where it is smooth.
+                let tip_hair = np_lane_noise(lane * 0.8 + 3300.0, 0.0, 41.0) * 0.7
+                    + np_lane_noise(lane * 0.21 + 4100.0, 0.0, 43.0) * 0.3;
+                let round_tip = 1.0 - sqrt(max(1.0 - min(off * off, 1.0), 0.0));
+                let bw = half_brush_w;
+                let tip_soft = bw * mix(0.40, 0.14, hardness) + 1.0;
+                let start = bw * mix(round_tip * 1.1, tip_hair * 0.95, hair_detail);
+                var tip_a = smoothstep(start, start + tip_soft, arc_u);
+                if (t >= 1.0 && ab2 > 1e-6) {{
+                    let past = dot(doc_pos - p1, ab) / sqrt(ab2);
+                    let reach = 2.0 + bw * 0.34 * mix(1.0 - round_tip, 1.0 - tip_hair, hair_detail);
+                    tip_a *= 1.0 - smoothstep(reach * 0.55, reach + 1.0, past);
+                }}
+                let rim = clamp(u.impasto0.z, 0.0, 1.0);
+                // Hairs of uneven length fray the edge of the body, soft brushes blur it.
+                let edge = 1.02 - hair_detail * (1.0 - hair_h) * 0.30;
+                let edge_a = 1.0 - smoothstep(edge - mix(0.42, 0.07, hardness), edge, off);
+                // As a ceiling, or the many steps of a stroke would add a soft edge up to a hard one.
+                film_cap *= mix(1.0, edge_a * tip_a, smoothstep(0.0, 0.35, body));
+                if (!is_underbed) {{
+                    base_alpha *= 1.0 - body * 0.8 * smoothstep(0.25, 1.0, lat);
+                }}
+                // Pressed-out paint piles up along the rim and leaves the middle thin.
+                film_cap *= 1.0 - body * streaks * rim * (1.0 - smoothstep(0.40, 0.80, off)) * (1.0 - hair_h) * 0.55;
+                let rail = smoothstep(0.58, 0.86, off) * rim;
+                let blob = u.surface1.w * 0.34;
+                let lumps = np_lane_noise(across * 2.3 + 5300.0, arc_u / blob, 71.0) * 0.6
+                    + np_lane_noise(across * 5.7 + 6100.0, arc_u / (blob * 0.55), 89.0) * 0.28
+                    + np_lane_noise(across * 13.0 + 7100.0, arc_u / (blob * 0.4), 97.0) * 0.12 - 0.5;
+                let dome = sqrt(clamp(1.0 - smoothstep(0.80, 1.04, off), 0.0, 1.0));
+                body_shape = max(0.55 + (hair_h - 0.5) * hair_detail * 0.95 + rail * 0.85
+                    + lumps * (1.0 - hair_detail) * 1.1, 0.05) * dome;
+                // The rounded end of a segment lies lower than the next one, or it leaves a stitch.
+                let seg = sqrt(max(ab2, 1e-6));
+                let beyond = max(dot(doc_pos - p1, ab), dot(p0 - doc_pos, ab)) / seg;
+                body_shape *= 1.0 - 0.45 * smoothstep(0.0, 2.5, beyond);
+            }}
+        }}
+
+        base_alpha = min(base_alpha, film_cap) * sel_a;
         if (base_alpha <= 0.002) {{
             continue;
         }}
@@ -1271,11 +1371,11 @@ fn cs_raster_natural_paint(
             clump = 0.76 + 0.34 * n1 + 0.10 * (n2 - 0.5);
         }}
 
-        let max_local_h = select(
+        let max_local_h = mix(select(
             raw_h * (0.16 + 0.84 * crest) * clump,
             raw_h * (0.30 + 0.70 * crest),
             is_underbed
-        );
+        ), raw_h * body_shape, body);
 
         // Conservative early-outs (already fully covered & sculpted by this same pass)
         // (Only this pass's fresh film counts against the ridge; the retained old relief does not.)
@@ -1321,11 +1421,23 @@ fn cs_raster_natural_paint(
                 0.0,
                 1.0,
             );
-            tooth_contact = evaluate_tooth_contact(h_canvas, avail, grain_depth, dry_brush);
+            var h_tooth = h_canvas;
+            if (has_hair && u.flags1.x != 0u) {{
+                // Threads of real cloth are uneven: some stand higher, for a few stitches.
+                let cloth = doc_pos / u.surface1.x;
+                h_tooth = 0.5 + (h_canvas - 0.5) * 0.72
+                    + (np_lane_noise(cloth.x * 0.31, cloth.y * 0.055, 131.0) - 0.5) * 0.55
+                    + (np_lane_noise(cloth.y * 0.29, cloth.x * 0.07, 137.0) - 0.5) * 0.25;
+            }}
+            tooth_contact = evaluate_tooth_contact(
+                h_tooth, avail, grain_depth, dry_brush, hair_detail, hair_h, body * 0.75 * film_cap,
+            );
         }}
 
         var src_a = base_alpha * tooth_contact;
         var sr_rgb = mix(cap.rgba0.rgb, cap.rgba1.rgb, t);
+        // Thicker paint is deeper in color, not blacker.
+        sr_rgb = select(pow(max(sr_rgb, vec3<f32>(1e-4)), vec3<f32>(1.0 - tone * 0.62)) * (1.0 + tone * 0.10), mix(sr_rgb, vec3<f32>(1.0), tone * 0.26), tone > 0.0);
         // Watercolor granulation: pigment settles into recessed paper valleys and drains off peaks
         if (granulation > 0.005) {{
             // Pigment settles over the paper's dome/valley structure, not its per-texel fiber
@@ -1374,7 +1486,8 @@ fn cs_raster_natural_paint(
             let deposit_a = min(1.0, src_a);
             let km = pigment_str * (0.35 + 0.65 * (1.0 - deposit_a));
             cur_col = composite_pigment_over(cur_col, vec4<f32>(sr_rgb, deposit_a), km);
-            stroke_a = min(1.0, stroke_a + deposit_a * (1.0 - stroke_a));
+            // Hairy brushes cover each pass anew, otherwise only the first touch of a crossing shows.
+            stroke_a = select(min(1.0, stroke_a + deposit_a * (1.0 - stroke_a)), deposit_a, has_hair);
             pass_base_h = cur_h;
             if (impasto_enabled) {{
                 if (mode == 2u) {{
@@ -1392,7 +1505,7 @@ fn cs_raster_natural_paint(
             // re-crossing its own track only extends coverage, never double-deposits)
             // Neighboring bristles of one pass close the body (the brush opacity still caps it)
             let overlap_gain = select(0.85, 0.0, is_same_bristle);
-            let opacity_cap = max(src_a, clamp(u.extra.w, 0.01, 1.0));
+            let opacity_cap = max(src_a, clamp(u.extra.w, 0.01, 1.0) * film_cap * mix(1.0, tooth_contact, body));
             let target_a = min(opacity_cap, max(src_a, stroke_a + src_a * (1.0 - stroke_a) * overlap_gain));
             let a_before = stroke_a;
             if (target_a > stroke_a + 1e-4) {{
@@ -3733,6 +3846,8 @@ impl GpuNaturalPaintEngine {
         let track_cov = self.pools.use_cmix_cov;
         let need_wet_resolve = self.pools.use_cmix_display && track_cov;
         let [streak_amounts, streak_pattern] = config.dynamics.packed_color_streaks();
+        // Thinner hairs than this alias into noise.
+        let hair_px = (config.size * 0.02).clamp(1.15, 7.0);
 
         self.np_binned_indices_staging.clear();
         let mut raster_jobs: Vec<(u32, [u32; 4])> = Vec::with_capacity(touched_vec.len());
@@ -3840,9 +3955,19 @@ impl GpuNaturalPaintEngine {
                     self.stroke_rand_offset[0] * 512.0,
                     self.stroke_rand_offset[1] * 512.0,
                     rand_rot.sin(),
-                    0.0,
+                    if bs.profile == crate::brush::BristleProfilePreset::Knife {
+                        0.0
+                    } else {
+                        bs.body.clamp(0.0, 1.0)
+                    },
                 ],
                 blur_nb: pack_blur_neighbor_slots(coord, &self.pools.coord_to_slot),
+                hair: [
+                    bs.hair_detail.clamp(0.0, 1.0),
+                    np.streaks.clamp(0.0, 1.0),
+                    config.size.max(1.0) * 0.5 / hair_px,
+                    hair_px,
+                ],
             });
         }
 

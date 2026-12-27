@@ -899,6 +899,7 @@ fn test_all_10_brush_pipelines_tile_boundary_visual_parity_and_cow_undo_redo() {
                 splay: 0.35,
                 irregularity: 0.25,
                 edge_ridge: 0.5,
+                ..Default::default()
             }),
             natural_paint: Some(NaturalPaintSettings {
                 enabled: true,

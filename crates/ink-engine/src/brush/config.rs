@@ -595,6 +595,14 @@ pub struct BristleSettings {
     /// Paint mounding pushed toward outer edges of the brush (`0..=1`).
     #[serde(default = "default_bristle_edge_ridge")]
     pub edge_ridge: f32,
+    /// Fine hairs inside every bristle tuft (`0..=1`): thin grooves, frayed edges and soft canvas
+    /// contact. `0` leaves smooth tufts.
+    #[serde(default)]
+    pub hair_detail: f32,
+    /// How far the bristles close into one body of paint: `0.0` separate tufts, `1.0` a single film
+    /// whose relief comes from the hairs, the rim (`edge_ridge`) and soft lumps.
+    #[serde(default)]
+    pub body: f32,
 }
 
 fn default_bristle_count() -> u32 {
@@ -627,6 +635,8 @@ impl Default for BristleSettings {
             splay: default_bristle_splay(),
             irregularity: default_bristle_irregularity(),
             edge_ridge: default_bristle_edge_ridge(),
+            hair_detail: 0.0,
+            body: 0.0,
         }
     }
 }
@@ -696,6 +706,10 @@ pub struct NaturalPaintSettings {
     /// Optional custom surface heightfield penetration spline control points (`[[x, y], ...]`).
     #[serde(default)]
     pub penetration_curve_points: Option<Vec<[f32; 2]>>,
+    /// Unevenly mixed paint (`0..=1`): lighter and darker streaks, and thin paint that lets the
+    /// canvas through under light pressure.
+    #[serde(default)]
+    pub streaks: f32,
 }
 
 fn default_pigment_strength() -> f32 {
@@ -733,6 +747,7 @@ impl Default for NaturalPaintSettings {
             granulation: 0.0,
             penetration_curve: 1.0,
             penetration_curve_points: None,
+            streaks: 0.0,
         }
     }
 }

@@ -136,6 +136,7 @@ export const JA_BRUSHES: TranslationDictionary = {
   // Badges
   'brushBadge::Sketch': 'スケッチ',
   Oil: '油彩',
+  Thick: '厚塗り',
   Dry: 'ドライ',
   Acrylic: 'アクリル',
   Knife: 'ナイフ',
@@ -231,7 +232,6 @@ export const JA_BRUSHES: TranslationDictionary = {
   'Chiseled Multi-Tuft Hog-Bristle Filbert — Bold Impasto Ridges & Rich Directional Color Drag':
     'たっぷり絵具を含ませた剛毛フィルバート。力強い盛り上がり（マチエール）と豊かな色引きを再現します。',
 
-  'Dry Bristle Rake': 'ドライ剛毛レーキ',
   'Separated Organic Bristle Clusters — Expressive Dry Highlights, Cheek Scratches, Hair & Fabric Tooth':
     '毛先が割れたドライ剛毛ブラシ。ハイライトのかすれ、髪の流れ、布地の質感表現に活躍します。',
 
@@ -309,10 +309,6 @@ export const JA_BRUSHES: TranslationDictionary = {
   'Granulating Watercolor': '分離水彩',
   'Translucent Watercolor Glaze with Wet Edge Rim & Pigment Settling into Cold-Press Valleys':
     '水彩境界と紙の凹みへの顔料沈殿（グラニュレーション）を再現する透明水彩ブラシです。',
-
-  'Dry Bristle Blender': 'ドライ剛毛ブレンダー',
-  'Zero-Load Physical Fan Bristle Blender — Pulls & Harmonizes Paint with Relief Grooves Intact':
-    '絵具量ゼロの物理扇筆ブレンダー。厚塗りの筆跡溝を残したまま絵具を引き延ばして調和させます。',
 
   'Soft Oil Pastel': 'ソフトオイルパステル',
   'Creamy Oil Pastel with Broad Stylus Tilt Shading & Crisp Coverage Across Rough Paper Peaks':
@@ -476,7 +472,6 @@ export const JA_BRUSHES: TranslationDictionary = {
   'Broken-Color Old Master Canvas Scumble — Mottled Stone Wash & Painterly Ground Patina':
     '古典画風のドライ擦り塗りブラシ。まだらな石壁ウォッシュや味わい深い下地マチエールを作れます。',
 
-  'Gilded Trowel Knife': '金箔トロウェルナイフ',
   'Pointed Diamond Trowel Blade — Crisp Metallic Impasto Scrapes & Sculptural Specular Flecks':
     'ひし形先端のトロウェルナイフ。鋭い金属調の厚塗り削りや彫刻的なハイライト表現に最適です。',
 
@@ -571,42 +566,12 @@ export const JA_BRUSHES: TranslationDictionary = {
     '扇状に広がる山羊毛スフマートモップ筆。硬い境界を古典絵画のような滑らかな肌と空気感へ溶け込ませます。',
 
   'Sculptural Impasto Oil': '厚塗りインパスト油彩',
-  'Creamy Alla-Prima Oil Impasto — Tactile 3D Bristle Ridges, Matte-Satin Sheen & Portrait Linen Tooth':
-    'クリーミーなアラプリマ厚塗り油彩。立体的な剛毛マチエール、落ち着いたサテン光沢、麻布の噛みつきを再現します。',
-
-  'Buttery Portrait Oil Filbert — Velvety Wet-Into-Wet Temperature Shifts & Soft Satin Bristle Flow':
-    'バターのように滑らかな人物用油彩フィルバート。暖色・寒色のウェット混色と柔らかな筆流れを実現します。',
-
-  'Stiff Separated Bristles — Crisp Parallel Tracks, Paint Exhaustion & Classical Linen Breakup':
-    '硬く分かれた剛毛の平行スジ、自然な絵具切れ、古典麻布のかすれを忠実に再現します。',
-
-  'Opaque Springy Flat Bristle Acrylic — Crisp Planar Edges, Low-Glare Satin Relief & Primed Panel Tooth':
-    '不透明でコシのあるアクリル平筆。シャープな面エッジ、抑えたサテン凹凸、パネル地の質感を両立します。',
-
-  'Broken Palette Knife': 'ブロークン・パレットナイフ',
-  'Sharp-Edged Painting Knife — Clean Impasto Ridges, Painterly Edge Break & Tactile Satin Scrape':
-    '鋭いエッジのペインティングナイフ。潔い厚塗りエッジ、絵画的なかすれ、立体的な削り塗りに最適です。',
-
-  'Smooth Matte Opaque Gouache — Gentle Wet Reactivation & Velvety Primed Panel Finish':
-    '滑らかで不透明なマットガッシュ。柔らかな再溶解と下地パネル上のベルベット質感を備えます。',
 
   'Granulating Watercolor Bloom': '分離水彩ブルーム',
-  'Translucent Watercolor Bloom — Delicate Wet-Edge Rim & Organic Pigment Settling into Cold-Press Valleys':
-    '繊細な水彩境界と中目水彩紙の凹みに顔料が沈殿する自然なグラニュレーションを再現します。',
 
   'Woven-Canvas Oil Pastel': 'キャンバス・オイルパステル',
   'Creamy Artist Oil Pastel — Rich Toothy Drag Across Woven Portrait Linen with Broad Tilt Shading':
     'クリーミーな画用オイルパステル。麻布の織り目を捉える豊かな質感と傾きによる面塗りが可能です。',
-
-  'Alla-Prima Hog Flat': 'アラプリマ豚毛平筆',
-  'Broad Chiseled Alla-Prima Hog Flat — Bold Matte-Satin Oil Planes & Tactile Canvas Weave':
-    '幅広カットの豚毛平筆。大胆なマットサテン調の油彩面とキャンバス織り目の手触りを表現します。',
-
-  'Velvety Zero-Gloss Casein Illustration Paint — Opaque Creamy Coverage & Primed Panel Scumble':
-    '艶消しのベルベット調カゼイン絵具。不透明でクリーミーな発色とパネル地の擦れ塗りが特徴です。',
-
-  'Pointed Diamond Trowel Blade — Sculptural Impasto Ridges & Tasteful Satin Highlight Scrapes':
-    'ひし形先端のトロウェルナイフ。立体的な厚塗り盛り上げと上品なサテンハイライトの削り入れに最適です。',
 
   'Organic Sponge Stipple': '海綿スポンジ点描',
   'Porous Natural Sea-Sponge Stipple — Organic Foliage, Skin Texture, Mottled Washes & Patina':
@@ -719,14 +684,9 @@ export const JA_BRUSHES: TranslationDictionary = {
     '幅広の豚毛平筆。力強い3D油彩のマチエールとシャープな筆跡エッジで面を一気に構成できます。',
 
   'Splayed Bristle Fan': '広がり剛毛ファン筆',
-  'Wide Splayed Physical Fan Brush — Organic Foliage, Pine Needles, Grass & Expressive Hair Sweeps':
-    '毛先が広がった物理ファンブラシ。木の葉、針葉、草むら、大胆な髪の動きの表現に活躍します。',
 
   'Sumi Ink Wash': '水墨ウォッシュ',
-  'Fluid East Asian Sumi Bristle — Rich Wet-Edge Paper Bloom with Dry Flying-White Exhaustion':
-    '瑞々しい東洋墨筆。紙への豊かなにじみと、筆速・絵具切れによる飛白（かすれ）を再現します。',
 
-  'Matte Casein & Tempera': 'マットカゼイン＆テンペラ',
   'Velvety Zero-Gloss Casein Illustration Paint — Opaque Creamy Coverage & Dry Gesso Scumble':
     '艶消しのカゼイン・テンペラ絵具。不透明でクリーミーな発色とドライなジェッソかすれが魅力です。',
 
@@ -2046,4 +2006,52 @@ export const JA_BRUSHES: TranslationDictionary = {
   'Crosshair': '十字線',
   'Dot Min Radius': '点の最小半径',
   'Direction Tick': '方向マーク',
+
+  // Natural Paint, rebuilt set
+  'Loaded hog filbert: deep bristle grooves, streaky wet color and a dry linen tail':
+    '絵具をたっぷり含んだ豚毛フィルバート。深い毛溝、筋の残る濡れ色、リネンにかすれる筆終わり',
+  'Smooth Thick Paint': 'なめらか厚塗り',
+  'Buttery paint with a soft raised rim and gentle lumps instead of hard bristle lines':
+    '硬い毛筋の代わりに、柔らかく盛り上がった縁とゆるやかな凹凸が残るバターのような絵具',
+  'Soft portrait filbert: picks up wet color as it goes and melts edges together':
+    '肖像向けの柔らかいフィルバート。濡れた色を拾いながら境目を溶かし合わせます',
+  'Hog Flat Edge': '豚毛平筆エッジ',
+  'Wide flat hog brush: thick paint rails on both edges, thin streaked paint in the middle':
+    '幅広の豚毛平筆。両端に厚い絵具の縁、中央は薄く筋の残る塗り',
+  'Variable Rake': '可変レーキ',
+  'Separate stiff tufts that draw parallel lines, wider or finer with pressure':
+    '離れた硬い毛束が平行線を描き、筆圧で太さが変わります',
+  'Fan of fine hairs for grass, foliage, fur and soft broken texture':
+    '草、葉、毛皮、柔らかくかすれた質感のための細い毛のファン筆',
+  'Soft Sable Round': 'ソフトセーブル丸筆',
+  'Pointed sable round for details: thin at a light touch, full and silky when pressed':
+    '細部用の先の尖ったセーブル丸筆。軽く触れれば細く、押せばふっくら滑らか',
+  'Opaque flat acrylic: clean color, crisp ridges, hardly mixes with what is below':
+    '不透明な平筆アクリル。澄んだ色とくっきりした稜線で、下の色とほとんど混ざりません',
+  'Steel blade: smooth slabs of paint, sharp ridges and broken scrapes over the weave':
+    '鋼の刃。滑らかな絵具の面、鋭い稜線、織り目にかすれる削り跡',
+  'Flat matte gouache with a soft dry edge and a faint brush mark':
+    '柔らかい乾いた縁とかすかな筆跡が残る、つや消しのフラットなガッシュ',
+  'Wet transparent wash: paint gathers at the rim and settles into the cold-press paper':
+    '濡れた透明なウォッシュ。絵具が縁に溜まり、コールドプレス紙の目に沈みます',
+  'Soft ink brush: wet dark body that dries into flying-white streaks':
+    '柔らかい墨筆。濡れた濃い線が乾いて飛白の筋になります',
+  'Bristle Blender': '剛毛ブレンダー',
+  'Clean dry bristles that drag wet colors into each other and leave fine brush marks':
+    'きれいな乾いた剛毛が濡れた色同士を引き込み、細かな筆跡を残します',
+  'Soft Mop Blender': 'ソフトモップブレンダー',
+  'Fluffy mop for smooth skin, sky and fog: melts edges and brush marks away':
+    '肌、空、霧のためのふわふわのモップ。境目と筆跡を溶かします',
+  'Fan Blender': 'ファンブレンダー',
+  'Light fan that feathers one color over another in thin hair strokes':
+    '軽いファン筆で、細い毛筋を重ねて色を別の色へぼかします',
+  'Finger Smudge': '指ぼかし',
+  'Pushes paint like a fingertip: short soft pulls with a small rim of moved paint':
+    '指先のように絵具を押し動かします。短く柔らかな伸びと、わずかに寄った絵具の縁',
+  'Knife Scraper': 'ナイフスクレーパー',
+  'Pulls wet paint in long marbled bands, like the side of a palette knife':
+    'パレットナイフの側面のように、濡れた絵具を長いマーブル状の帯に引き伸ばします',
+  'Fine Hairs': '細い毛',
+  'Paint Body': '絵具のまとまり',
+  'Paint Streaks': '絵具の筋',
 };

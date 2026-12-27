@@ -2293,6 +2293,8 @@ export async function buildNativeBrushConfigPayload(
           splay: safeBs.bristle.splay ?? 0.4,
           irregularity: safeBs.bristle.irregularity ?? 0.3,
           edgeRidge: safeBs.bristle.edgeRidge ?? 0.45,
+          hairDetail: safeBs.bristle.hairDetail ?? 0,
+          body: safeBs.bristle.body ?? 0,
         }
       : null,
     naturalPaint: safeBs.naturalPaint
@@ -2308,6 +2310,7 @@ export async function buildNativeBrushConfigPayload(
           chargePerPressure: safeBs.naturalPaint.chargePerPressure ?? 0.5,
           dryBrush: safeBs.naturalPaint.dryBrush ?? 0.0,
           granulation: safeBs.naturalPaint.granulation ?? 0.0,
+          streaks: safeBs.naturalPaint.streaks ?? 0,
           penetrationCurve: fitPenetrationCurveExponent(safeBs.naturalPaint.penetrationCurve),
           penetrationCurvePoints: sanitizeOptionalCurveForNative(safeBs.naturalPaint.penetrationCurve),
         }

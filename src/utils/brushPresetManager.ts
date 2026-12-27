@@ -76,7 +76,7 @@ export const STORAGE_KEY_ACTIVE_DECORATION_PRESET = 'ink_studio_active_decoratio
 export const STORAGE_KEY_ACTIVE_ERASER_PRESET = 'ink_studio_active_eraser_preset';
 export const STORAGE_KEY_BOTTOM_TAB = 'ink_studio_left_bottom_tab';
 const STORAGE_KEY_PRESET_SCHEMA = 'ink_studio_brush_preset_schema_v';
-export const BUILTIN_PRESET_SCHEMA_VERSION = 7;
+export const BUILTIN_PRESET_SCHEMA_VERSION = 8;
 const SKETCH_PRESET_IDS = [
   'mechanical-pencil',
   'pencil-hb-2b',
@@ -141,6 +141,9 @@ export const LEGACY_PRESET_ID_MAP: Readonly<Record<string, BrushPresetId>> = {
   'ember-dust-spatter': 'splash-speed-rake',
   'raw-canvas-scumble': 'alla-prima-portrait-flat',
   'dry-chalk-dust-veil': 'toned-chalk-scumble',
+  // Retired v7 IDs (Natural Paint)
+  'matte-casein-tempera': 'velvet-gouache',
+  'gilded-trowel-knife': 'palette-knife-impasto',
 };
 
 const V4_UPGRADED_PRESET_IDS = [
@@ -295,6 +298,27 @@ const V7_MIGRATED_PRESET_IDS = [
   'ember-dust-spatter',
   'raw-canvas-scumble',
   'dry-chalk-dust-veil',
+];
+
+/**
+ * IDs cleared on v7 -> v8 upgrade: the Natural Paint presets that were rebuilt or removed. Their saved
+ * settings belong to the old brushes and would hide the new ones.
+ */
+const V8_MIGRATED_PRESET_IDS = [
+  'impasto-bristle-oil',
+  'wet-mixing-filbert',
+  'dry-bristle-rake',
+  'heavy-body-acrylic',
+  'palette-knife-impasto',
+  'velvet-gouache',
+  'granulating-watercolor',
+  'oil-bristle-blender',
+  'pastel-stick-canvas',
+  'wide-hog-flat-oil',
+  'splayed-fan-foliage',
+  'sumi-ink-wash-natural',
+  'matte-casein-tempera',
+  'gilded-trowel-knife',
 ];
 
 export function migrateLegacyPresetId(presetId: string): string {
@@ -713,6 +737,14 @@ export function loadAllSavedBrushSettings(): Record<string, BrushPersistentSetti
         }
         if (storedVer < 7) {
           for (const id of V7_MIGRATED_PRESET_IDS) {
+            if (parsed[id]) {
+              delete parsed[id];
+              mutated = true;
+            }
+          }
+        }
+        if (storedVer < 8) {
+          for (const id of V8_MIGRATED_PRESET_IDS) {
             if (parsed[id]) {
               delete parsed[id];
               mutated = true;

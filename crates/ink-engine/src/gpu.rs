@@ -3653,6 +3653,25 @@ impl GpuRenderer {
         global_pressure_curve: &crate::stroke::GlobalPressureCurve,
         global_pressure_lut: Option<&crate::stroke::CompiledCurveLut>,
     ) -> Result<(u32, u32, Vec<u8>), String> {
+        let strokes: Vec<_> = strokes.iter().map(|s| (brush, s)).collect();
+        self.render_brush_strokes_rgba8(
+            &strokes,
+            width,
+            height,
+            global_pressure_curve,
+            global_pressure_lut,
+        )
+    }
+
+    /// Paints strokes on one empty layer, each with its own brush, and returns the lit picture.
+    pub fn render_brush_strokes_rgba8(
+        &mut self,
+        strokes: &[(&NativeBrushConfig, &crate::types::ScratchpadStrokeInput)],
+        width: u32,
+        height: u32,
+        global_pressure_curve: &crate::stroke::GlobalPressureCurve,
+        global_pressure_lut: Option<&crate::stroke::CompiledCurveLut>,
+    ) -> Result<(u32, u32, Vec<u8>), String> {
         let w = width.clamp(32, 1024);
         let h = height.clamp(32, 1024);
 
@@ -3691,20 +3710,19 @@ impl GpuRenderer {
         let layer_id = doc.layers[0].meta.id.clone();
         doc.active_layer_id = Some(layer_id.clone());
 
-        let brush_pressure_lut = brush
-            .effective_pressure_curve()
-            .map(crate::stroke::CompiledCurveLut::compile);
-
         // Reset ephemeral dirty brush state before replaying the scratchpad sequence
         self.clean_dirty_brush(Some("__studio_scratchpad__"));
 
         // Guaranteed cleanup scope so any `?` early return always clears live stroke state,
         // invalidates ephemeral scratchpad GPU tiles, and cleans the scratchpad brush reservoir!
         let res = (|| -> Result<(u32, u32, Vec<u8>), String> {
-            for (stroke_idx, stroke_in) in strokes.iter().enumerate() {
+            for (stroke_idx, &(brush, stroke_in)) in strokes.iter().enumerate() {
                 if stroke_in.points.is_empty() {
                     continue;
                 }
+                let brush_pressure_lut = brush
+                    .effective_pressure_curve()
+                    .map(crate::stroke::CompiledCurveLut::compile);
                 let mut preview_brush = brush.clone();
                 preview_brush.size = preview_brush.size.clamp(0.5, 220.0);
                 if preview_brush.is_effective_eraser() {
@@ -3803,12 +3821,25 @@ impl GpuRenderer {
                     let mut sim = BristleRibbonSimulator::new(&preview_brush, seed as u32);
                     let tip_metrics = self.resolve_brush_tip_metrics(&preview_brush);
                     sim.set_tip_metrics(&preview_brush, seed, tip_metrics);
-                    let mut caps = Vec::with_capacity(512);
-                    sim.step_points(&pts, &preview_brush, &mut caps);
-                    sim.flush_pending_tap(&preview_brush, &mut caps);
                     self.begin_natural_paint_stroke(&doc_id, &layer_id, w, h, preview_brush.clone());
                     if let Some(layer) = doc.layer(&layer_id).cloned() {
-                        let _ = self.dispatch_natural_paint_capsules(&doc, &layer, &caps, None);
+                        // Small batches, as on the canvas: the brush has to meet the paint it has
+                        // just laid, and the paint sensors read one pressure per batch.
+                        let batches = pts.chunks(8);
+                        let last = batches.len() - 1;
+                        let mut caps = Vec::with_capacity(512);
+                        for (i, batch) in batches.enumerate() {
+                            caps.clear();
+                            sim.step_points(batch, &preview_brush, &mut caps);
+                            if i == last {
+                                sim.flush_pending_tap(&preview_brush, &mut caps);
+                            }
+                            let (velocity, taper) = sim.take_batch_context();
+                            self.brush_engine_mut()
+                                .natural_paint
+                                .set_pending_bristle_context(velocity, taper);
+                            let _ = self.dispatch_natural_paint_capsules(&doc, &layer, &caps, None);
+                        }
                     }
                     let batch = self.commit_natural_paint_to_layer()?;
                     if let Some(layer) = doc.layer_mut(&layer_id) {

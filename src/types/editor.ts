@@ -176,6 +176,8 @@ export interface BristleSettings {
   splay: number; // 0.0 to 1.0 (width spread under pressure / tilt)
   irregularity: number; // 0.0 to 1.0 (strand length, density & spacing variation)
   edgeRidge?: number; // 0.0 to 1.0 (paint ridge buildup along brush edges / palette knife)
+  hairDetail?: number; // 0.0 (smooth tufts) to 1.0 (fine hairs, frayed edges)
+  body?: number; // 0.0 (separate tufts) to 1.0 (one closed body of paint)
 }
 
 export const DEFAULT_BRISTLE_SETTINGS: BristleSettings = {
@@ -202,6 +204,7 @@ export interface NaturalPaintSettings {
   dryBrush: number; // 0.0 to 1.0 (canvas valley-skipping sensitivity)
   granulation?: number; // 0.0 to 1.0 (watercolor pigment settling into paper valleys)
   penetrationCurve?: [number, number][]; // Pressure-to-canvas-valley penetration curve
+  streaks?: number; // 0.0 to 1.0 (unevenly mixed paint, thin paint lets the canvas through)
 }
 
 /** Moko watercolor (`WatercolorSettings` in the engine). Everything is 0.0 to 1.0. */
@@ -274,7 +277,12 @@ export type BrushPresetId =
   | 'wide-hog-flat-oil'
   | 'splayed-fan-foliage'
   | 'sumi-ink-wash-natural'
-  | 'matte-casein-tempera'
+  | 'smooth-thick-paint'
+  | 'oil-round-sable'
+  | 'oil-mop-blender'
+  | 'oil-fan-blender'
+  | 'oil-finger-blender'
+  | 'oil-knife-blender'
   | string;
 
 export interface CspEffectorCurvePoint {

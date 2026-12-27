@@ -95,9 +95,8 @@ const SCULPTED_PRO_PRESET_IDS = [
   'feathered-soften-mop',
   'blender-oil-smear',
   'hair-fur-rake-smudge',
-  // Natural Paint sculpted 256px tips (+2)
+  // Natural Paint sculpted 256px tip (+1)
   'pastel-stick-canvas',
-  'gilded-trowel-knife',
 ] as const;
 
 function createMemoryStorage(): Storage {
@@ -421,11 +420,11 @@ describe('Pro v6 Brush Catalog, Tip Cursor Silhouettes, Surfaces & v5->v6 Migrat
     resetBrushSettingsCache();
   });
 
-  it('defines 61 unique built-in brushes populating all 6 categories with zero duplicates', () => {
-    expect(BUILTIN_BRUSHES).toHaveLength(61);
+  it('defines 65 unique built-in brushes populating all 6 categories with zero duplicates', () => {
+    expect(BUILTIN_BRUSHES).toHaveLength(65);
 
     const ids = BUILTIN_BRUSHES.map((b) => b.id);
-    expect(new Set(ids).size).toBe(61);
+    expect(new Set(ids).size).toBe(65);
 
     const countsByCategory = new Map<string, number>();
     for (const section of BUILTIN_BRUSH_SECTIONS) {
@@ -447,7 +446,7 @@ describe('Pro v6 Brush Catalog, Tip Cursor Silhouettes, Surfaces & v5->v6 Migrat
     expect(countsByCategory.get('sketch')).toBe(12);
     expect(countsByCategory.get('brush')).toBe(12);
     expect(countsByCategory.get('blend')).toBe(7);
-    expect(countsByCategory.get('natural-paint')).toBe(14);
+    expect(countsByCategory.get('natural-paint')).toBe(18);
     expect(countsByCategory.get('eraser')).toBe(3);
     expect(countsByCategory.has('texture-fx')).toBe(false);
 
@@ -460,7 +459,7 @@ describe('Pro v6 Brush Catalog, Tip Cursor Silhouettes, Surfaces & v5->v6 Migrat
   });
 
   it('guarantees every sculpted pro preset resolves a real non-circular tip cursor (SDF + SVG) and obeys dry-media/blender contracts', () => {
-    expect(SCULPTED_PRO_PRESET_IDS).toHaveLength(32);
+    expect(SCULPTED_PRO_PRESET_IDS).toHaveLength(31);
 
     // NEUTRAL_BRUSH_DEFAULTS must default blendTipsMode to 'normal' (no global Darken muddying)
     expect(NEUTRAL_BRUSH_DEFAULTS.blendTipsMode).toBe('normal');
@@ -710,7 +709,7 @@ describe('Pro v6 Brush Catalog, Tip Cursor Silhouettes, Surfaces & v5->v6 Migrat
   }, 20_000);
 
   it('migrates schema v5/v6 -> v7 cleanly while preserving custom brushes and unmodified core pens', () => {
-    expect(BUILTIN_PRESET_SCHEMA_VERSION).toBe(7);
+    expect(BUILTIN_PRESET_SCHEMA_VERSION).toBe(8);
 
     // Every legacy redirect target must point to a real current built-in preset
     const builtinIdSet = new Set<string>(BUILTIN_BRUSHES.map((b) => b.id));
@@ -761,7 +760,7 @@ describe('Pro v6 Brush Catalog, Tip Cursor Silhouettes, Surfaces & v5->v6 Migrat
     const loaded = loadAllSavedBrushSettings();
 
     // Schema bumped to v7
-    expect(localStorage.getItem('ink_studio_brush_preset_schema_v')).toBe('7');
+    expect(localStorage.getItem('ink_studio_brush_preset_schema_v')).toBe('8');
 
     // User custom brushes and surviving built-in tweaks are 100% preserved!
     expect(loaded['csp-user-favorite-brush']).toEqual({ size: 77, opacity: 0.85 });

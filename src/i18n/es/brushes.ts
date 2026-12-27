@@ -136,6 +136,7 @@ export const ES_BRUSHES: TranslationDictionary = {
   // Badges
   'brushBadge::Sketch': 'Boceto',
   Oil: 'Óleo',
+  Thick: 'Espeso',
   Dry: 'Seco',
   Acrylic: 'Acrílico',
   Knife: 'Cuchillo',
@@ -231,7 +232,6 @@ export const ES_BRUSHES: TranslationDictionary = {
   'Chiseled Multi-Tuft Hog-Bristle Filbert — Bold Impasto Ridges & Rich Directional Color Drag':
     'Filbert de cerda de jabalí biselado con varias motas: crestas de empaste audaces y rico arrastre direccional del color',
 
-  'Dry Bristle Rake': 'Rastrillo de cerda seca',
   'Separated Organic Bristle Clusters — Expressive Dry Highlights, Cheek Scratches, Hair & Fabric Tooth':
     'Grupos de cerda orgánica separados: luces secas expresivas, rayones en mejillas, pelo y diente de tela',
 
@@ -309,10 +309,6 @@ export const ES_BRUSHES: TranslationDictionary = {
   'Granulating Watercolor': 'Acuarela granulada',
   'Translucent Watercolor Glaze with Wet Edge Rim & Pigment Settling into Cold-Press Valleys':
     'Veladura de acuarela translúcida con borde húmedo y pigmento que se asienta en los valles del prensado en frío',
-
-  'Dry Bristle Blender': 'Mezclador de cerda seca',
-  'Zero-Load Physical Fan Bristle Blender — Pulls & Harmonizes Paint with Relief Grooves Intact':
-    'Mezclador físico de cerda en abanico sin carga: arrastra y armoniza la pintura conservando los surcos del relieve',
 
   'Soft Oil Pastel': 'Pastel al óleo blando',
   'Creamy Oil Pastel with Broad Stylus Tilt Shading & Crisp Coverage Across Rough Paper Peaks':
@@ -476,7 +472,6 @@ export const ES_BRUSHES: TranslationDictionary = {
   'Broken-Color Old Master Canvas Scumble — Mottled Stone Wash & Painterly Ground Patina':
     'Frotado seco de maestro antiguo con color quebrado: aguada de piedra moteada y pátina de fondo pictórica',
 
-  'Gilded Trowel Knife': 'Espátula de paleta dorada',
   'Pointed Diamond Trowel Blade — Crisp Metallic Impasto Scrapes & Sculptural Specular Flecks':
     'Hoja de paleta en punta de diamante: raspados de empaste metálico nítidos y motas especulares esculpidas',
 
@@ -571,42 +566,12 @@ export const ES_BRUSHES: TranslationDictionary = {
     'Mopa sfumato de pelo de cabra en abanico: funde bordes duros en piel clásica continua y brillo atmosférico',
 
   'Sculptural Impasto Oil': 'Óleo de empaste escultórico',
-  'Creamy Alla-Prima Oil Impasto — Tactile 3D Bristle Ridges, Matte-Satin Sheen & Portrait Linen Tooth':
-    'Empaste al óleo alla prima cremoso: crestas de cerda táctiles en 3D, brillo mate satinado y diente del lino de retrato',
-
-  'Buttery Portrait Oil Filbert — Velvety Wet-Into-Wet Temperature Shifts & Soft Satin Bristle Flow':
-    'Filbert al óleo para retrato mantecoso: cambios de temperatura húmedo sobre húmedo aterciopelados y flujo de cerda satinado suave',
-
-  'Stiff Separated Bristles — Crisp Parallel Tracks, Paint Exhaustion & Classical Linen Breakup':
-    'Cerdas rígidas separadas: pistas paralelas nítidas, agotamiento de pintura y quiebre del lino clásico',
-
-  'Opaque Springy Flat Bristle Acrylic — Crisp Planar Edges, Low-Glare Satin Relief & Primed Panel Tooth':
-    'Acrílico opaco de cerda plana con rebote: bordes planos nítidos, relieve satinado de bajo brillo y diente del panel imprimado',
-
-  'Broken Palette Knife': 'Espátula de paleta quebrada',
-  'Sharp-Edged Painting Knife — Clean Impasto Ridges, Painterly Edge Break & Tactile Satin Scrape':
-    'Espátula de pintura de filo agudo: crestas de empaste limpias, quiebre pictórico del borde y raspado satinado táctil',
-
-  'Smooth Matte Opaque Gouache — Gentle Wet Reactivation & Velvety Primed Panel Finish':
-    'Gouache opaco mate y suave: reactivación húmeda delicada y acabado aterciopelado sobre panel imprimado',
 
   'Granulating Watercolor Bloom': 'Floración de acuarela granulada',
-  'Translucent Watercolor Bloom — Delicate Wet-Edge Rim & Organic Pigment Settling into Cold-Press Valleys':
-    'Floración de acuarela translúcida: borde húmedo delicado y asentamiento orgánico del pigmento en los valles del prensado en frío',
 
   'Woven-Canvas Oil Pastel': 'Pastel al óleo sobre lienzo',
   'Creamy Artist Oil Pastel — Rich Toothy Drag Across Woven Portrait Linen with Broad Tilt Shading':
     'Pastel al óleo cremoso de artista: arrastre rico con diente sobre el lino de retrato tejido y sombreado amplio al inclinar',
-
-  'Alla-Prima Hog Flat': 'Plano de jabalí alla prima',
-  'Broad Chiseled Alla-Prima Hog Flat — Bold Matte-Satin Oil Planes & Tactile Canvas Weave':
-    'Plano de jabalí ancho y biselado alla prima: planos al óleo mates satinados audaces y tejido de lienzo táctil',
-
-  'Velvety Zero-Gloss Casein Illustration Paint — Opaque Creamy Coverage & Primed Panel Scumble':
-    'Pintura de caseína para ilustración aterciopelada y sin brillo: cobertura opaca cremosa y frotado seco sobre panel imprimado',
-
-  'Pointed Diamond Trowel Blade — Sculptural Impasto Ridges & Tasteful Satin Highlight Scrapes':
-    'Hoja de paleta en punta de diamante: crestas de empaste escultóricas y raspados de brillo satinado de buen gusto',
 
   'Organic Sponge Stipple': 'Punteado de esponja natural',
   'Porous Natural Sea-Sponge Stipple — Organic Foliage, Skin Texture, Mottled Washes & Patina':
@@ -719,14 +684,9 @@ export const ES_BRUSHES: TranslationDictionary = {
     'Plano de jabalí ancho y biselado alla prima: planos al óleo tridimensionales audaces con crestas de pintura nítidas',
 
   'Splayed Bristle Fan': 'Abanico de cerda abierta',
-  'Wide Splayed Physical Fan Brush — Organic Foliage, Pine Needles, Grass & Expressive Hair Sweeps':
-    'Pincel abanico físico ancho: follaje orgánico, acículas de pino, hierba y barridos de pelo expresivos',
 
   'Sumi Ink Wash': 'Aguada de tinta sumi',
-  'Fluid East Asian Sumi Bristle — Rich Wet-Edge Paper Bloom with Dry Flying-White Exhaustion':
-    'Cerda sumi oriental fluida: floración rica de borde húmedo con agotamiento de blanco volado en seco',
 
-  'Matte Casein & Tempera': 'Caseína y témpera mate',
   'Velvety Zero-Gloss Casein Illustration Paint — Opaque Creamy Coverage & Dry Gesso Scumble':
     'Pintura de caseína para ilustración aterciopelada y sin brillo: cobertura opaca cremosa y frotado seco de yeso',
 
@@ -2048,4 +2008,52 @@ export const ES_BRUSHES: TranslationDictionary = {
   'Crosshair': 'Cruz',
   'Dot Min Radius': 'Radio mínimo del punto',
   'Direction Tick': 'Marca de dirección',
+
+  // Natural Paint, rebuilt set
+  'Loaded hog filbert: deep bristle grooves, streaky wet color and a dry linen tail':
+    'Filbert de cerda cargado: surcos profundos, color húmedo con vetas y final seco sobre el lino',
+  'Smooth Thick Paint': 'Pintura espesa suave',
+  'Buttery paint with a soft raised rim and gentle lumps instead of hard bristle lines':
+    'Pintura mantecosa con borde suave en relieve y ondulaciones leves en vez de líneas duras de cerda',
+  'Soft portrait filbert: picks up wet color as it goes and melts edges together':
+    'Filbert suave para retrato: recoge el color húmedo a su paso y funde los bordes',
+  'Hog Flat Edge': 'Plano de cerda con borde',
+  'Wide flat hog brush: thick paint rails on both edges, thin streaked paint in the middle':
+    'Pincel plano ancho de cerda: gruesos rieles de pintura en los bordes y un centro fino con vetas',
+  'Variable Rake': 'Rastrillo variable',
+  'Separate stiff tufts that draw parallel lines, wider or finer with pressure':
+    'Mechones rígidos separados que trazan líneas paralelas, más anchas o finas según la presión',
+  'Fan of fine hairs for grass, foliage, fur and soft broken texture':
+    'Abanico de pelos finos para hierba, follaje, pelaje y texturas suaves y rotas',
+  'Soft Sable Round': 'Redondo de marta suave',
+  'Pointed sable round for details: thin at a light touch, full and silky when pressed':
+    'Redondo de marta con punta para detalles: fino al rozar, lleno y sedoso al presionar',
+  'Opaque flat acrylic: clean color, crisp ridges, hardly mixes with what is below':
+    'Acrílico plano opaco: color limpio, crestas nítidas y casi sin mezclarse con lo de abajo',
+  'Steel blade: smooth slabs of paint, sharp ridges and broken scrapes over the weave':
+    'Hoja de acero: capas lisas de pintura, crestas afiladas y raspados rotos sobre la trama',
+  'Flat matte gouache with a soft dry edge and a faint brush mark':
+    'Gouache plano y mate con borde seco suave y una leve marca de pincel',
+  'Wet transparent wash: paint gathers at the rim and settles into the cold-press paper':
+    'Aguada húmeda y transparente: la pintura se acumula en el borde y se asienta en el papel prensado en frío',
+  'Soft ink brush: wet dark body that dries into flying-white streaks':
+    'Pincel de tinta suave: cuerpo húmedo y oscuro que se seca en vetas de blanco volado',
+  'Bristle Blender': 'Mezclador de cerdas',
+  'Clean dry bristles that drag wet colors into each other and leave fine brush marks':
+    'Cerdas limpias y secas que arrastran los colores húmedos entre sí y dejan finas marcas de pincel',
+  'Soft Mop Blender': 'Mezclador de mopa suave',
+  'Fluffy mop for smooth skin, sky and fog: melts edges and brush marks away':
+    'Mopa esponjosa para piel, cielo y niebla: funde bordes y marcas de pincel',
+  'Fan Blender': 'Mezclador de abanico',
+  'Light fan that feathers one color over another in thin hair strokes':
+    'Abanico ligero que difumina un color sobre otro con finos trazos de pelo',
+  'Finger Smudge': 'Difuminado con el dedo',
+  'Pushes paint like a fingertip: short soft pulls with a small rim of moved paint':
+    'Empuja la pintura como la yema del dedo: arrastres cortos y suaves con un pequeño borde de pintura',
+  'Knife Scraper': 'Raspador de espátula',
+  'Pulls wet paint in long marbled bands, like the side of a palette knife':
+    'Arrastra la pintura húmeda en largas bandas veteadas, como el canto de una espátula',
+  'Fine Hairs': 'Pelos finos',
+  'Paint Body': 'Cuerpo de pintura',
+  'Paint Streaks': 'Vetas de pintura',
 };

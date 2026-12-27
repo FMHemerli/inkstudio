@@ -244,6 +244,8 @@ function sanitizeBristle(val: unknown): BristleSettings | undefined {
     splay: clampNum(b.splay, 0, 1, 0.3),
     irregularity: clampNum(b.irregularity, 0, 1, 0.35),
     edgeRidge: optNum(b.edgeRidge, 0, 1),
+    hairDetail: optNum(b.hairDetail, 0, 1),
+    body: optNum(b.body, 0, 1),
   };
 }
 
@@ -262,6 +264,7 @@ function sanitizeNaturalPaint(val: unknown): NaturalPaintSettings | undefined {
     chargePerPressure: clampNum(n.chargePerPressure, 0, 1, 0.45),
     dryBrush: clampNum(n.dryBrush, 0, 1, 0.3),
     granulation: optNum(n.granulation, 0, 1),
+    streaks: optNum(n.streaks, 0, 1),
     penetrationCurve: sanitizeCurve(n.penetrationCurve),
   };
 }
