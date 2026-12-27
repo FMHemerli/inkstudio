@@ -1215,6 +1215,7 @@ export async function prepareBrushSettingsForCsp(
     surfaceTextureId: brush.surfaceTextureId,
     grainMappingMode: brush.grainMappingMode,
     paperTextureScale: brush.paperTextureScale,
+    paperTextureReferenceSize: brush.paperTextureReferenceSize,
     paperTextureRotate: brush.paperTextureRotate,
     paperTextureOffsetX: brush.paperTextureOffsetX,
     paperTextureOffsetY: brush.paperTextureOffsetY,
@@ -1261,6 +1262,7 @@ export async function prepareBrushSettingsForCsp(
     bristle: brush.bristle,
     naturalPaint: brush.naturalPaint,
     impasto: brush.impasto,
+    watercolor: brush.watercolor,
     importWarnings: brush.importWarnings,
     useGpu: true,
   };

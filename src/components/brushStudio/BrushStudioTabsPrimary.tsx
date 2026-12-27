@@ -138,6 +138,7 @@ export const ShapeBristlesTab: React.FC<BrushStudioTabProps> = ({ bs, onPatch })
             { id: 'stamp', label: t('Stamp') },
             { id: 'bristle-ribbon', label: t('Bristle Ribbon') },
             { id: 'bristle-hybrid', label: t('Bristle Hybrid') },
+            { id: 'oil-stamp', label: t('Oil Stamp') },
           ]}
           onChange={(mode) =>
             onPatch({
@@ -954,8 +955,10 @@ export const DualBrushTab: React.FC<BrushStudioTabProps> = ({ bs, onPatch }) => 
                 { id: 'subtract', label: tc('blendMode', 'Subtract') },
                 { id: 'darken', label: tc('blendMode', 'Darken') },
                 { id: 'height', label: tc('textureMode', 'Height') },
+                { id: 'height-photoshop', label: tc('textureMode', 'Height (Linear)') },
                 { id: 'linear-burn', label: tc('dualBlend', 'Lin Burn') },
                 { id: 'color-burn', label: tc('dualBlend', 'Col Burn') },
+                { id: 'color-burn-photoshop', label: tc('dualBlend', 'Col Burn (Solid)') },
                 { id: 'compare-density', label: tc('textureMode', 'Compare') },
                 { id: 'overlay', label: tc('blendMode', 'Overlay') },
                 { id: 'screen', label: tc('blendMode', 'Screen') },

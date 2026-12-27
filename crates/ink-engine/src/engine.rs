@@ -1979,9 +1979,14 @@ impl EngineThreadState {
     /// strokes stay silky smooth without polygonal facets while still avoiding redundant over-subdivision.
     fn sample_segments_for_natural_paint(
         segs: &[CubicBezierSegment],
-        brush_size: f32,
+        brush: &NativeBrushConfig,
         out: &mut Vec<StrokePoint>,
     ) {
+        // Wide tips turn with the stroke, so their path has to be followed more closely.
+        let brush_size = match brush.render_mode {
+            crate::brush::BrushRenderMode::OilStamp => brush.size * 0.35,
+            _ => brush.size,
+        };
         let max_step = (brush_size as f64 * 0.14).clamp(12.0, 96.0);
         let target_step = (brush_size as f64 * 0.16).clamp(3.0, max_step);
         for seg in segs {
@@ -2322,6 +2327,7 @@ impl EngineThreadState {
             self.renderer
                 .set_natural_paint_stroke_rand_offset(grain_offset);
             let mut simulator = BristleRibbonSimulator::new(&stroke_brush, stroke_seed as u32);
+            simulator.set_tip_metrics(&stroke_brush, stroke_seed, primary_metrics);
             simulator.set_viewport_zoom(self.camera.zoom);
             ActiveStrokeKind::NaturalPaint {
                 simulator,
@@ -2535,7 +2541,7 @@ impl EngineThreadState {
                 }
                 Self::sample_segments_for_natural_paint(
                     sealed_segments,
-                    active.brush.size,
+                    &active.brush,
                     &mut self.pending_np_pts,
                 );
             }
@@ -3179,7 +3185,7 @@ impl EngineThreadState {
                     if let Some(&first_pt) = finalized_points.first() {
                         pts.push(first_pt);
                     }
-                    Self::sample_segments_for_natural_paint(&segs, active.brush.size, &mut pts);
+                    Self::sample_segments_for_natural_paint(&segs, &active.brush, &mut pts);
                     self.renderer
                         .brush_engine_mut()
                         .natural_paint
@@ -3195,6 +3201,11 @@ impl EngineThreadState {
                         .set_natural_paint_stroke_rand_offset(grain_offset);
                     let mut sim =
                         BristleRibbonSimulator::new(&active.brush, active.stroke_seed as u32);
+                    sim.set_tip_metrics(
+                        &active.brush,
+                        active.stroke_seed,
+                        active.primary_tip_metrics,
+                    );
                     sim.set_viewport_zoom(self.camera.zoom);
                     sim.set_finalize_taper(Some(total_len), exit_vel);
                     let mut capsules = Vec::with_capacity(pts.len() * 8);
@@ -3854,6 +3865,7 @@ impl EngineThreadState {
         // viewport dabs cannot match -> skip ephemeral prediction to avoid ghost pops.
         if active.secondary_emitter.is_some()
             || active.brush.wet_edge > 0.01
+            || active.brush.wash().is_some()
             || (active.brush.effective_grain_strength() > 0.005
                 && !active.brush.paper_texture_apply_each_plot)
         {
@@ -4903,7 +4915,17 @@ impl EngineThreadState {
     /// Rotates the brush-tip cursor like the stroke will: along the drag direction, the pen's
     /// tilt azimuth, or its barrel twist (mirrors the UI's `computeNextDynamicCursorAngleDeg`).
     fn update_cursor_rotation(&mut self, local_phys: (f32, f32), pen: Option<(f32, f32, f32)>) {
-        match self.cursor_cfg.rotation_source {
+        let mut source = self.cursor_cfg.rotation_source;
+        let mut direction_offset = 0.0;
+        if source == CursorRotationSource::Tilt
+            && self.full_brush.dynamics.tilt_follows_direction
+            && pen.is_none_or(|(tx, ty, _)| crate::brush::dynamics::is_pen_upright(tx, ty))
+        {
+            source = CursorRotationSource::Direction;
+            // Cancels what the cursor adds to the tilt.
+            direction_offset = 90.0 - self.cursor_cfg.orientation_offset_deg;
+        }
+        match source {
             CursorRotationSource::None => {}
             CursorRotationSource::Twist => {
                 if let Some((_, _, twist)) = pen.filter(|p| p.2.is_finite()) {
@@ -4912,7 +4934,15 @@ impl EngineThreadState {
                 }
             }
             CursorRotationSource::Tilt => {
-                if let Some((tx, ty, _)) = pen {
+                let (tx, ty, _) = pen.unwrap_or_default();
+                if crate::brush::dynamics::is_pen_upright(tx, ty) {
+                    // The dabs keep the plain tip angle then: cancel what the cursor adds to it.
+                    let neutral = normalize_angle_deg(90.0 - self.cursor_cfg.orientation_offset_deg);
+                    if !self.cursor_dyn_has_angle || self.cursor_dyn_angle_deg != neutral {
+                        self.set_cursor_dyn_angle(neutral);
+                        self.dirty = true;
+                    }
+                } else {
                     if tx.hypot(ty) > 3.0 {
                         let target = tx.atan2(-ty).to_degrees();
                         let next = if self.cursor_dyn_has_angle {
@@ -4945,7 +4975,7 @@ impl EngineThreadState {
                 let fy = if self.camera.flip_y { -1.0 } else { 1.0 };
                 let cdx = (sdx * c - sdy * s) * fx;
                 let cdy = (sdx * s + sdy * c) * fy;
-                let target = cdy.atan2(cdx).to_degrees();
+                let target = cdy.atan2(cdx).to_degrees() + direction_offset;
                 let next = if self.cursor_dyn_has_angle {
                     let delta = normalize_angle_deg(target - self.cursor_dyn_angle_deg);
                     let blend = (0.35 + dist * 0.03).min(0.85);

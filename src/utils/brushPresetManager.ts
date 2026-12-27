@@ -17,6 +17,7 @@ import {
   CspTipFlipMode,
   GrainMappingMode,
   ImpastoSettings,
+  WatercolorSettings,
   NaturalMixingMode,
   NaturalPaintSettings,
   SurfaceTextureId,
@@ -361,6 +362,8 @@ export interface BrushPersistentSettings {
   surfaceTextureId?: SurfaceTextureId;
   grainMappingMode?: GrainMappingMode;
   paperTextureScale?: number;
+  /** Brush size at which the paper has its own scale; it then grows with the brush (Moko). */
+  paperTextureReferenceSize?: number;
   paperTextureRotate?: number;
   paperTextureOffsetX?: number;
   paperTextureOffsetY?: number;
@@ -416,6 +419,7 @@ export interface BrushPersistentSettings {
   bristle?: BristleSettings;
   naturalPaint?: NaturalPaintSettings;
   impasto?: ImpastoSettings;
+  watercolor?: WatercolorSettings;
 }
 
 export const NEUTRAL_BRUSH_DEFAULTS: Partial<BrushSettings> = {
@@ -499,6 +503,7 @@ export const NEUTRAL_BRUSH_DEFAULTS: Partial<BrushSettings> = {
   paperTextureEmphasizeDensity: false,
   paperTextureInverted: false,
   paperTextureScale: 1.0,
+  paperTextureReferenceSize: undefined,
   paperTextureRotate: 0,
   paperTextureOffsetX: 0,
   paperTextureOffsetY: 0,
@@ -533,6 +538,7 @@ export const NEUTRAL_BRUSH_DEFAULTS: Partial<BrushSettings> = {
   bristle: undefined,
   naturalPaint: undefined,
   impasto: undefined,
+  watercolor: undefined,
   importWarnings: undefined,
   useGpu: true,
 };
@@ -788,6 +794,7 @@ const PERSISTENT_KEYS: (keyof BrushPersistentSettings)[] = [
   'surfaceTextureId',
   'grainMappingMode',
   'paperTextureScale',
+  'paperTextureReferenceSize',
   'paperTextureRotate',
   'paperTextureOffsetX',
   'paperTextureOffsetY',
@@ -843,6 +850,7 @@ const PERSISTENT_KEYS: (keyof BrushPersistentSettings)[] = [
   'bristle',
   'naturalPaint',
   'impasto',
+  'watercolor',
 ];
 
 function sanitizeDualBrushConfigForPresetStorage(
@@ -1258,6 +1266,7 @@ export function getEffectiveBrushSettings(
         surfaceTextureId: cspMatch.surfaceTextureId,
         grainMappingMode: cspMatch.grainMappingMode,
         paperTextureScale: cspMatch.paperTextureScale,
+        paperTextureReferenceSize: cspMatch.paperTextureReferenceSize,
         paperTextureRotate: cspMatch.paperTextureRotate,
         paperTextureOffsetX: cspMatch.paperTextureOffsetX,
         paperTextureOffsetY: cspMatch.paperTextureOffsetY,
@@ -1298,6 +1307,7 @@ export function getEffectiveBrushSettings(
         bristle: cspMatch.bristle,
         naturalPaint: cspMatch.naturalPaint,
         impasto: cspMatch.impasto,
+        watercolor: cspMatch.watercolor,
         importWarnings: cspMatch.importWarnings,
         useGpu: true,
         ...saved,

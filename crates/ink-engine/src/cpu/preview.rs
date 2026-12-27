@@ -22,6 +22,7 @@ pub fn simplify_brush_for_cpu(brush: &mut NativeBrushConfig) {
         np.enabled = false;
     }
     brush.impasto = None;
+    brush.watercolor = None;
     brush.color_mixing = false;
     brush.is_ribbon = false;
 }

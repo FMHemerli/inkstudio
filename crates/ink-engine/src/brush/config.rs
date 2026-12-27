@@ -171,6 +171,20 @@ pub struct BrushDynamics {
     /// the per-dab one.
     #[serde(default)]
     pub stroke_jitter: [f32; 4],
+    /// Moko color streaks: above 0 (up to 100, finer), the hue, saturation and luminance jitter
+    /// vary across the stroke and stay put for the whole stroke instead of changing with every dab.
+    #[serde(default)]
+    pub color_streak_detail: f32,
+    /// Direction in which the streaks alternate, in degrees from the stroke direction.
+    #[serde(default)]
+    pub color_streak_angle: f32,
+    /// Degrees added to the tip angle while a pen that turns the tip with its tilt leans. A mouse
+    /// or an upright pen leaves the tip as it is.
+    #[serde(default)]
+    pub tilt_angle_offset: f32,
+    /// In `Tilt` mode an upright pen (or a mouse) turns the tip along the stroke.
+    #[serde(default)]
+    pub tilt_follows_direction: bool,
 }
 
 fn default_count() -> u32 {
@@ -203,7 +217,39 @@ impl Default for BrushDynamics {
             luminance_shift: 0.0,
             color_change_target: ColorChangeTarget::Main,
             stroke_jitter: [0.0; 4],
+            color_streak_detail: 0.0,
+            color_streak_angle: 0.0,
+            tilt_angle_offset: 0.0,
+            tilt_follows_direction: false,
         }
+    }
+}
+
+impl BrushDynamics {
+    #[inline]
+    pub fn has_color_streaks(&self) -> bool {
+        self.color_jitter_enabled
+            && self.color_streak_detail > 0.0
+            && self.hue_jitter.max(self.saturation_jitter).max(self.luminance_jitter) > 0.001
+    }
+
+    /// The streak settings as the dab shaders read them (`apply_color_streaks`): three 9-bit
+    /// jitter amounts, then a 7-bit detail and a 9-bit angle. Bit 29 marks them as on and keeps
+    /// the words normal floats, since some of them travel in float fields.
+    pub fn packed_color_streaks(&self) -> [u32; 2] {
+        if !self.has_color_streaks() {
+            return [0; 2];
+        }
+        const ON: u32 = 1 << 29;
+        let amount = |v: f32| (v.clamp(0.0, 1.0) * 511.0).round() as u32;
+        let detail = self.color_streak_detail.clamp(1.0, 100.0).round() as u32;
+        let angle = self.color_streak_angle.rem_euclid(360.0) as u32;
+        [
+            ON | amount(self.hue_jitter) << 18
+                | amount(self.saturation_jitter) << 9
+                | amount(self.luminance_jitter),
+            ON | detail << 9 | angle,
+        ]
     }
 }
 
@@ -379,6 +425,12 @@ pub enum DualBrushCompositeMode {
     ColorDodge = 13,
     /// CSP "Height (Linear)": a dense second brush digs into the stroke, a faint one builds it up.
     HeightLinear = 14,
+    /// Photoshop "Linear Height": the stroke fills up ten times faster and the second brush only
+    /// bites into its thin parts.
+    HeightPhotoshop = 15,
+    /// Photoshop "Color Burn": solid paint stays solid, only thin paint is burned away where the
+    /// second brush is faint or missing.
+    ColorBurnPhotoshop = 16,
 }
 
 impl DualBrushCompositeMode {
@@ -482,6 +534,9 @@ pub enum BrushRenderMode {
     BristleRibbon,
     /// Hybrid stamp texture + continuous multi-bristle ribbons + impasto relief.
     BristleHybrid,
+    /// Oil paint laid down by the dabs of the brush tip (same spacing, rotation and scatter as
+    /// `Stamp`): the tip shapes the stroke, the bristle count only combs grooves into its relief.
+    OilStamp,
 }
 
 /// Physical brush ferrule / tuft cross-section profile (`BristleProfilePreset`).
@@ -1161,6 +1216,8 @@ pub struct NativeBrushConfig {
     pub natural_paint: Option<NaturalPaintSettings>,
     #[serde(default)]
     pub impasto: Option<ImpastoSettings>,
+    #[serde(default)]
+    pub watercolor: Option<WatercolorSettings>,
     /// Internal marker set by `build_secondary_brush_config`:
     /// `(primary_base_size, dual_link_size, dual_has_own_size_sensor)`.
     #[serde(skip)]
@@ -1299,6 +1356,7 @@ impl Default for NativeBrushConfig {
             bristle: None,
             natural_paint: None,
             impasto: None,
+            watercolor: None,
             secondary_size_mode: None,
         }
     }
@@ -1400,6 +1458,25 @@ impl NativeBrushConfig {
             || self.brush_combine_mode == CspBrushCombineMode::Clear
     }
 
+    /// The watercolor wash of this brush, if it paints one (see `build_wash_tile_wgsl`).
+    #[inline]
+    pub fn wash(&self) -> Option<&WatercolorSettings> {
+        self.watercolor.as_ref().filter(|w| {
+            w.enabled
+                && !self.is_effective_eraser()
+                && !self.is_natural_paint_brush()
+                && !self.is_color_mixing_stamp_brush()
+                && !self.is_ribbon_brush()
+        })
+    }
+
+    /// How far the paint of a wash moves, in document pixels. The pass sees one tile around.
+    #[inline]
+    pub fn wash_radius_px(&self) -> f32 {
+        let pull = self.watercolor.map_or(0.0, |w| w.pull.clamp(0.0, 1.0));
+        (self.size * (0.35 + 0.85 * pull)).clamp(4.0, 224.0)
+    }
+
     /// True if this brush runs on the Phase 5 Natural Paint / Multi-Bristle / Impasto GPU compute engine
     /// (exact parity with `isNaturalPaintBrush()` in InkStudio).
     #[inline]
@@ -1409,7 +1486,9 @@ impl NativeBrushConfig {
         }
         matches!(
             self.render_mode,
-            BrushRenderMode::BristleRibbon | BrushRenderMode::BristleHybrid
+            BrushRenderMode::BristleRibbon
+                | BrushRenderMode::BristleHybrid
+                | BrushRenderMode::OilStamp
         ) || self.natural_paint.as_ref().is_some_and(|n| n.enabled)
             || self.impasto.is_some_and(|i| i.enabled)
     }
@@ -1750,5 +1829,90 @@ mod pigment_strength_tests {
         b.brush_combine_mode = CspBrushCombineMode::Normal;
         b.is_eraser = true;
         assert_eq!(b.stroke_pigment_strength(), 0.0);
+    }
+}
+
+/// Moko watercolor: a wash that evens out, darkens toward its rim and settles in the paper.
+/// All values are `0..=1`.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct WatercolorSettings {
+    pub enabled: bool,
+    /// More water thins the paint.
+    pub water: f32,
+    pub pigment: f32,
+    /// How much uneven dabs blend into one wash.
+    pub spread: f32,
+    /// How much paint gathers at the rim; `pull` strengthens it.
+    pub edge: f32,
+    pub pull: f32,
+    pub granulation: f32,
+    pub paper_scale: f32,
+}
+
+impl Default for WatercolorSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            water: 0.5,
+            pigment: 1.0,
+            spread: 0.5,
+            edge: 0.5,
+            pull: 0.35,
+            granulation: 0.3,
+            paper_scale: 0.5,
+        }
+    }
+}
+
+/// A dab of a wash leaves this share of its alpha, so that many dabs still add up instead of
+/// ending in solid color. The wash pass undoes it.
+pub const WASH_DAB_SCALE: f32 = 1.0 / 8.0;
+
+impl WatercolorSettings {
+    /// `[strength, edge, spread, granulation]` for the wash shader. The factors are fitted to
+    /// strokes painted in Moko. A brush with its own paper texture shows less of the wash's grain.
+    pub fn shader_params(&self, has_texture: bool) -> [f32; 4] {
+        let unit = |v: f32| v.clamp(0.0, 1.0);
+        [
+            0.24 * unit(self.pigment).powf(1.15) * (1.5 - unit(self.water) / 1.5),
+            unit(self.edge) * 14.0 * unit(self.pull),
+            (unit(self.spread) * 1.2).min(0.9),
+            unit(self.granulation) * if has_texture { 0.4 } else { 0.65 },
+        ]
+    }
+
+    pub fn paper_scale_px(&self) -> f32 {
+        (self.paper_scale * 2.0).clamp(0.2, 2.0)
+    }
+}
+
+#[cfg(test)]
+mod color_streak_tests {
+    use super::*;
+    use crate::brush::dynamics::is_pen_upright;
+
+    #[test]
+    fn only_a_leaning_pen_counts_as_tilted() {
+        assert!(is_pen_upright(0.0, 0.0));
+        assert!(!is_pen_upright(0.0, 20.0));
+    }
+
+    #[test]
+    fn color_streaks_pack_into_normal_floats_and_stay_off_by_default() {
+        assert_eq!(BrushDynamics::default().packed_color_streaks(), [0, 0]);
+        let mut dynamics = BrushDynamics {
+            color_jitter_enabled: true,
+            luminance_jitter: 0.03,
+            ..Default::default()
+        };
+        assert_eq!(dynamics.packed_color_streaks(), [0, 0], "plain jitter has no streaks");
+        dynamics.color_streak_detail = 40.0;
+        dynamics.color_streak_angle = -85.0;
+        let [amounts, pattern] = dynamics.packed_color_streaks();
+        assert_eq!(amounts & 511, 15);
+        assert_eq!((pattern >> 9) & 127, 40);
+        assert_eq!(pattern & 511, 275);
+        assert!(f32::from_bits(amounts).is_normal() && f32::from_bits(pattern).is_normal());
     }
 }

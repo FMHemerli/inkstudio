@@ -317,6 +317,88 @@ fn apply_watercolor_wet_edge_color(orig_rgb: vec3<f32>, strength: f32) -> vec3<f
 }
 "#;
 
+/// Moko color streaks (`BrushDynamics::packed_color_streaks`): the shade depends on how far a pixel
+/// is to the side of the stroke, so every part of the tip drags its own color along.
+pub const COLOR_STREAKS_WGSL: &str = r#"
+fn streak_hash(cell: f32, seed: vec2<f32>) -> vec3<f32> {
+    var q = fract(vec3<f32>(cell) * vec3<f32>(0.1031, 0.1030, 0.0973) + seed.xyx);
+    q += dot(q, q.yzx + 33.33);
+    return fract((q.xxy + q.yzz) * q.zyx) * 2.0 - 1.0;
+}
+
+// Position in the streak pattern of a pixel `offset` away from the middle of its dab. `travel` is how
+// far the stroke has come, in brush radii: streaks not quite square to it drift sideways.
+fn streak_position(
+    offset: vec2<f32>,
+    half_size: vec2<f32>,
+    stroke_angle: f32,
+    travel: f32,
+    pattern: u32,
+) -> f32 {
+    let detail = f32((pattern >> 9u) & 127u);
+    // Moko's angles turn counterclockwise, the document's y axis points down.
+    let turn = -radians(f32(pattern & 511u));
+    let angle = stroke_angle + turn;
+    let side = dot(offset, vec2<f32>(cos(angle), sin(angle))) / max(half_size.x, half_size.y);
+    return (side + travel * cos(turn)) * (1.0 + detail * 0.12) + 64.0;
+}
+
+fn apply_color_streaks(
+    rgb: vec3<f32>,
+    position: f32,
+    amounts: u32,
+    seed: vec2<f32>,
+) -> vec3<f32> {
+    if (amounts == 0u) {
+        return rgb;
+    }
+    let jitter = vec3<f32>(
+        f32((amounts >> 18u) & 511u),
+        f32((amounts >> 9u) & 511u),
+        f32(amounts & 511u),
+    ) / 511.0;
+    let cell = floor(position);
+    let noise = mix(
+        streak_hash(cell, seed),
+        streak_hash(cell + 1.0, seed),
+        smoothstep(0.0, 1.0, position - cell),
+    );
+
+    // Hue and saturation in HSL, where each amount is the full width of its range, unlike the per-dab
+    // jitter. Brightness is HSB and goes that far both ways: pure red gets darker but never pink.
+    let hi = max(rgb.r, max(rgb.g, rgb.b));
+    let lo = min(rgb.r, min(rgb.g, rgb.b));
+    let d = hi - lo;
+    var hue = 0.0;
+    if (d > 1e-6) {
+        if (hi == rgb.r) {
+            hue = (rgb.g - rgb.b) / d;
+        } else if (hi == rgb.g) {
+            hue = (rgb.b - rgb.r) / d + 2.0;
+        } else {
+            hue = (rgb.r - rgb.g) / d + 4.0;
+        }
+    }
+    let light = (hi + lo) * 0.5;
+    let sat = d / max(1.0 - abs(2.0 * light - 1.0), 1e-4);
+    let shift = noise * jitter * vec3<f32>(0.5, 0.5, 1.0);
+    let h = fract(hue / 6.0 + shift.x + 1.0);
+    let s = clamp(sat + shift.y, 0.0, 1.0);
+    let ramp = clamp(
+        abs(fract(vec3<f32>(h) + vec3<f32>(1.0, 2.0 / 3.0, 1.0 / 3.0)) * 6.0 - 3.0) - 1.0,
+        vec3<f32>(0.0),
+        vec3<f32>(1.0),
+    );
+    let shaded = light + s * (ramp - 0.5) * (1.0 - abs(2.0 * light - 1.0));
+    let value = max(shaded.r, max(shaded.g, shaded.b));
+    let lit = clamp(value + shift.z, 0.0, 1.0);
+    if (value < 1e-4) {
+        return vec3<f32>(lit);
+    }
+    return shaded * (lit / value);
+}
+"#;
+
 /// Instanced GPU brush dab rasterizer rendering into either:
 /// - `vs_tile`: a `256×256` `Rgba16Float` sparse stroke tile at `tile_origin_doc`, OR
 /// - `vs_viewport`: the camera-projected viewport predicted-head target!
@@ -338,7 +420,8 @@ struct DabPassUniforms {{
     paper_rot_rad: f32,
     paper_brightness: f32,
     paper_contrast: f32,
-    _pad0: f32,
+    // packed bits, see `apply_color_streaks` (its second word is flags2.w)
+    color_streaks: f32,
     paper_size: vec2<f32>,
     paper_offset_norm: vec2<f32>,
     stroke_rand_offset: vec2<f32>,
@@ -346,7 +429,7 @@ struct DabPassUniforms {{
     flags0: vec4<u32>,
     // flags1 = [paper_apply_per_dab, paper_mode, grain_mapping_mode, paper_invert]
     flags1: vec4<u32>,
-    // flags2 = [emphasize_density, tip_layer_count, mono_1bit, _pad]
+    // flags2 = [emphasize_density, tip_layer_count, mono_1bit, color streak pattern]
     flags2: vec4<u32>,
 }};
 
@@ -428,7 +511,18 @@ fn vs_tile(@builtin(vertex_index) vid: u32, inst: DabInstance) -> VsOut {{
     out.half_size = vec2<f32>(hw, hh);
     out.color_rgba = inst.color_rgba;
     out.bg_grain = inst.bg_grain;
-    out.tip_params = vec4<f32>(inst.rot_tip.z, inst.rot_tip.w, fp.z, 0.0);
+    out.tip_params = vec4<f32>(
+        inst.rot_tip.z,
+        inst.rot_tip.w,
+        fp.z,
+        streak_position(
+            rot_px,
+            vec2<f32>(hw, hh),
+            inst.extra.w,
+            abs(inst.extra.y) - 1.0,
+            u.flags2.w,
+        ),
+    );
     out.extra = inst.extra;
     return out;
 }}
@@ -474,7 +568,18 @@ fn vs_viewport(@builtin(vertex_index) vid: u32, inst: DabInstance) -> VsOut {{
     out.half_size = vec2<f32>(hw, hh);
     out.color_rgba = inst.color_rgba;
     out.bg_grain = inst.bg_grain;
-    out.tip_params = vec4<f32>(inst.rot_tip.z, inst.rot_tip.w, fp.z, 0.0);
+    out.tip_params = vec4<f32>(
+        inst.rot_tip.z,
+        inst.rot_tip.w,
+        fp.z,
+        streak_position(
+            rot_px,
+            vec2<f32>(hw, hh),
+            inst.extra.w,
+            abs(inst.extra.y) - 1.0,
+            u.flags2.w,
+        ),
+    );
     out.extra = inst.extra;
     return out;
 }}
@@ -486,6 +591,8 @@ fn vs_viewport(@builtin(vertex_index) vid: u32, inst: DabInstance) -> VsOut {{
 {SUBPIXEL_FOOTPRINT_WGSL}
 
 {TIP_SAMPLE_WGSL}
+
+{COLOR_STREAKS_WGSL}
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {{
@@ -505,7 +612,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {{
     let flip_x = select(-1.0, 1.0, in.extra.x >= 0.0);
     let uv = vec2<f32>(
         in.local_unit.x * flip_x * 0.5 + 0.5,
-        in.local_unit.y * in.extra.y * 0.5 + 0.5,
+        in.local_unit.y * sign(in.extra.y) * 0.5 + 0.5,
     );
 
     if (u.flags0.x != 0u) {{
@@ -561,6 +668,13 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {{
             discard;
         }}
     }}
+
+    rgb = apply_color_streaks(
+        rgb,
+        in.tip_params.w,
+        bitcast<u32>(u.color_streaks),
+        u.stroke_rand_offset,
+    );
 
     var alpha = clamp(shape_a * in.color_rgba.a * in.tip_params.z, 0.0, 1.0);
 
@@ -698,8 +812,8 @@ struct DabComputeUniforms {{
     paper_rot_rad: f32,
     paper_brightness: f32,
     paper_contrast: f32,
-    _pad0: f32,
-    _pad1: f32,
+    // packed bits, see `apply_color_streaks`
+    color_streaks: vec2<f32>,
     // flags0 = [use_tip_tex, is_color_tip, is_dual_tone_tip, anti_alias]
     flags0: vec4<u32>,
     // flags1 = [paper_apply_per_dab, paper_mode, grain_mapping_mode, paper_invert]
@@ -739,6 +853,8 @@ struct GpuBrushDab {{
 
 {TIP_SAMPLE_WGSL}
 
+{COLOR_STREAKS_WGSL}
+
 // 256-bit visibility mask of the current 256-dab chunk for this 16×16 workgroup.
 var<workgroup> wg_mask: array<atomic<u32>, 8>;
 var<workgroup> wg_dab_count: u32;
@@ -777,7 +893,7 @@ fn composite_dab(
     let flip_x = select(-1.0, 1.0, dab.extra.x >= 0.0);
     let uv = vec2<f32>(
         local_unit.x * flip_x * 0.5 + 0.5,
-        local_unit.y * dab.extra.y * 0.5 + 0.5,
+        local_unit.y * sign(dab.extra.y) * 0.5 + 0.5,
     );
 
     var rgb = dab.color_rgba.rgb;
@@ -829,6 +945,18 @@ fn composite_dab(
 
     if (shape_a <= 0.0005) {{
         return acc;
+    }}
+
+    let streaks = bitcast<vec2<u32>>(u.color_streaks);
+    if (streaks.x != 0u) {{
+        let position = streak_position(
+            vec2<f32>(dx, dy),
+            vec2<f32>(hw, hh),
+            dab.extra.w,
+            abs(dab.extra.y) - 1.0,
+            streaks.y,
+        );
+        rgb = apply_color_streaks(rgb, position, streaks.x, u.stroke_rand_offset);
     }}
 
     var alpha = clamp(shape_a * dab.color_rgba.a * fp.z, 0.0, 1.0);
@@ -1139,6 +1267,16 @@ fn combine_dual_alpha(a1: f32, a2: f32, mode: u32) -> f32 {
             // matched by eye to Clip Studio
             return p * (1.0 - 0.2 * s);
         }
+        case 15u: {
+            // Photoshop linear height
+            let raised = p * 10.0;
+            return clamp(max(raised * (1.0 - s), raised - s), 0.0, 1.0);
+        }
+        case 16u: {
+            // Photoshop color burn
+            if (p >= 0.996) { return 1.0; }
+            return clamp(1.0 - (1.0 - p) / max(0.001, s), 0.0, 1.0);
+        }
         default: {
             // 11: normal (unmasked primary over secondary union)
             return clamp(p + s * (1.0 - p), 0.0, 1.0);
@@ -1153,9 +1291,9 @@ fn combine_dual_rgb(p: vec3<f32>, s: vec3<f32>, a: f32, mode: u32) -> vec3<f32> 
     switch (mode) {
         case 0u: { c = p * s; }
         case 1u, 3u: { c = min(p, s); }
-        case 2u, 14u: { return max(vec3<f32>(0.0), p - s * a); }
+        case 2u, 14u, 15u: { return max(vec3<f32>(0.0), p - s * a); }
         case 4u: { c = max(vec3<f32>(0.0), p + s - one); }
-        case 5u, 6u: { c = one - min(one, (one - p) / max(vec3<f32>(0.005), s)); }
+        case 5u, 6u, 16u: { c = one - min(one, (one - p) / max(vec3<f32>(0.005), s)); }
         case 7u: { c = select(one - 2.0 * (one - p) * (one - s), 2.0 * p * s, p < vec3<f32>(0.5)); }
         case 8u: { c = p + s - p * s; }
         case 9u: { c = max(p, s); }
@@ -1385,6 +1523,8 @@ struct WetEdgeUniforms {{
     n2: vec4<i32>,
     // params = [wet_edge, radius_f, alpha_power, value_power]
     params: vec4<f32>,
+    // only the watercolor wash reads these
+    extra: array<vec4<f32>, 4>,
 }};
 
 struct WetEdgeBatch {{
@@ -1575,6 +1715,220 @@ fn cs_wet_vert(
     let rim_a = clamp(src.a + wet * alpha_pow * rim * 0.42 * (1.0 - src.a * 0.35), 0.0, 1.0);
 
     textureStore(out_tex, out_xy, vec4<f32>(rim_rgb * rim_a, rim_a));
+}}
+"#
+    )
+}
+
+/// Watercolor wash (`WatercolorSettings`): the dabs only add up how much paint lies on the paper
+/// (see `WASH_DAB_SCALE`), this pass turns that into a dried wash. Paint evens out, drifts from the
+/// middle of the wash to its rim and settles in the paper grain.
+///
+/// Pass 1 averages the 3×3 neighbor tiles into cells of `step` pixels and blurs them sideways,
+/// pass 2 blurs up and down. Cells line up with the tiles, so there are no seams.
+pub fn build_wash_tile_wgsl() -> String {
+    let src_pool_pages = paged_pool_wgsl("src_pool", 0, 1, 16);
+    let scale = crate::brush::config::WASH_DAB_SCALE;
+    format!(
+        r#"
+struct WashUniforms {{
+    // 3×3 neighbor slots: n0 = [TL, T, TR, L], n1 = [C, R, BL, B], n2 = [BR, blur cells, unused job, step]
+    n0: vec4<i32>,
+    n1: vec4<i32>,
+    n2: vec4<i32>,
+    // params = [strength, edge, spread, granulation]
+    params: vec4<f32>,
+    // extra0 = [tile_x, tile_y, paper_scale, paper_turn]
+    extra0: vec4<f32>,
+    extra1: vec4<f32>,
+    extra2: vec4<f32>,
+    extra3: vec4<f32>,
+}};
+
+struct WashBatch {{
+    jobs: array<WashUniforms, 4>,
+}};
+
+@group(0) @binding(0) var<uniform> batch: WashBatch;
+{src_pool_pages}
+@group(0) @binding(2) var padded_in: texture_2d<f32>;
+@group(0) @binding(3) var out_tex: texture_storage_2d<rgba16float, write>;
+
+var<workgroup> strip: array<vec2<f32>, 512>;
+
+fn neighbor_slot(u: WashUniforms, ox: i32, oy: i32) -> i32 {{
+    let idx = (oy + 1) * 3 + (ox + 1);
+    if (idx < 4) {{ return u.n0[idx]; }}
+    if (idx < 8) {{ return u.n1[idx - 4]; }}
+    return u.n2.x;
+}}
+
+// How much paint the dabs left, in fully opaque dabs.
+fn paint_of(a: f32) -> f32 {{
+    return -log(1.0 - clamp(a, 0.0, 0.9995)) / {scale:?};
+}}
+
+fn coverage_of(paint: f32) -> f32 {{
+    return 1.0 - exp(-4.0 * paint);
+}}
+
+// (coverage, paint) averaged over one cell; a cell never crosses a tile border.
+fn load_cell(u: WashUniforms, cx: i32, cy: i32) -> vec2<f32> {{
+    let step = u.n2.w;
+    let p = vec2<i32>(cx, cy) * step;
+    let tile = p >> vec2<u32>(8u);
+    if (any(tile < vec2<i32>(-1)) || any(tile > vec2<i32>(1))) {{
+        return vec2<f32>(0.0);
+    }}
+    let slot = neighbor_slot(u, tile.x, tile.y);
+    if (slot < 0) {{
+        return vec2<f32>(0.0);
+    }}
+    let local = p & vec2<i32>(255);
+    let stride = max(1, step / 4);
+    var sum = vec2<f32>(0.0);
+    var n = 0.0;
+    for (var y = stride / 2; y < step; y += stride) {{
+        for (var x = stride / 2; x < step; x += stride) {{
+            let paint = paint_of(src_pool_load(local + vec2<i32>(x, y), slot).a);
+            sum += vec2<f32>(coverage_of(paint), paint);
+            n += 1.0;
+        }}
+    }}
+    return sum / n;
+}}
+
+fn weight(d: f32, radius: i32) -> f32 {{
+    let sigma = max(0.6, f32(radius) * 0.5);
+    return exp(-d * d / (2.0 * sigma * sigma));
+}}
+
+@compute @workgroup_size(64, 4, 1)
+fn cs_wash_horiz(
+    @builtin(local_invocation_id) lid: vec3<u32>,
+    @builtin(workgroup_id) wid: vec3<u32>,
+) {{
+    let tile_idx = wid.x >> 2u;
+    if (tile_idx >= 4u) {{
+        return;
+    }}
+    let u = batch.jobs[tile_idx];
+    let r = u.n2.y;
+    let cells = 256 / u.n2.w;
+    let col0 = i32(wid.x & 3u) * 64 - 1;
+    let row_out = i32(wid.y * 4u + lid.y);
+    let row = row_out - r - 1;
+    let used = u.n2.z == 0 && col0 <= cells && row <= cells + r;
+    let base = lid.y * 128u;
+    if (used) {{
+        strip[base + lid.x] = load_cell(u, col0 - r + i32(lid.x), row);
+        if (i32(lid.x) < 2 * r) {{
+            strip[base + lid.x + 64u] = load_cell(u, col0 - r + i32(lid.x) + 64, row);
+        }}
+    }}
+    workgroupBarrier();
+
+    let col = col0 + i32(lid.x);
+    if (!used || col > cells) {{
+        return;
+    }}
+    var sum = vec2<f32>(0.0);
+    var total = 0.0;
+    for (var d = -r; d <= r; d += 1) {{
+        let w = weight(f32(d), r);
+        sum += strip[base + u32(i32(lid.x) + r + d)] * w;
+        total += w;
+    }}
+    textureStore(
+        out_tex,
+        vec2<i32>(i32(tile_idx) * 256 + col + 1, row_out),
+        vec4<f32>(sum / total, 0.0, 1.0),
+    );
+}}
+
+fn paper_hash(p: vec2<i32>) -> f32 {{
+    var h = bitcast<u32>(p.x) * 0x9E3779B1u ^ bitcast<u32>(p.y) * 0x85EBCA77u;
+    h = (h ^ (h >> 15u)) * 0x2C1B3C6Du;
+    h = (h ^ (h >> 12u)) * 0x297A2D39u;
+    return f32((h ^ (h >> 15u)) >> 8u) / 16777215.0;
+}}
+
+fn paper_noise(p: vec2<f32>) -> f32 {{
+    let c = vec2<i32>(floor(p));
+    let f = smoothstep(vec2<f32>(0.0), vec2<f32>(1.0), fract(p));
+    return mix(
+        mix(paper_hash(c), paper_hash(c + vec2<i32>(1, 0)), f.x),
+        mix(paper_hash(c + vec2<i32>(0, 1)), paper_hash(c + vec2<i32>(1, 1)), f.x),
+        f.y,
+    );
+}}
+
+fn paper_height(p: vec2<f32>) -> f32 {{
+    return 0.7 * paper_noise(p * vec2<f32>(0.2, 0.42)) + paper_noise(p * vec2<f32>(0.42, 0.7) + 57.0);
+}}
+
+// Slopes of long fibers that lie almost flat and lean a little, about -1..1.
+fn paper_grain(doc: vec2<f32>, scale: f32, turn: f32) -> f32 {{
+    let c = cos(turn);
+    let s = sin(turn);
+    let q = vec2<f32>(doc.x * c + doc.y * s, doc.y * c - doc.x * s) / scale * 1.4;
+    let bend = paper_noise(q * 0.03) * 5.0;
+    let p = vec2<f32>(q.x, q.y - q.x * 0.22 + bend);
+    return clamp((paper_height(p) - paper_height(p + vec2<f32>(0.5, 1.6))) * 1.5, -1.0, 1.0);
+}}
+
+@compute @workgroup_size(8, 8, 1)
+fn cs_wash_vert(@builtin(global_invocation_id) gid: vec3<u32>) {{
+    let tile_idx = gid.x >> 8u;
+    if (tile_idx >= 4u) {{
+        return;
+    }}
+    let u = batch.jobs[tile_idx];
+    if (u.n2.z != 0) {{
+        return;
+    }}
+    let xy = vec2<i32>(i32(gid.x & 255u), i32(gid.y));
+    let out_xy = vec2<i32>(gid.xy);
+    var src = vec4<f32>(0.0);
+    if (u.n1.x >= 0) {{
+        src = src_pool_load(xy, u.n1.x);
+    }}
+    if (src.a <= 0.0002) {{
+        textureStore(out_tex, out_xy, vec4<f32>(0.0));
+        return;
+    }}
+
+    let r = u.n2.y;
+    let at = (vec2<f32>(xy) + 0.5) / f32(u.n2.w) - 0.5;
+    let cell = vec2<i32>(floor(at));
+    let f = at - floor(at);
+    let x = i32(tile_idx) * 256 + cell.x + 1;
+    var sum = vec2<f32>(0.0);
+    var total = 0.0;
+    for (var d = 1 - r; d <= r; d += 1) {{
+        let w = weight(f32(d) - f.y, r);
+        let row = cell.y + d + r + 1;
+        let a = textureLoad(padded_in, vec2<i32>(x, row), 0).rg;
+        let b = textureLoad(padded_in, vec2<i32>(x + 1, row), 0).rg;
+        sum += mix(a, b, f.x) * w;
+        total += w;
+    }}
+    let around = sum / total;
+
+    let paint = paint_of(src.a);
+    let level = around.y / max(around.x, 0.02);
+    // Thin fringes next to a full wash stay faint, a solid edge stays solid.
+    let body = 1.0 - exp(-paint - 2.0 * paint / max(level, 0.02));
+    let even = mix(paint, level, u.params.z);
+    // Corners that stick out see the least paint around them and end up the darkest.
+    let bare = 1.0 - clamp(around.x, 0.0, 1.0);
+    let rim = 1.0 + u.params.y * bare * bare;
+    let doc = u.extra0.xy + vec2<f32>(xy);
+    let grain = max(0.0, 1.0 + u.params.w * paper_grain(doc, u.extra0.z, u.extra0.w));
+    let density = u.params.x * pow(even, 0.4) * body * rim * grain;
+    let alpha = 1.0 - exp(-density);
+    let rgb = clamp(src.rgb / src.a, vec3<f32>(0.0), vec3<f32>(1.0));
+    textureStore(out_tex, out_xy, vec4<f32>(rgb * alpha, alpha));
 }}
 "#
     )

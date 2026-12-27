@@ -516,6 +516,87 @@ struct PreDab {
     op_cap: f32,
     flip_x: f32,
     flip_y: f32,
+    /// Position in the color streak pattern: value at the middle, then its change per pixel.
+    streak: Option<[f32; 3]>,
+}
+
+/// Moko color streaks, the same pattern as `COLOR_STREAKS_WGSL`.
+#[derive(Clone, Copy)]
+struct StreakCfg {
+    /// Hue and saturation ranges, and how far the brightness goes up or down.
+    jitter: [f32; 3],
+    density: f32,
+    turn: f32,
+    seed: [f32; 2],
+}
+
+impl StreakCfg {
+    fn new(brush: &NativeBrushConfig) -> Option<Self> {
+        let d = &brush.dynamics;
+        d.has_color_streaks().then(|| Self {
+            jitter: [d.hue_jitter, d.saturation_jitter, d.luminance_jitter].map(|v| v.clamp(0.0, 1.0)),
+            density: 1.0 + d.color_streak_detail.clamp(1.0, 100.0).round() * 0.12,
+            turn: -d.color_streak_angle.to_radians(),
+            seed: [0.0; 2],
+        })
+    }
+
+    fn prepare(&self, d: &GpuBrushDab, radius: f32) -> [f32; 3] {
+        let (sin, cos) = (d.extra[3] + self.turn).sin_cos();
+        let travel = d.extra[1].abs() - 1.0;
+        let per_px = self.density / radius;
+        [travel * self.turn.cos() * self.density + 64.0, cos * per_px, sin * per_px]
+    }
+
+    fn hash(&self, cell: f32) -> [f32; 3] {
+        let fract = |v: f32| v - v.floor();
+        let mut q = [
+            fract(cell * 0.1031 + self.seed[0]),
+            fract(cell * 0.1030 + self.seed[1]),
+            fract(cell * 0.0973 + self.seed[0]),
+        ];
+        let dot = q[0] * (q[1] + 33.33) + q[1] * (q[2] + 33.33) + q[2] * (q[0] + 33.33);
+        q = q.map(|v| v + dot);
+        [(q[0] + q[1]) * q[2], (q[0] + q[2]) * q[1], (q[1] + q[2]) * q[0]]
+            .map(|v| fract(v) * 2.0 - 1.0)
+    }
+
+    fn apply(&self, rgb: [f32; 3], position: f32) -> [f32; 3] {
+        let cell = position.floor();
+        let (a, b) = (self.hash(cell), self.hash(cell + 1.0));
+        let t = smoothstep(0.0, 1.0, position - cell);
+        let shift: [f32; 3] = std::array::from_fn(|i| {
+            (a[i] + (b[i] - a[i]) * t) * self.jitter[i] * [0.5, 0.5, 1.0][i]
+        });
+
+        let [r, g, b] = rgb;
+        let hi = r.max(g).max(b);
+        let lo = r.min(g).min(b);
+        let d = hi - lo;
+        let hue = if d <= 1e-6 {
+            0.0
+        } else if hi == r {
+            (g - b) / d
+        } else if hi == g {
+            (b - r) / d + 2.0
+        } else {
+            (r - g) / d + 4.0
+        };
+        let light = (hi + lo) * 0.5;
+        let sat = d / (1.0 - (2.0 * light - 1.0).abs()).max(1e-4);
+        let h = hue / 6.0 + shift[0];
+        let s = (sat + shift[1]).clamp(0.0, 1.0);
+        let shaded = [1.0, 2.0 / 3.0, 1.0 / 3.0].map(|offset: f32| {
+            let ramp = (((h + offset).rem_euclid(1.0) * 6.0 - 3.0).abs() - 1.0).clamp(0.0, 1.0);
+            light + s * (ramp - 0.5) * (1.0 - (2.0 * light - 1.0).abs())
+        });
+        let value = shaded[0].max(shaded[1]).max(shaded[2]);
+        let lit = (value + shift[2]).clamp(0.0, 1.0);
+        if value < 1e-4 {
+            return [lit; 3];
+        }
+        shaded.map(|v| v * (lit / value))
+    }
 }
 
 /// Stroke-wide raster settings (the `DabComputeUniforms` flags).
@@ -529,6 +610,7 @@ struct RasterCfg {
     blend: u32,
     is_color_tip: bool,
     is_dual_tone: bool,
+    streaks: Option<StreakCfg>,
 }
 
 impl RasterCfg {
@@ -582,7 +664,8 @@ impl RasterCfg {
             alpha: d.color_rgba[3],
             op_cap: d.extra[0].abs().clamp(0.004, 1.0),
             flip_x: if d.extra[0] >= 0.0 { 1.0 } else { -1.0 },
-            flip_y: d.extra[1],
+            flip_y: if d.extra[1] >= 0.0 { 1.0 } else { -1.0 },
+            streak: self.streaks.map(|cfg| cfg.prepare(d, hw.max(hh))),
         }
     }
 
@@ -653,6 +736,9 @@ impl RasterCfg {
         }
         if alpha <= 0.0005 {
             return;
+        }
+        if let (Some(cfg), Some([middle, per_x, per_y])) = (&self.streaks, d.streak) {
+            rgb = cfg.apply(rgb, middle + dx * per_x + dy * per_y);
         }
         let op_cap = d.op_cap;
         match self.blend {
@@ -805,6 +891,7 @@ impl CpuStroke {
                 blend,
                 is_color_tip: brush.is_color_tip,
                 is_dual_tone: brush.is_dual_tone_tip,
+                streaks: StreakCfg::new(brush),
             },
             commit: CommitCfg {
                 combine,
@@ -884,6 +971,16 @@ impl CpuStroke {
     pub fn stamp(&mut self, dabs: &[GpuBrushDab]) -> Vec<TileCoord> {
         if dabs.is_empty() {
             return Vec::new();
+        }
+        if let (Some(cfg), Some(first)) = (self.raster.streaks.as_mut(), dabs.first()) {
+            // Every stroke gets its own streaks; where it starts is random enough.
+            if cfg.seed == [0.0; 2] {
+                let fract = |v: f32| v - v.floor();
+                cfg.seed = [
+                    fract(first.pos_size[0] * 0.7548 + 0.137),
+                    fract(first.pos_size[1] * 0.5698 + 0.291),
+                ];
+            }
         }
         let pre: Vec<PreDab> = dabs.iter().map(|d| self.raster.prepare(d)).collect();
         let doc_w = self.doc_w as f32;
@@ -1333,6 +1430,41 @@ mod tests {
         assert_eq!(px(100, 125)[3], 0, "outside the 20 px radius");
         let edge = px(119, 100)[3];
         assert!(edge > 0, "anti-aliased edge keeps coverage");
+    }
+
+    #[test]
+    fn color_streaks_run_along_the_stroke_and_drift_with_their_angle() {
+        let mut brush = round_brush(40.0, [0.69, 0.25, 0.65]);
+        brush.dynamics.color_jitter_enabled = true;
+        brush.dynamics.hue_jitter = 0.2;
+        brush.dynamics.color_streak_detail = 50.0;
+        brush.dynamics.color_streak_angle = -90.0;
+        let at = |cfg: &StreakCfg, travel: f32, y: f32| {
+            let mut d = dab(0.0, 0.0, 20.0, [0.69, 0.25, 0.65, 1.0]);
+            d.extra[1] = -(1.0 + travel);
+            let [middle, _, per_y] = cfg.prepare(&d, 20.0);
+            middle + y * per_y
+        };
+        let square = StreakCfg::new(&brush).unwrap();
+        assert!((at(&square, 0.0, 5.0) - at(&square, 9.0, 5.0)).abs() < 1e-3);
+        let color = |y| square.apply([0.69, 0.25, 0.65], at(&square, 0.0, y));
+        assert_ne!(color(-12.0), color(12.0), "the color changes across the stroke");
+
+        // 4 degrees off: after 10 radii (200 px) the pattern has moved 14 px to the left.
+        brush.dynamics.color_streak_angle = -86.0;
+        let slanted = StreakCfg::new(&brush).unwrap();
+        assert!((at(&slanted, 0.0, 0.0) - at(&slanted, 10.0, -13.985)).abs() < 0.01);
+
+        // Brightness alone darkens pure red but never turns it pink.
+        brush.dynamics.hue_jitter = 0.0;
+        brush.dynamics.luminance_jitter = 0.5;
+        let shade = StreakCfg::new(&brush).unwrap();
+        let reds: Vec<_> = (0..200).map(|i| shade.apply([1.0, 0.0, 0.0], i as f32 * 0.37)).collect();
+        assert!(reds.iter().all(|c| c[0] <= 1.0 && c[1] < 1e-4 && c[2] < 1e-4));
+        assert!(reds.iter().any(|c| c[0] < 0.7) && reds.iter().any(|c| c[0] > 0.999));
+
+        brush.dynamics.color_streak_detail = 0.0;
+        assert!(StreakCfg::new(&brush).is_none());
     }
 
     #[test]

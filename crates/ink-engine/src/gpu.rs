@@ -3506,6 +3506,8 @@ impl GpuRenderer {
         let res = (|| -> Result<(u32, u32, Vec<u8>), String> {
             if preview_brush.is_natural_paint_brush() {
                 let mut sim = BristleRibbonSimulator::new(&preview_brush, 0x51A0_1234);
+                let tip_metrics = self.resolve_brush_tip_metrics(&preview_brush);
+                sim.set_tip_metrics(&preview_brush, 0x51A0_1234, tip_metrics);
                 let mut caps = Vec::with_capacity(512);
                 sim.step_points(&pts, &preview_brush, &mut caps);
                 self.begin_natural_paint_stroke(&doc.id, &layer_id, w, h, preview_brush.clone());
@@ -3799,6 +3801,8 @@ impl GpuRenderer {
 
                 if preview_brush.is_natural_paint_brush() {
                     let mut sim = BristleRibbonSimulator::new(&preview_brush, seed as u32);
+                    let tip_metrics = self.resolve_brush_tip_metrics(&preview_brush);
+                    sim.set_tip_metrics(&preview_brush, seed, tip_metrics);
                     let mut caps = Vec::with_capacity(512);
                     sim.step_points(&pts, &preview_brush, &mut caps);
                     sim.flush_pending_tap(&preview_brush, &mut caps);

@@ -190,9 +190,9 @@ describe('CSP Dual Brush Config, Combine Math & Phase 5 Native Routing', () => {
   });
 
   describe('2. Exact CSP Dual Brush Combine Modes (Math & Raster)', () => {
-    it('assigns unique GPU shader indices 0..14 to all 15 CSP Dual Brush composite modes', () => {
+    it('assigns unique GPU shader indices 0..16 to all 17 Dual Brush composite modes', () => {
       const indices = DUAL_BRUSH_COMPOSITE_MODES.map((m) => dualBrushCompositeModeToIndex(m));
-      expect(indices).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
+      expect(indices).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]);
     });
 
     it('evaluates exact combine semantics for every DualBrushCompositeMode', () => {

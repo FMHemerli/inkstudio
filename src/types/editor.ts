@@ -85,7 +85,7 @@ export type BrushCategory =
   | 'eraser'
   | DecorationCategory;
 
-export type BrushRenderMode = 'stamp' | 'bristle-ribbon' | 'bristle-hybrid';
+export type BrushRenderMode = 'stamp' | 'bristle-ribbon' | 'bristle-hybrid' | 'oil-stamp';
 
 export type GrainMappingMode =
   | 'canvas-locked'
@@ -202,6 +202,18 @@ export interface NaturalPaintSettings {
   dryBrush: number; // 0.0 to 1.0 (canvas valley-skipping sensitivity)
   granulation?: number; // 0.0 to 1.0 (watercolor pigment settling into paper valleys)
   penetrationCurve?: [number, number][]; // Pressure-to-canvas-valley penetration curve
+}
+
+/** Moko watercolor (`WatercolorSettings` in the engine). Everything is 0.0 to 1.0. */
+export interface WatercolorSettings {
+  enabled: boolean;
+  water: number; // more water thins the paint
+  pigment: number;
+  spread: number; // how much uneven dabs blend into one wash
+  edge: number; // how much paint gathers at the rim
+  pull: number; // strengthens the edge
+  granulation: number; // pigment settling in the paper
+  paperScale: number;
 }
 
 /** Pigment Strength of a brush without natural paint settings (as in `effective_pigment_strength`). */
@@ -378,7 +390,9 @@ export type DualBrushCompositeMode =
   | 'normal'
   | 'add-glow'
   | 'color-dodge'
-  | 'height-linear';
+  | 'height-linear'
+  | 'height-photoshop'
+  | 'color-burn-photoshop';
 
 export interface CspDualBrushConfig {
   enabled: boolean;
@@ -422,6 +436,8 @@ export interface CspDualBrushConfig {
   paperTexture?: string;
   paperTextureImage?: HTMLImageElement;
   paper?: CspDualBrushPaper;
+  /** Jitter and dab count of the second brush. */
+  dynamics?: BrushDynamics;
 }
 
 /** Paper texture settings of the second brush, same meaning as the main brush's `paperTexture*`. */
@@ -457,6 +473,7 @@ export interface CspSensorConfig {
   invertVelocity?: boolean;
   useDistance?: boolean;
   distanceMin?: number; // 0.0 to 1.0
+  invertDistance?: boolean; // Fade out along the stroke instead of in
   distanceMaxPx?: number; // Arc-length distance over which sensor ramps (default 600)
   useRandom?: boolean;
   randomMin?: number; // 0.0 to 1.0
@@ -496,6 +513,16 @@ export interface BrushDynamics {
   strokeSaturationJitter?: number;
   strokeBrightnessJitter?: number;
   strokeSubColorJitter?: number;
+  /**
+   * Moko: above 0 (up to 100, finer) the color jitter varies across the stroke and stays put for the
+   * whole stroke, which draws streaks of color along it.
+   */
+  colorStreakDetail?: number;
+  colorStreakAngle?: number; // degrees from the stroke direction in which streaks alternate
+  /** Degrees added to a tip that turns with the pen's tilt, only while the pen leans (Moko). */
+  tiltAngleOffset?: number;
+  /** In "tilt" mode an upright pen (or a mouse) turns the tip along the stroke. */
+  tiltFollowsDirection?: boolean;
 }
 
 export const DEFAULT_BRUSH_DYNAMICS: BrushDynamics = {
@@ -610,6 +637,8 @@ export interface CspBrush {
   paperTextureApplyEachPlot?: boolean;
   paperTextureEmphasizeDensity?: boolean;
   paperTextureScale?: number;
+  /** Brush size at which the paper has its own scale; it then grows with the brush (Moko). */
+  paperTextureReferenceSize?: number;
   paperTextureRotate?: number;
   paperTextureOffsetX?: number;
   paperTextureOffsetY?: number;
@@ -655,6 +684,7 @@ export interface CspBrush {
   bristle?: BristleSettings;
   naturalPaint?: NaturalPaintSettings;
   impasto?: ImpastoSettings;
+  watercolor?: WatercolorSettings;
   importWarnings?: string[]; // Non-fatal diagnostics (e.g., missing external CSP CatalogPath materials)
   importedAt: number;
   importSource?: string; // Which Clip Studio tool this brush was imported from (see `importSourceOf`)
@@ -755,6 +785,8 @@ export interface BrushSettings {
   paperTextureEmphasizeDensity?: boolean;
   paperTextureInverted?: boolean;
   paperTextureScale?: number;
+  /** Brush size at which the paper has its own scale; it then grows with the brush (Moko). */
+  paperTextureReferenceSize?: number;
   paperTextureRotate?: number;
   paperTextureOffsetX?: number;
   paperTextureOffsetY?: number;
@@ -798,6 +830,7 @@ export interface BrushSettings {
   bristle?: BristleSettings;
   naturalPaint?: NaturalPaintSettings;
   impasto?: ImpastoSettings;
+  watercolor?: WatercolorSettings;
   importWarnings?: string[];
 }
 

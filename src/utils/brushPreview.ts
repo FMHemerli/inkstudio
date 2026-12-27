@@ -19,6 +19,7 @@ import {
   DualBrushCompositeMode,
   GrainMappingMode,
   ImpastoSettings,
+  WatercolorSettings,
   NaturalMixingMode,
   NaturalPaintSettings,
   Point,
@@ -149,6 +150,7 @@ export interface BrushPreviewOptions {
   bristle?: BristleSettings;
   naturalPaint?: NaturalPaintSettings;
   impasto?: ImpastoSettings;
+  watercolor?: WatercolorSettings;
   width?: number;
   height?: number;
 }
@@ -1095,6 +1097,7 @@ export function renderBrushPreview(
       bristle: merged.bristle,
       naturalPaint: merged.naturalPaint,
       impasto: merged.impasto,
+      watercolor: merged.watercolor,
       preset: merged.preset,
     };
 

@@ -476,6 +476,7 @@ export function buildSaveableCspBrush(
     paperTextureApplyEachPlot: bs.paperTextureApplyEachPlot,
     paperTextureEmphasizeDensity: bs.paperTextureEmphasizeDensity,
     paperTextureScale: bs.paperTextureScale,
+    paperTextureReferenceSize: bs.paperTextureReferenceSize,
     paperTextureRotate: bs.paperTextureRotate,
     paperTextureOffsetX: bs.paperTextureOffsetX,
     paperTextureOffsetY: bs.paperTextureOffsetY,
@@ -521,6 +522,7 @@ export function buildSaveableCspBrush(
     bristle: bs.bristle,
     naturalPaint: bs.naturalPaint,
     impasto: bs.impasto,
+    watercolor: bs.watercolor,
     importedAt: Date.now(),
   };
 }

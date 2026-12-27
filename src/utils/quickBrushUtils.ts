@@ -216,6 +216,7 @@ export function resolveQuickBrush(
         bristle: custom.bristle,
         naturalPaint: custom.naturalPaint,
         impasto: custom.impasto,
+        watercolor: custom.watercolor,
       },
     };
   }

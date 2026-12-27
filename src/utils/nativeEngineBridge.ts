@@ -1929,6 +1929,10 @@ function mapDynamicsToNative(dyn: BrushSettings['dynamics']): Record<string, unk
     saturationShift: dyn?.saturationShift ?? 0,
     luminanceShift: dyn?.brightnessShift ?? 0,
     colorChangeTarget: dyn?.colorChangeTarget ?? 'main',
+    colorStreakDetail: dyn?.colorStreakDetail ?? 0,
+    colorStreakAngle: dyn?.colorStreakAngle ?? 0,
+    tiltAngleOffset: dyn?.tiltAngleOffset ?? 0,
+    tiltFollowsDirection: Boolean(dyn?.tiltFollowsDirection),
     strokeJitter: [
       dyn?.strokeSubColorJitter ?? 0,
       dyn?.strokeHueJitter ?? 0,
@@ -2230,7 +2234,9 @@ export async function buildNativeBrushConfigPayload(
     textureDensity: safeBs.textureDensity ?? 0,
     paperTextureMode: safeBs.paperTextureMode ?? 'subtract',
     grainMappingMode: safeBs.grainMappingMode ?? 'canvas-locked',
-    paperTextureScale: safeBs.paperTextureScale ?? 1.0,
+    paperTextureScale:
+      (safeBs.paperTextureScale ?? 1.0) *
+      (safeBs.paperTextureReferenceSize ? (safeBs.size ?? 12) / safeBs.paperTextureReferenceSize : 1),
     paperTextureRotate: safeBs.paperTextureRotate ?? 0,
     paperTextureOffsetX: safeBs.paperTextureOffsetX ?? 0,
     paperTextureOffsetY: safeBs.paperTextureOffsetY ?? 0,
@@ -2306,6 +2312,7 @@ export async function buildNativeBrushConfigPayload(
           penetrationCurvePoints: sanitizeOptionalCurveForNative(safeBs.naturalPaint.penetrationCurve),
         }
       : null,
+    watercolor: safeBs.watercolor?.enabled ? safeBs.watercolor : null,
     impasto: safeBs.impasto
       ? {
           enabled: Boolean(safeBs.impasto.enabled),

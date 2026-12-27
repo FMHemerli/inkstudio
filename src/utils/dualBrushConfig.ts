@@ -30,6 +30,8 @@ export const DUAL_BRUSH_COMPOSITE_MODES: readonly DualBrushCompositeMode[] = [
   'add-glow',
   'color-dodge',
   'height-linear',
+  'height-photoshop',
+  'color-burn-photoshop',
 ] as const;
 
 const DUAL_MODE_SET = new Set<string>(DUAL_BRUSH_COMPOSITE_MODES);
@@ -83,6 +85,10 @@ export function dualBrushCompositeModeToIndex(mode: DualBrushCompositeMode): num
       return 13;
     case 'height-linear':
       return 14;
+    case 'height-photoshop':
+      return 15;
+    case 'color-burn-photoshop':
+      return 16;
     default:
       return 0;
   }
@@ -154,6 +160,12 @@ export function combineDualBrushAlpha(
       return Math.min(1, p1 / Math.max(0.02, 1.0 - p2));
     case 'height-linear':
       return p1 * (1 - 0.2 * p2);
+    case 'height-photoshop': {
+      const raised = p1 * 10;
+      return Math.min(1, Math.max(raised * (1 - p2), raised - p2, 0));
+    }
+    case 'color-burn-photoshop':
+      return p1 >= 0.996 ? 1 : Math.max(0, 1 - (1 - p1) / Math.max(0.001, p2));
     default:
       return p1 * p2;
   }

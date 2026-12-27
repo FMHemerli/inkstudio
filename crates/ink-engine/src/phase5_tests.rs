@@ -3445,3 +3445,77 @@ fn test_live_direct_replace_projection_reads_single_page_slots_past_255() {
         "single-page projection: {tile_count} tiles, max slot {max_slot}, {checked} high-slot tiles checked"
     );
 }
+
+fn make_oil_stamp_brush(fg: [f32; 3], size: f32) -> NativeBrushConfig {
+    NativeBrushConfig {
+        render_mode: BrushRenderMode::OilStamp,
+        flow: 1.0,
+        brush_density: 1.0,
+        opacity: 1.0,
+        spacing: 0.04,
+        grain: 0.0,
+        surface_texture_id: None,
+        mixing_mode: NaturalMixingMode::Blend,
+        ..make_oil_impasto_brush(fg, size)
+    }
+}
+
+/// `OilStamp` dabs do not depend on how the live stroke was cut into batches, and an upright pen
+/// turns a tilt-controlled tip along the stroke when the brush asks for it.
+#[test]
+fn oil_stamps_are_batch_independent_and_follow_the_stroke() {
+    let mut brush = make_oil_stamp_brush([0.2, 0.3, 0.9], 40.0);
+    brush.custom_tip_angle_dynamics = crate::brush::CspAngleDynamicsMode::Tilt;
+    let pts = make_line_points(20.0, 20.0, 20.0, 220.0, 40, 40.0, 1.0);
+    let run = |brush: &NativeBrushConfig, chunk: usize| {
+        let mut sim = BristleRibbonSimulator::new(brush, 9);
+        sim.set_tip_metrics(brush, 9, (1, 0.25));
+        let mut caps = Vec::new();
+        for part in pts.chunks(chunk) {
+            sim.step_points(part, brush, &mut caps);
+        }
+        sim.flush_pending_tap(brush, &mut caps);
+        caps
+    };
+    let plain = run(&brush, 40);
+    assert!(plain.iter().all(|c| c.motion[3].abs() < 1e-3), "the plain tip angle stays");
+
+    brush.dynamics.tilt_follows_direction = true;
+    let whole = run(&brush, 40);
+    let live = run(&brush, 3);
+    assert!(whole.len() > 50, "got {} dabs", whole.len());
+    assert_eq!(whole.len(), live.len());
+    for (a, b) in whole.iter().zip(&live) {
+        assert_eq!(a.p0_p1, b.p0_p1);
+        assert!((a.motion[3] - std::f32::consts::FRAC_PI_2).abs() < 1e-3);
+    }
+}
+
+#[test]
+fn oil_stamps_paint_relief_and_blenders_only_move_paint() {
+    let Some(mut renderer) = make_headless_renderer(256, 256, 256, 256) else {
+        return;
+    };
+    let mut doc = make_doc("oil-stamp", 256, 256);
+    let layer_id = doc.layers[0].meta.id.clone();
+    let line = |y: f64| make_line_points(30.0, y, 226.0, y, 40, 40.0, 1.0);
+
+    let mut blender = make_oil_stamp_brush([0.0, 0.0, 1.0], 40.0);
+    blender.mixing_mode = NaturalMixingMode::Smear;
+    blender.amount_of_paint = 0.0;
+    blender.preset_key = Some("oil-stamp-blender".into());
+    run_natural_paint_stroke(&mut renderer, &mut doc, &layer_id, blender.clone(), &line(200.0), 1);
+    let (_, empty_a, _) = sample_region_mean_rgba(&doc, &layer_id, 40, 190, 216, 210);
+    assert!(empty_a < 0.01, "a blender has no paint of its own, got {empty_a}");
+
+    let red = make_oil_stamp_brush([0.9, 0.1, 0.1], 40.0);
+    let (_, relief) = run_natural_paint_stroke(&mut renderer, &mut doc, &layer_id, red, &line(60.0), 2);
+    assert!(relief > 0, "oil stamps must leave relief");
+    let (rgb, a, _) = sample_region_mean_rgba(&doc, &layer_id, 50, 50, 206, 70);
+    assert!(a > 0.95, "solid body, got {a}");
+    assert!(rgb[0] > 0.8 && rgb[2] < 0.2, "keeps its color, got {rgb:?}");
+
+    run_natural_paint_stroke(&mut renderer, &mut doc, &layer_id, blender, &line(60.0), 3);
+    let (rgb, a, _) = sample_region_mean_rgba(&doc, &layer_id, 50, 50, 206, 70);
+    assert!(a > 0.9 && rgb[2] < 0.3, "the blender must not add blue, got {rgb:?} {a}");
+}

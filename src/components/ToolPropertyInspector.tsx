@@ -509,6 +509,7 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
             bristle: brushSettings.bristle,
             naturalPaint: brushSettings.naturalPaint,
             impasto: brushSettings.impasto,
+            watercolor: brushSettings.watercolor,
             surfaceTextureId: brushSettings.surfaceTextureId,
             grainMappingMode: brushSettings.grainMappingMode,
           },

@@ -328,7 +328,8 @@ export function resolveBrushCursorRotationSpec(
     return { enabled: false, source: 'none', orientationOffsetDeg: 0 };
   }
 
-  const naturalMode = isNaturalPaintBrush(bs);
+  // Oil stamps turn their tip by the same rules as plain stamps.
+  const naturalMode = bs.renderMode !== 'oil-stamp' && isNaturalPaintBrush(bs);
   const angleDyn = bs.customTipAngleDynamics;
 
   let autoSource: CursorRotationSource = 'none';
@@ -361,7 +362,8 @@ export function resolveBrushCursorRotationSpec(
     naturalMode &&
     source === 'direction' &&
     (!bs.bristle?.profile || bs.bristle.profile !== 'custom');
-  const orientationOffsetDeg = isNaturalProceduralTip ? 90 : 0;
+  const tiltOffset = source === 'tilt' ? (bs.dynamics?.tiltAngleOffset ?? 0) : 0;
+  const orientationOffsetDeg = isNaturalProceduralTip ? 90 : tiltOffset;
 
   return { enabled: true, source, orientationOffsetDeg };
 }

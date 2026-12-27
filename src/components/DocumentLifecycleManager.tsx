@@ -354,6 +354,7 @@ const OPEN_FILE_PICKER_TYPES = [
         '.inkb',
         '.sut',
         '.sutg',
+        '.mokobrushes',
         '.sora',
       ],
       'image/png': ['.png'],

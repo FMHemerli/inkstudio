@@ -498,6 +498,7 @@ export function computeNativeBrushSyncSignature(
       brushSettings.paperTextureMode,
       brushSettings.grainMappingMode,
       brushSettings.paperTextureScale,
+      brushSettings.paperTextureReferenceSize,
       brushSettings.paperTextureRotate,
       brushSettings.paperTextureOffsetX,
       brushSettings.paperTextureOffsetY,
@@ -596,6 +597,7 @@ export function computeNativeBrushSyncSignature(
       brushSettings.bristle,
       brushSettings.naturalPaint,
       brushSettings.impasto,
+      brushSettings.watercolor,
     ]);
   } catch {
     return `${Date.now()}`;

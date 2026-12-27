@@ -488,6 +488,7 @@ export const BrushPreview: React.FC<BrushPreviewProps> = React.memo(({
         bristle: settings?.bristle,
         naturalPaint: settings?.naturalPaint,
         impasto: settings?.impasto,
+        watercolor: settings?.watercolor,
       };
 
       renderBrushStrokePreview(canvas, measuredWidth, fixedHeight, opts, isLiveCard);

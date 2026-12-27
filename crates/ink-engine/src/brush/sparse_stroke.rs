@@ -11,7 +11,7 @@ use super::config::{
 use super::dynamics::GpuBrushDab;
 use super::shaders::{
     build_brush_dab_wgsl, build_stroke_dab_compute_wgsl, build_stroke_post_tile_wgsl,
-    build_tile_commit_compute_wgsl, build_wet_edge_tile_wgsl,
+    build_tile_commit_compute_wgsl, build_wash_tile_wgsl, build_wet_edge_tile_wgsl,
 };
 use super::stroke_pages;
 use super::tip_cache::{BrushTextureKind, TipTextureCache};
@@ -57,7 +57,7 @@ pub struct DabPassUniforms {
     pub paper_rot_rad: f32,
     pub paper_brightness: f32,
     pub paper_contrast: f32,
-    pub _pad0: f32,
+    pub color_streaks: f32,
     pub paper_size: [f32; 2],
     pub paper_offset_norm: [f32; 2],
     pub stroke_rand_offset: [f32; 2],
@@ -78,8 +78,7 @@ struct DabComputeUniforms {
     paper_rot_rad: f32,
     paper_brightness: f32,
     paper_contrast: f32,
-    _pad0: f32,
-    _pad1: f32,
+    color_streaks: [f32; 2],
     flags0: [u32; 4],
     flags1: [u32; 4],
     flags2: [u32; 4],
@@ -136,6 +135,8 @@ struct WetEdgeUniforms {
     n1: [i32; 4],
     n2: [i32; 4],
     params: [f32; 4],
+    /// Only for the watercolor wash. Also keeps a batch a multiple of the 256-byte offset alignment.
+    extra: [[f32; 4]; 4],
 }
 
 #[repr(C)]
@@ -404,6 +405,7 @@ pub(crate) struct SharedBrushPipelines {
     post_pipeline: Arc<OnceLock<wgpu::ComputePipeline>>,
     wet_bgl: wgpu::BindGroupLayout,
     wet_pipelines: Arc<OnceLock<WetEdgePipelines>>,
+    wash_pipelines: Arc<OnceLock<WetEdgePipelines>>,
     commit_bgl: wgpu::BindGroupLayout,
     commit_pipeline: Arc<OnceLock<wgpu::ComputePipeline>>,
     ribbon: (
@@ -465,6 +467,7 @@ pub struct GpuBrushEngine {
     // 2-pass seamless watercolor wet-edge compute pipelines (lazily compiled)
     wet_bgl: wgpu::BindGroupLayout,
     wet_pipelines: Arc<OnceLock<WetEdgePipelines>>,
+    wash_pipelines: Arc<OnceLock<WetEdgePipelines>>,
     wet_uniform_buf: wgpu::Buffer,
     wet_uniform_cap: usize,
     wet_uniform_gen: u64,
@@ -845,6 +848,7 @@ impl GpuBrushEngine {
         let dab_compute_pipeline = Arc::new(OnceLock::new());
         let post_pipeline = Arc::new(OnceLock::new());
         let wet_pipelines = Arc::new(OnceLock::new());
+        let wash_pipelines = Arc::new(OnceLock::new());
         let commit_pipeline = Arc::new(OnceLock::new());
 
         let dab_compute_uniform_cap = 16usize;
@@ -1026,6 +1030,7 @@ impl GpuBrushEngine {
             cached_post_bg: None,
             wet_bgl,
             wet_pipelines,
+            wash_pipelines,
             wet_uniform_buf,
             wet_uniform_cap,
             wet_uniform_gen: 1,
@@ -1083,6 +1088,7 @@ impl GpuBrushEngine {
             post_pipeline: Arc::clone(&self.post_pipeline),
             wet_bgl: self.wet_bgl.clone(),
             wet_pipelines: Arc::clone(&self.wet_pipelines),
+            wash_pipelines: Arc::clone(&self.wash_pipelines),
             commit_bgl: self.commit_bgl.clone(),
             commit_pipeline: Arc::clone(&self.commit_pipeline),
             ribbon: self.ribbon_pipeline.prewarm_handles(),
@@ -1104,6 +1110,7 @@ impl GpuBrushEngine {
         self.post_pipeline = Arc::clone(&shared.post_pipeline);
         self.wet_bgl = shared.wet_bgl.clone();
         self.wet_pipelines = Arc::clone(&shared.wet_pipelines);
+        self.wash_pipelines = Arc::clone(&shared.wash_pipelines);
         self.commit_bgl = shared.commit_bgl.clone();
         self.commit_pipeline = Arc::clone(&shared.commit_pipeline);
         self.cached_dab_bgs = [None, None];
@@ -1306,11 +1313,17 @@ impl GpuBrushEngine {
     fn compile_wet_pipelines(
         device: &wgpu::Device,
         wet_bgl: &wgpu::BindGroupLayout,
+        wash: bool,
     ) -> WetEdgePipelines {
-        let _stall = crate::shader_stall::compiling("wet_pipelines");
+        let _stall = crate::shader_stall::compiling(if wash { "wash_pipelines" } else { "wet_pipelines" });
+        let (source, horiz_entry, vert_entry) = if wash {
+            (build_wash_tile_wgsl(), "cs_wash_horiz", "cs_wash_vert")
+        } else {
+            (build_wet_edge_tile_wgsl(), "cs_wet_horiz", "cs_wet_vert")
+        };
         let wet_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("ink-brush-wet-shader"),
-            source: wgpu::ShaderSource::Wgsl(Cow::Owned(build_wet_edge_tile_wgsl())),
+            source: wgpu::ShaderSource::Wgsl(Cow::Owned(source)),
         });
         let wet_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("ink-brush-wet-pl"),
@@ -1321,7 +1334,7 @@ impl GpuBrushEngine {
             label: Some("ink-brush-wet-horiz"),
             layout: Some(&wet_pl),
             module: &wet_shader,
-            entry_point: Some("cs_wet_horiz"),
+            entry_point: Some(horiz_entry),
             compilation_options: Default::default(),
             cache: None,
         });
@@ -1329,7 +1342,7 @@ impl GpuBrushEngine {
             label: Some("ink-brush-wet-vert"),
             layout: Some(&wet_pl),
             module: &wet_shader,
-            entry_point: Some("cs_wet_vert"),
+            entry_point: Some(vert_entry),
             compilation_options: Default::default(),
             cache: None,
         });
@@ -1387,6 +1400,8 @@ impl GpuBrushEngine {
         let post_bgl = self.post_bgl.clone();
         let wet_cell = Arc::clone(&self.wet_pipelines);
         let wet_bgl = self.wet_bgl.clone();
+        let wash_cell = Arc::clone(&self.wash_pipelines);
+        let wash_bgl = self.wet_bgl.clone();
         let commit_cell = Arc::clone(&self.commit_pipeline);
         let commit_bgl = self.commit_bgl.clone();
         let (ribbon_bgl, ribbon_cell) = self.ribbon_pipeline.prewarm_handles();
@@ -1482,7 +1497,17 @@ impl GpuBrushEngine {
                         let device = device.clone();
                         move || {
                             let _ = wet_cell
-                                .get_or_init(|| Self::compile_wet_pipelines(&device, &wet_bgl));
+                                .get_or_init(|| Self::compile_wet_pipelines(&device, &wet_bgl, false));
+                        }
+                    }),
+                ),
+                (
+                    "wash_pipelines",
+                    Box::new({
+                        let device = device.clone();
+                        move || {
+                            let _ = wash_cell
+                                .get_or_init(|| Self::compile_wet_pipelines(&device, &wash_bgl, true));
                         }
                     }),
                 ),
@@ -2257,7 +2282,7 @@ impl GpuBrushEngine {
         let stroke_paper = self.active_brush.effective_grain_strength() > 0.001
             && !self.active_brush.paper_texture_apply_each_plot;
         let wet_edge = self.active_brush.wet_edge > 0.01;
-        dual || stroke_paper || wet_edge
+        dual || stroke_paper || wet_edge || self.active_brush.wash().is_some()
     }
 
     /// Stamps batches of primary (and optional dual-brush secondary) [`GpuBrushDab`]s into
@@ -3246,8 +3271,7 @@ impl GpuBrushEngine {
             paper_rot_rad: brush.paper_texture_rotate.to_radians(),
             paper_brightness: brush.paper_texture_brightness,
             paper_contrast: brush.paper_texture_contrast,
-            _pad0: 0.0,
-            _pad1: 0.0,
+            color_streaks: brush.dynamics.packed_color_streaks().map(f32::from_bits),
             flags0: [
                 tip_mode,
                 u32::from(brush.is_color_tip),
@@ -3395,6 +3419,7 @@ impl GpuBrushEngine {
         let apply_per_dab = allow_per_dab_paper
             && brush.paper_texture_apply_each_plot
             && brush.effective_grain_strength() > 0.001;
+        let [streak_amounts, streak_pattern] = brush.dynamics.packed_color_streaks();
         DabPassUniforms {
             tile_origin_doc,
             doc_size: [self.doc_width as f32, self.doc_height as f32],
@@ -3408,7 +3433,7 @@ impl GpuBrushEngine {
             paper_rot_rad: brush.paper_texture_rotate.to_radians(),
             paper_brightness: brush.paper_texture_brightness,
             paper_contrast: brush.paper_texture_contrast,
-            _pad0: 0.0,
+            color_streaks: f32::from_bits(streak_amounts),
             paper_size,
             paper_offset_norm: [
                 brush.paper_texture_offset_x / paper_size[0].max(1.0),
@@ -3431,7 +3456,7 @@ impl GpuBrushEngine {
                 u32::from(brush.emphasize_density),
                 tip_layers.max(1),
                 u32::from(self.mono_1bit),
-                0,
+                streak_pattern,
             ],
         }
     }
@@ -3629,7 +3654,9 @@ impl GpuBrushEngine {
         };
         let apply_stroke_paper = self.active_brush.effective_grain_strength() > 0.001
             && !self.active_brush.paper_texture_apply_each_plot;
-        let wet_active = self.active_brush.wet_edge > 0.01;
+        // A watercolor wash takes the place of the wet edge: same tiles and buffers, another shader.
+        let wash = self.active_brush.wash().copied();
+        let wet_active = wash.is_some() || self.active_brush.wet_edge > 0.01;
         let need_mid = dual_enabled || apply_stroke_paper;
 
         // Step A: Dual Combine & Per-Stroke Paper Grain into `mid_pool` (or directly `resolved_pool` if no wet edge)
@@ -3962,7 +3989,16 @@ impl GpuBrushEngine {
                     }
                 }
 
-                let radius_px = (self.active_brush.wet_edge_radius.round() as i32).clamp(1, 30);
+                let apply_paper = self.active_brush.effective_grain_strength() > 0.001;
+                // The wash blurs cells of 2..=16 px, at most 14 of them to each side.
+                let (radius_px, wash_step) = if wash.is_some() {
+                    let radius = self.active_brush.wash_radius_px();
+                    let step = ((radius / 14.0).ceil() as i32).max(2) as u32;
+                    let step = step.next_power_of_two() as i32;
+                    (((radius / step as f32).round() as i32).clamp(1, 14), step)
+                } else {
+                    ((self.active_brush.wet_edge_radius.round() as i32).clamp(1, 30), 0)
+                };
                 let elem_sz = std::mem::size_of::<WetEdgeUniforms>();
                 let mut inactive = WetEdgeUniforms::zeroed();
                 inactive.n2[2] = 1;
@@ -3991,13 +4027,23 @@ impl GpuBrushEngine {
                         let u = WetEdgeUniforms {
                             n0: [nb[0], nb[1], nb[2], nb[3]],
                             n1: [nb[4], nb[5], nb[6], nb[7]],
-                            n2: [nb[8], radius_px, 0, 0],
-                            params: [
+                            n2: [nb[8], radius_px, 0, wash_step],
+                            extra: wash.map_or([[0.0; 4]; 4], |w| {
+                                let mut extra = [[0.0; 4]; 4];
+                                extra[0] = [
+                                    (coord.tx * TILE_SIZE as i32) as f32,
+                                    (coord.ty * TILE_SIZE as i32) as f32,
+                                    w.paper_scale_px(),
+                                    self.active_brush.paper_texture_rotate.to_radians(),
+                                ];
+                                extra
+                            }),
+                            params: wash.map(|w| w.shader_params(apply_paper)).unwrap_or([
                                 self.active_brush.wet_edge.clamp(0.0, 1.0),
                                 radius_px as f32,
                                 self.active_brush.wet_edge_alpha_power.clamp(0.0, 4.0),
                                 self.active_brush.wet_edge_value_power.clamp(0.0, 4.0),
-                            ],
+                            ]),
                         };
                         let off = batch_base + k * elem_sz;
                         ubytes[off..off + elem_sz].copy_from_slice(bytemuck::bytes_of(&u));
@@ -4088,10 +4134,18 @@ impl GpuBrushEngine {
 
                 let wet_h_bg = &self.cached_wet_h_bg.as_ref().expect("cached wet_h_bg").1;
                 let wet_v_bg = &self.cached_wet_v_bg.as_ref().expect("cached wet_v_bg").1;
-                let wet_pipes = self
-                    .wet_pipelines
-                    .get_or_init(|| Self::compile_wet_pipelines(device, &self.wet_bgl));
-                let horiz_wg_y = (256u32 + 2u32 * radius_px as u32).div_ceil(4);
+                let wet_pipes = if wash.is_some() {
+                    &self.wash_pipelines
+                } else {
+                    &self.wet_pipelines
+                }
+                .get_or_init(|| Self::compile_wet_pipelines(device, &self.wet_bgl, wash.is_some()));
+                let (horiz_wg_y, vert_wg) = if wash.is_some() {
+                    let cells = TILE_SIZE as u32 / wash_step as u32;
+                    ((cells + 2 + 2 * radius_px as u32).div_ceil(4), [32, 32])
+                } else {
+                    ((256u32 + 2u32 * radius_px as u32).div_ceil(4), [64, 4])
+                };
                 for (b_idx, chunk) in wet_jobs.chunks(BATCH_TILES_WET).enumerate() {
                     let dyn_off = (b_idx as u32) * (WET_BATCH_BYTES as u32);
                     let cols = chunk.len() as u32;
@@ -4111,7 +4165,7 @@ impl GpuBrushEngine {
                         });
                         cp.set_pipeline(&wet_pipes.vert);
                         cp.set_bind_group(0, wet_v_bg, &[dyn_off]);
-                        cp.dispatch_workgroups(cols * 64, 4, 1);
+                        cp.dispatch_workgroups(cols * vert_wg[0], vert_wg[1], 1);
                     }
                     for (k, &(_, dst_slot)) in chunk.iter().enumerate() {
                         encoder.copy_texture_to_texture(
@@ -4168,10 +4222,13 @@ impl GpuBrushEngine {
         let is_direct_replace = self.is_direct_replace_mode();
         let (dab_bg_slot, raw_tip_mode, tip_layers, paper_size) =
             self.resolve_and_cache_dab_bg(device, queue, &brush);
-        // NaturalPaint uses bristle capsules rather than stamp tips (unless BristleHybrid),
+        // NaturalPaint uses bristle capsules rather than stamp tips (unless BristleHybrid or OilStamp),
         // so analytical SDF preview dabs cleanly match the brush radius & softness.
         let tip_mode = if !brush.is_natural_paint_brush()
-            || brush.render_mode == crate::brush::BrushRenderMode::BristleHybrid
+            || matches!(
+                brush.render_mode,
+                crate::brush::BrushRenderMode::BristleHybrid | crate::brush::BrushRenderMode::OilStamp
+            )
         {
             raw_tip_mode
         } else {

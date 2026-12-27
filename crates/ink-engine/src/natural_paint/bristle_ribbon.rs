@@ -18,10 +18,13 @@
 
 use crate::brush::{
     compute_csp_tilt_magnitude, evaluate_csp_sensor_channels, BristleProfilePreset,
-    BristleSettings, BrushRenderMode, CompiledSensorLuts, NativeBrushConfig, Xoshiro256StarStar,
+    BristleSettings, BrushRenderMode, CompiledSensorLuts, GpuBrushDab, NativeBrushConfig,
+    StrokeDabEmitter, Xoshiro256StarStar,
 };
 use crate::natural_paint::pigment::{MAX_BRISTLES, UNDERBED_BANDS, UNDERBED_SLOT_BASE};
-use crate::stroke::{evaluate_csp_taper_factors, CompiledCurveLut, CspTaperFactors, StrokePoint};
+use crate::stroke::{
+    evaluate_csp_taper_factors, CompiledCurveLut, CspTaperFactors, CubicBezierSegment, StrokePoint,
+};
 use bytemuck::{Pod, Zeroable};
 
 /// Outermost under-bed band center, in brush half-widths.
@@ -42,7 +45,8 @@ pub struct GpuBristleCapsule {
     /// - `bristle_idx_f`: `0..63` real bristles, `64..68` 5-band under-bed
     /// - `across_v`: normalized ferrule offset `[-1..+1]` (for StrokeFlow grain & edge ridges)
     /// - `flank_drop`: outer-flank dry-brush tooth load factor (`0.32..1.0`)
-    /// - `flags_f`: bit 0 (1.0): is_underbed, bit 1 (2.0): is_hybrid_stamp, bit 2 (4.0): is_knife
+    /// - `flags_f`: bit 0 (1.0): is_underbed, bit 1 (2.0): is_hybrid_stamp, bit 2 (4.0): is_knife,
+    ///   bit 3 (8.0): oil stamp, see [`GpuBristleCapsule::oil_stamp`]
     pub strand: [f32; 4],
     /// `[arc_u0, arc_u1, tilt_mag, tangent_angle]` — continuous stroke arc-length at start/end, tilt, tangent angle.
     pub motion: [f32; 4],
@@ -54,6 +58,31 @@ pub struct GpuBristleCapsule {
 }
 
 impl GpuBristleCapsule {
+    /// One dab of the brush tip as oil paint (`BrushRenderMode::OilStamp`). The segment runs from
+    /// where the brush was `step` pixels ago to the middle of the dab, and the fields hold:
+    /// - `geom`: `[half diagonal ×2, pressure, dab alpha]`
+    /// - `strand`: `[0, half width / half diagonal, 1, flags]`, flags also carry both tip flips
+    ///   (bits 4 and 5) and the tip layer (from bit 6); a mirrored dab has a negative half width
+    /// - `motion`: `[arc, arc, tilt, tip angle]`
+    /// - `phys`: `[opacity ceiling, paint height ×2, 1]`
+    fn oil_stamp(dab: &GpuBrushDab, step: f32, arc: f32, tilt_mag: f32) -> Self {
+        let [x, y, hw, hh] = dab.pos_size;
+        let radius = hw.hypot(hh).max(0.5);
+        let (dir_y, dir_x) = dab.extra[3].sin_cos();
+        let step = step.max(0.01);
+        let flags = 8
+            | u32::from(dab.extra[0] < 0.0) << 4
+            | u32::from(dab.extra[1] < 0.0) << 5
+            | (dab.rot_tip[2].max(0.0) as u32) << 6;
+        Self {
+            p0_p1: [x - dir_x * step, y - dir_y * step, x, y],
+            geom: [radius, radius, dab.extra[2], dab.color_rgba[3]],
+            strand: [0.0, hw / radius, 1.0, flags as f32],
+            motion: [arc, arc, tilt_mag, dab.rot_tip[1].atan2(dab.rot_tip[0])],
+            phys: [dab.extra[0].abs(), 1.0, 1.0, 1.0],
+        }
+    }
+
     /// Document-space AABB `(min_x, min_y, max_x, max_y)` padded by radius + 3px.
     #[inline]
     pub fn doc_bounds(&self) -> (f32, f32, f32, f32) {
@@ -203,9 +232,120 @@ pub struct BristleRibbonSimulator {
     fixed_angle_rad: f32,
     follow_direction: bool,
     hybrid_accum_dist: f32,
+    oil_stamps: Option<OilStampState>,
+}
+
+/// `BrushRenderMode::OilStamp`: the dabs of the plain stamp engine, handed over as capsules.
+struct OilStampState {
+    emitter: StrokeDabEmitter,
+    dabs: Vec<GpuBrushDab>,
+    last_point: Option<StrokePoint>,
+    /// Direction the stroke had at `last_point`.
+    heading: Option<(f64, f64)>,
+    last_dab: Option<(f32, f32)>,
+    arc: f32,
+    exit_vel_doc: f64,
+}
+
+impl OilStampState {
+    /// The points arrive as a polyline; curving each piece out of the previous one keeps wide tips
+    /// from turning in visible jumps.
+    fn segment_to(&mut self, from: StrokePoint, to: StrokePoint) -> Option<CubicBezierSegment> {
+        let (dx, dy) = (to.x - from.x, to.y - from.y);
+        let len = dx.hypot(dy);
+        if len < 0.05 {
+            return None;
+        }
+        let chord = (dx / len, dy / len);
+        let start = self
+            .heading
+            .filter(|h| h.0 * chord.0 + h.1 * chord.1 > 0.5)
+            .unwrap_or(chord);
+        self.heading = Some(chord);
+        let third = len / 3.0;
+        Some(CubicBezierSegment {
+            p0: from,
+            cp1x: from.x + start.0 * third,
+            cp1y: from.y + start.1 * third,
+            cp2x: to.x - chord.0 * third,
+            cp2y: to.y - chord.1 * third,
+            p3: to,
+            pressure_tan: [to.pressure - from.pressure; 2],
+            width_tan: [to.width - from.width; 2],
+        })
+    }
+
+    fn drain_into(&mut self, tilt_mag: f32, out: &mut Vec<GpuBristleCapsule>) {
+        for dab in self.dabs.drain(..) {
+            let (x, y) = (dab.pos_size[0], dab.pos_size[1]);
+            let (dir_y, dir_x) = dab.extra[3].sin_cos();
+            // Along the stroke only, so scattered dabs do not count as extra distance.
+            let step = self
+                .last_dab
+                .map_or(0.0, |(lx, ly)| ((x - lx) * dir_x + (y - ly) * dir_y).max(0.0));
+            self.last_dab = Some((x, y));
+            self.arc += step;
+            out.push(GpuBristleCapsule::oil_stamp(&dab, step, self.arc, tilt_mag));
+        }
+    }
 }
 
 impl BristleRibbonSimulator {
+    /// Tip layer count and width / height of the brush tip, which `OilStamp` dabs are sized by.
+    pub fn set_tip_metrics(&mut self, config: &NativeBrushConfig, seed: u64, metrics: (usize, f32)) {
+        if self.render_mode != BrushRenderMode::OilStamp {
+            return;
+        }
+        let mut emitter = StrokeDabEmitter::new(config.clone(), seed, metrics.0, metrics.1);
+        emitter.set_viewport_zoom(self.viewport_zoom);
+        self.oil_stamps = Some(OilStampState {
+            emitter,
+            dabs: Vec::with_capacity(64),
+            last_point: None,
+            heading: None,
+            last_dab: None,
+            arc: 0.0,
+            exit_vel_doc: self.oil_stamps.as_ref().map_or(0.0, |s| s.exit_vel_doc),
+        });
+    }
+
+    fn step_oil_stamps(
+        &mut self,
+        pt: StrokePoint,
+        config: &NativeBrushConfig,
+        out_capsules: &mut Vec<GpuBristleCapsule>,
+    ) {
+        let Some(state) = self.oil_stamps.as_mut() else {
+            return;
+        };
+        if !pt.x.is_finite() || !pt.y.is_finite() {
+            return;
+        }
+        let total = self.taper_total_length;
+        let exit_vel = state.exit_vel_doc;
+        match state.last_point {
+            None => {
+                state.last_point = Some(pt);
+                state.emitter.emit_initial_point(&pt, total, exit_vel, &mut state.dabs);
+            }
+            Some(from) => {
+                let Some(seg) = state.segment_to(from, pt) else {
+                    return;
+                };
+                state.last_point = Some(pt);
+                state.emitter.emit_segment(&seg, total, exit_vel, &mut state.dabs);
+            }
+        }
+        state.drain_into(compute_csp_tilt_magnitude(pt.tilt_x, pt.tilt_y), out_capsules);
+        self.batch_vel_sum += ((pt.velocity as f32) * self.viewport_zoom).clamp(0.0, 20.0);
+        self.batch_vel_count = self.batch_vel_count.saturating_add(1);
+        self.stroke_distance = state.arc;
+        if let Some(taper) = config.taper.as_ref() {
+            self.last_taper_factors =
+                evaluate_csp_taper_factors(taper, state.arc as f64, total, self.taper_exit_vel_screen);
+        }
+    }
+
     /// Initializes a deterministic bristle bundle matching `SpatialBristleReservoir::reset`
     /// in `colorMixingEngine.ts` with macro clump ribs, organic tuft widths, and relief contrast.
     pub fn new(config: &NativeBrushConfig, stroke_seed: u32) -> Self {
@@ -448,7 +588,14 @@ impl BristleRibbonSimulator {
             fixed_angle_rad: config.custom_tip_angle.to_radians(),
             follow_direction,
             hybrid_accum_dist: 0.0,
+            oil_stamps: None,
         }
+        .with_oil_stamps(config, stroke_seed as u64)
+    }
+
+    fn with_oil_stamps(mut self, config: &NativeBrushConfig, seed: u64) -> Self {
+        self.set_tip_metrics(config, seed, (1, 1.0));
+        self
     }
 
     /// Number of independent bristle strands in this bundle (`4..=64`).
@@ -460,6 +607,9 @@ impl BristleRibbonSimulator {
     #[inline]
     pub fn set_viewport_zoom(&mut self, zoom: f32) {
         self.viewport_zoom = zoom.clamp(0.05, 64.0);
+        if let Some(state) = self.oil_stamps.as_mut() {
+            state.emitter.set_viewport_zoom(zoom);
+        }
     }
 
     /// Sets finalize taper context (`total_length`, `exit_vel_doc`) for pen-up re-rasterization.
@@ -467,6 +617,9 @@ impl BristleRibbonSimulator {
     pub fn set_finalize_taper(&mut self, total_length: Option<f64>, exit_vel_doc: f64) {
         self.taper_total_length = total_length;
         self.taper_exit_vel_screen = exit_vel_doc * (self.viewport_zoom as f64);
+        if let Some(state) = self.oil_stamps.as_mut() {
+            state.exit_vel_doc = exit_vel_doc;
+        }
     }
 
     /// Returns `(avg_screen_velocity, last_taper_factors)` accumulated during the latest batch
@@ -571,6 +724,15 @@ impl BristleRibbonSimulator {
         config: &NativeBrushConfig,
         out_capsules: &mut Vec<GpuBristleCapsule>,
     ) {
+        if let Some(state) = self.oil_stamps.as_mut() {
+            let (total, exit_vel) = (self.taper_total_length, state.exit_vel_doc);
+            state.emitter.flush_pending_initial_point(total, exit_vel, &mut state.dabs);
+            let tilt = state
+                .last_point
+                .map_or(0.0, |p| compute_csp_tilt_magnitude(p.tilt_x, p.tilt_y));
+            state.drain_into(tilt, out_capsules);
+            return;
+        }
         if self.emitted_motion {
             self.pending_tap = None;
             return;
@@ -648,7 +810,11 @@ impl BristleRibbonSimulator {
         out_capsules: &mut Vec<GpuBristleCapsule>,
     ) {
         for &pt in points {
-            self.step_single_point(pt, config, out_capsules);
+            if self.oil_stamps.is_some() {
+                self.step_oil_stamps(pt, config, out_capsules);
+            } else {
+                self.step_single_point(pt, config, out_capsules);
+            }
         }
     }
 

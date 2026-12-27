@@ -21,6 +21,7 @@ import {
   CspTipFlipMode,
   GrainMappingMode,
   ImpastoSettings,
+  WatercolorSettings,
   NaturalMixingMode,
   NaturalPaintSettings,
   SurfaceTextureId,
@@ -90,7 +91,12 @@ const VALID_TEXTURE_MODES = new Set<CspPaperTextureMode>([
   'hard-mix',
   'height-linear',
 ]);
-const VALID_RENDER_MODES = new Set<BrushRenderMode>(['stamp', 'bristle-ribbon', 'bristle-hybrid']);
+const VALID_RENDER_MODES = new Set<BrushRenderMode>([
+  'stamp',
+  'bristle-ribbon',
+  'bristle-hybrid',
+  'oil-stamp',
+]);
 const VALID_GRAIN_MAPPING_MODES = new Set<GrainMappingMode>([
   'canvas-locked',
   'brush-aligned',
@@ -215,6 +221,7 @@ function sanitizeSensor(val: unknown): CspSensorConfig | undefined {
   if (dMin !== undefined) out.distanceMin = dMin;
   const dMax = optNum(s.distanceMaxPx, 10, 10000);
   if (dMax !== undefined) out.distanceMaxPx = dMax;
+  if (typeof s.invertDistance === 'boolean') out.invertDistance = s.invertDistance;
   if (typeof s.useRandom === 'boolean') out.useRandom = s.useRandom;
   const rMin = optNum(s.randomMin, 0, 1);
   if (rMin !== undefined) out.randomMin = rMin;
@@ -256,6 +263,21 @@ function sanitizeNaturalPaint(val: unknown): NaturalPaintSettings | undefined {
     dryBrush: clampNum(n.dryBrush, 0, 1, 0.3),
     granulation: optNum(n.granulation, 0, 1),
     penetrationCurve: sanitizeCurve(n.penetrationCurve),
+  };
+}
+
+function sanitizeWatercolor(val: unknown): WatercolorSettings | undefined {
+  if (!val || typeof val !== 'object' || Array.isArray(val)) return undefined;
+  const w = val as Record<string, unknown>;
+  return {
+    enabled: Boolean(w.enabled),
+    water: clampNum(w.water, 0, 1, 0.5),
+    pigment: clampNum(w.pigment, 0, 1, 1),
+    spread: clampNum(w.spread, 0, 1, 0.5),
+    edge: clampNum(w.edge, 0, 1, 0.5),
+    pull: clampNum(w.pull, 0, 1, 0.35),
+    granulation: clampNum(w.granulation, 0, 1, 0.3),
+    paperScale: clampNum(w.paperScale, 0, 1, 0.5),
   };
 }
 
@@ -368,6 +390,10 @@ function sanitizeDynamics(val: unknown): BrushDynamics | undefined {
     strokeSaturationJitter: optNum(d.strokeSaturationJitter, 0, 1),
     strokeBrightnessJitter: optNum(d.strokeBrightnessJitter, 0, 1),
     strokeSubColorJitter: optNum(d.strokeSubColorJitter, 0, 1),
+    colorStreakDetail: optNum(d.colorStreakDetail, 0, 100),
+    colorStreakAngle: optNum(d.colorStreakAngle, -360, 360),
+    tiltAngleOffset: optNum(d.tiltAngleOffset, -360, 360),
+    tiltFollowsDirection: optBool(d.tiltFollowsDirection),
   };
 }
 
@@ -436,6 +462,8 @@ function sanitizeDualBrushConfig(val: unknown): CspDualBrushConfig | undefined {
   }
   const spray = sanitizeSpray(d.spray);
   if (spray) out.spray = spray;
+  const dynamics = sanitizeDynamics(d.dynamics);
+  if (dynamics) out.dynamics = dynamics;
   const tipDataUrl = sanitizeDataUrl(d.tipDataUrl);
   if (tipDataUrl) out.tipDataUrl = tipDataUrl;
   const subTips = sanitizeSubTips(d.subTips);
@@ -667,6 +695,7 @@ export function buildExportableBrush(
     paperTextureEmphasizeDensity: merged.paperTextureEmphasizeDensity,
     paperTextureInverted: merged.paperTextureInverted,
     paperTextureScale: merged.paperTextureScale,
+    paperTextureReferenceSize: merged.paperTextureReferenceSize,
     paperTextureRotate: merged.paperTextureRotate,
     paperTextureOffsetX: merged.paperTextureOffsetX,
     paperTextureOffsetY: merged.paperTextureOffsetY,
@@ -712,6 +741,7 @@ export function buildExportableBrush(
     bristle: merged.bristle,
     naturalPaint: merged.naturalPaint,
     impasto: merged.impasto,
+    watercolor: merged.watercolor,
     importWarnings: merged.importWarnings ?? existingCustom?.importWarnings,
     importedAt: Date.now(),
   };
@@ -964,6 +994,7 @@ export function parseInkbFile(buffer: ArrayBuffer, fileName: string = 'Brush.ink
     paperTextureApplyEachPlot: optBool(b.paperTextureApplyEachPlot),
     paperTextureEmphasizeDensity: optBool(b.paperTextureEmphasizeDensity),
     paperTextureScale: optNum(b.paperTextureScale, 0.05, 20),
+    paperTextureReferenceSize: optNum(b.paperTextureReferenceSize, 1, 5000),
     paperTextureRotate: optNum(b.paperTextureRotate, -360, 360),
     paperTextureOffsetX: optNum(b.paperTextureOffsetX, -10000, 10000),
     paperTextureOffsetY: optNum(b.paperTextureOffsetY, -10000, 10000),
@@ -1033,6 +1064,7 @@ export function parseInkbFile(buffer: ArrayBuffer, fileName: string = 'Brush.ink
     bristle: sanitizeBristle(b.bristle),
     naturalPaint: sanitizeNaturalPaint(b.naturalPaint),
     impasto: sanitizeImpasto(b.impasto),
+    watercolor: sanitizeWatercolor(b.watercolor),
     importWarnings: sanitizeImportWarnings(b.importWarnings),
     importedAt: Date.now(),
   };
@@ -1068,9 +1100,9 @@ export function isSupportedBrushFileName(fileName: string): boolean {
   return lower.endsWith(INKB_EXTENSION) || lower.endsWith('.sut') || isBrushPackFileName(lower);
 }
 
-/** Clip Studio tool groups (`.sutg`) hold many brushes: import them with `importBrushPack`. */
+/** Clip Studio tool groups (`.sutg`) and Moko files hold many brushes: use `importBrushPack`. */
 export function isBrushPackFileName(fileName: string): boolean {
-  return fileName.toLowerCase().endsWith('.sutg');
+  return /\.(sutg|mokobrushes)$/i.test(fileName);
 }
 
 export interface BrushPackImportResult {
@@ -1082,19 +1114,40 @@ export interface BrushPackImportResult {
 }
 
 /**
- * Imports every brush of a `.sutg` pack into a sub tool group named after it and selects the first
- * one. Importing a pack again replaces its brushes instead of duplicating them; brushes outside
- * that group are never touched, even when they share a name.
+ * Imports every brush of a `.sutg` or `.mokobrushes` pack into sub tool groups named after its own
+ * and selects the first one. Importing a pack again replaces its brushes instead of duplicating
+ * them; brushes outside those groups are never touched, even when they share a name.
  */
 export async function importBrushPack(file: File): Promise<BrushPackImportResult> {
-  const parsed = await (await import('./sutParser')).parseSutgFile(
-    await file.arrayBuffer(),
-    file.name
-  );
-  if (parsed.brushes.length === 0) {
+  const bytes = await file.arrayBuffer();
+  const parsed = file.name.toLowerCase().endsWith('.sutg')
+    ? [await (await import('./sutParser')).parseSutgFile(bytes, file.name)]
+    : (await import('./mokoParser')).parseMokoBrushes(bytes, file.name);
+  const packs = parsed.filter((pack) => pack.brushes.length > 0);
+  if (packs.length === 0) {
     throw new Error(t('No brushes were found in this file.'));
   }
 
+  const groups: Array<{ id: string; name: string }> = [];
+  for (const pack of packs) groups.push(await savePackGroup(pack));
+  const brushes = packs.flatMap((pack) => pack.brushes);
+  subToolGroupStoreActions.setActiveTab(groups[0].id);
+
+  toolStoreActions.setToolRaw('brush');
+  toolStoreActions.updateBrushSettings(await prepareBrushSettingsForCsp(brushes[0]));
+  return {
+    groupId: groups[0].id,
+    groupName: groups.map((g) => g.name).join(', '),
+    brushes,
+    skippedCount: parsed.reduce((sum, pack) => sum + pack.skippedCount, 0),
+  };
+}
+
+/** Saves the brushes of one pack group and returns the sub tool group they are in. */
+async function savePackGroup(parsed: {
+  groupName: string;
+  brushes: CspBrush[];
+}): Promise<{ id: string; name: string }> {
   const groupLabel = parsed.groupName.slice(0, 32).trim();
   const existingGroup = useSubToolGroupStore
     .getState()
@@ -1115,7 +1168,6 @@ export async function importBrushPack(file: File): Promise<BrushPackImportResult
   let group = existingGroup;
   if (group) {
     for (const id of brushIds) subToolGroupStoreActions.moveBrushToGroup(id, group.id);
-    subToolGroupStoreActions.setActiveTab(group.id);
   } else {
     group = subToolGroupStoreActions.createGroup({ name: groupLabel, initialBrushIds: brushIds });
   }
@@ -1124,15 +1176,7 @@ export async function importBrushPack(file: File): Promise<BrushPackImportResult
     subToolGroupStoreActions.removeBrushFromAllGroups(id);
     await deleteCustomBrush(id).catch(() => {});
   }
-
-  toolStoreActions.setToolRaw('brush');
-  toolStoreActions.updateBrushSettings(await prepareBrushSettingsForCsp(parsed.brushes[0]));
-  return {
-    groupId: group.id,
-    groupName: group.name,
-    brushes: parsed.brushes,
-    skippedCount: parsed.skippedCount,
-  };
+  return { id: group.id, name: group.name };
 }
 
 /** Toast text for a finished pack import. */

@@ -11,7 +11,7 @@ import { decodePng, encodePng } from './png.mjs';
 import { REFERENCE_STROKES, TEST_STROKES, TEST_VIEW, VIEW, toStrokeInput } from './strokes.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
-const HELP = `Usage: npm run brush-sheet -- <pack.sut|pack.sutg> --out <folder> [options]
+const HELP = `Usage: npm run brush-sheet -- <pack.sut|pack.sutg|pack.mokobrushes> --out <folder> [options]
 
   --reference <file.png>  screenshot to put on the left of sheet.png
   --crop <x,y>            top-left corner of the canvas in that screenshot (default 6,90)
@@ -56,7 +56,8 @@ const cargo = (pkg, example, ...args) =>
   });
 
 const wireFile = opt.wire ? resolve(opt.wire) : join(out, 'wire.bin');
-if (!opt.wire) cargo('ink-studio', 'sutg_wire', pack, wireFile);
+const isMoko = /\.mokobrushes$/i.test(pack);
+if (!opt.wire && !isMoko) cargo('ink-studio', 'sutg_wire', pack, wireFile);
 
 const textures = [];
 installBrowserShim(async (command, payload, options) => {
@@ -99,7 +100,9 @@ try {
   const bridge = await load('/src/utils/nativeEngineBridge.ts');
   if (!(await bridge.initNativeEngineBridge())) throw new Error('the engine bridge stayed off');
   const bytes = Uint8Array.from(readFileSync(pack));
-  const parsed = /\.sut$/i.test(pack)
+  const parsed = isMoko
+    ? (await load('/src/utils/mokoParser.ts')).parseMokoBrushes(bytes, basename(pack)).flatMap((g) => g.brushes)
+    : /\.sut$/i.test(pack)
     ? [await parseSutFile(bytes, basename(pack))]
     : (await parseSutgFile(bytes, basename(pack))).brushes;
   const css = (text) => `rgb(${numbers(text).join(', ')})`;

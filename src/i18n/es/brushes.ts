@@ -19,6 +19,7 @@ export const ES_BRUSHES: TranslationDictionary = {
   'renderMode::stamp': 'Sello',
   'renderMode::bristle-ribbon': 'Cinta de cerda',
   'renderMode::bristle-hybrid': 'Cerda híbrida',
+  'renderMode::oil-stamp': 'Sello al óleo',
 
   'bristleProfile::round': 'Redondo',
   'bristleProfile::flat': 'Plano',
@@ -38,6 +39,7 @@ export const ES_BRUSHES: TranslationDictionary = {
   'textureMode::Outline': 'Contorno',
   'dualBlend::Lin Burn': 'Subexponer lineal',
   'dualBlend::Col Burn': 'Subexponer color',
+  'dualBlend::Col Burn (Solid)': 'Subexp. color (sólido)',
 
   'mixingMode::Blend': 'Mezcla',
   'mixingMode::Running': 'Arrastre de color',
@@ -1070,8 +1072,8 @@ export const ES_BRUSHES: TranslationDictionary = {
     'No volver a preguntar nunca (se puede reactivar en Ajustes)',
   'Import Brush': 'Importar pincel',
   'Import Brush...': 'Importar pincel...',
-  'Import Brush (.inkb, .sut, .sutg)': 'Importar pincel (.inkb, .sut, .sutg)',
-  'Drop .inkb / .sut / .sutg': 'Suelta un .inkb / .sut / .sutg',
+  'Import Brush (.inkb, .sut, .sutg, .mokobrushes)': 'Importar pincel (.inkb, .sut, .sutg, .mokobrushes)',
+  'Drop .inkb / .sut / .sutg / .mokobrushes': 'Suelta un .inkb / .sut / .sutg / .mokobrushes',
   'Importing...': 'Importando...',
   'Import failed': 'Error de importación',
   'Brush Import Failed': 'Error al importar el pincel',
@@ -1080,6 +1082,7 @@ export const ES_BRUSHES: TranslationDictionary = {
   'Imported custom brush': 'Pincel personalizado importado',
   'Imported "{name}"': 'Se importó “{name}”',
   'Imported brush "{name}"': 'Pincel "{name}" importado',
+  'This is not a Moko brush file.': 'No es un archivo de pinceles de Moko.',
   'No brushes were found in this file.': 'No se encontraron pinceles en este archivo.',
   'Imported {count} brushes into "{group}"': '{count} pinceles importados en "{group}"',
   'Imported {count} brushes into "{group}" ({skipped} other tools skipped)':
@@ -1299,6 +1302,7 @@ export const ES_BRUSHES: TranslationDictionary = {
   Stamp: 'Sello',
   'Bristle Ribbon': 'Cinta de cerda',
   'Bristle Hybrid': 'Cerda híbrida',
+  'Oil Stamp': 'Sello al óleo',
   'Primary Tip Shape': 'Forma de la punta principal',
   'Upload Tip': 'Cargar punta',
   'Use Rake Tip': 'Usar punta de rastrillo',
@@ -1984,8 +1988,8 @@ export const ES_BRUSHES: TranslationDictionary = {
   'Your custom brushes and groups will not be affected.':
     'Tus pinceles y grupos personalizados no se verán afectados.',
   'Restored default brushes': 'Pinceles predeterminados restaurados',
-  'No brushes available. Import (.inkb / .sut / .sutg), click New, or restore default brushes.':
-    'No hay pinceles disponibles. Importa uno (.inkb / .sut / .sutg), pulsa Nuevo o restaura los pinceles predeterminados.',
+  'No brushes available. Import (.inkb / .sut / .sutg / .mokobrushes), click New, or restore default brushes.':
+    'No hay pinceles disponibles. Importa uno (.inkb / .sut / .sutg / .mokobrushes), pulsa Nuevo o restaura los pinceles predeterminados.',
   // Liquify targets & Brush Studio tip library
   'Liquify Target Layers': 'Capas afectadas por Licuar',
   'Which layers Liquify warps': 'Qué capas deforma Licuar',
@@ -2028,7 +2032,7 @@ export const ES_BRUSHES: TranslationDictionary = {
   'Live': 'En vivo',
   'Show Sample S-Curve Stroke': 'Mostrar trazo de muestra en S',
   'New Brush': 'Pincel nuevo',
-  'No decoration brushes. Import (.inkb / .sut / .sutg) or click New to add one.': 'No hay pinceles de decoración. Importa uno (.inkb / .sut / .sutg) o haz clic en Nuevo para añadirlo.',
+  'No decoration brushes. Import (.inkb / .sut / .sutg / .mokobrushes) or click New to add one.': 'No hay pinceles de decoración. Importa uno (.inkb / .sut / .sutg / .mokobrushes) o haz clic en Nuevo para añadirlo.',
   'Stabilizer Presets & Pull-String Mode': 'Preajustes del estabilizador y modo de cuerda',
   'Pull': 'Cuerda',
   'Stabilizer Presets & Mode': 'Preajustes y modo del estabilizador',

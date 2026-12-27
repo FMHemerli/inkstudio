@@ -19,6 +19,7 @@ export const JA_BRUSHES: TranslationDictionary = {
   'renderMode::stamp': 'スタンプ',
   'renderMode::bristle-ribbon': '剛毛リボン',
   'renderMode::bristle-hybrid': '剛毛ハイブリッド',
+  'renderMode::oil-stamp': '油彩スタンプ',
 
   'bristleProfile::round': '丸筆',
   'bristleProfile::flat': '平筆',
@@ -38,6 +39,7 @@ export const JA_BRUSHES: TranslationDictionary = {
   'textureMode::Outline': '輪郭',
   'dualBlend::Lin Burn': 'リニア焼込',
   'dualBlend::Col Burn': '焼込カラー',
+  'dualBlend::Col Burn (Solid)': '焼込カラー（濃部保持）',
 
   'mixingMode::Blend': '混色',
   'mixingMode::Running': '色延び',
@@ -1069,8 +1071,8 @@ export const JA_BRUSHES: TranslationDictionary = {
   'Never ask again (can be turned back on in Settings)': '今後確認しない（設定で元に戻せます）',
   'Import Brush': 'ブラシを読み込み',
   'Import Brush...': 'ブラシを読み込み...',
-  'Import Brush (.inkb, .sut, .sutg)': 'ブラシを読み込み (.inkb, .sut, .sutg)',
-  'Drop .inkb / .sut / .sutg': '.inkb / .sut / .sutg をドロップ',
+  'Import Brush (.inkb, .sut, .sutg, .mokobrushes)': 'ブラシを読み込み (.inkb, .sut, .sutg, .mokobrushes)',
+  'Drop .inkb / .sut / .sutg / .mokobrushes': '.inkb / .sut / .sutg / .mokobrushes をドロップ',
   'Importing...': '読み込み中...',
   'Import failed': '読み込みに失敗しました',
   'Brush Import Failed': 'ブラシの読み込みに失敗しました',
@@ -1079,6 +1081,7 @@ export const JA_BRUSHES: TranslationDictionary = {
   'Imported custom brush': 'カスタムブラシを読み込みました',
   'Imported "{name}"': '「{name}」を読み込みました',
   'Imported brush "{name}"': 'ブラシ「{name}」を読み込みました',
+  'This is not a Moko brush file.': 'Mokoのブラシファイルではありません。',
   'No brushes were found in this file.': 'このファイルにブラシが見つかりませんでした。',
   'Imported {count} brushes into "{group}"': '{count} 個のブラシを「{group}」に読み込みました',
   'Imported {count} brushes into "{group}" ({skipped} other tools skipped)':
@@ -1298,6 +1301,7 @@ export const JA_BRUSHES: TranslationDictionary = {
   Stamp: 'スタンプ',
   'Bristle Ribbon': '剛毛リボン',
   'Bristle Hybrid': '剛毛ハイブリッド',
+  'Oil Stamp': '油彩スタンプ',
   'Primary Tip Shape': 'メインブラシ先端',
   'Upload Tip': '先端を読み込み',
   'Use Rake Tip': 'レーキ先端を使用',
@@ -1982,8 +1986,8 @@ export const JA_BRUSHES: TranslationDictionary = {
   'Your custom brushes and groups will not be affected.':
     'カスタムブラシやグループには影響しません。',
   'Restored default brushes': 'デフォルトブラシを復元しました',
-  'No brushes available. Import (.inkb / .sut / .sutg), click New, or restore default brushes.':
-    '利用可能なブラシがありません。インポート（.inkb / .sut / .sutg）、新規作成、またはデフォルトブラシを復元してください。',
+  'No brushes available. Import (.inkb / .sut / .sutg / .mokobrushes), click New, or restore default brushes.':
+    '利用可能なブラシがありません。インポート（.inkb / .sut / .sutg / .mokobrushes）、新規作成、またはデフォルトブラシを復元してください。',
   // Liquify targets & Brush Studio tip library
   'Liquify Target Layers': 'ゆがみの対象レイヤー',
   'Which layers Liquify warps': 'ゆがみをかけるレイヤー',
@@ -2026,7 +2030,7 @@ export const JA_BRUSHES: TranslationDictionary = {
   'Live': 'ライブ',
   'Show Sample S-Curve Stroke': 'S字のサンプルストロークを表示',
   'New Brush': '新規ブラシ',
-  'No decoration brushes. Import (.inkb / .sut / .sutg) or click New to add one.': 'デコレーションブラシがありません。読み込む（.inkb / .sut / .sutg）か、「新規」をクリックして追加してください。',
+  'No decoration brushes. Import (.inkb / .sut / .sutg / .mokobrushes) or click New to add one.': 'デコレーションブラシがありません。読み込む（.inkb / .sut / .sutg / .mokobrushes）か、「新規」をクリックして追加してください。',
   'Stabilizer Presets & Pull-String Mode': '手ブレ補正のプリセットと糸引きモード',
   'Pull': '糸引き',
   'Stabilizer Presets & Mode': '手ブレ補正のプリセットとモード',

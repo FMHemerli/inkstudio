@@ -4068,7 +4068,9 @@ impl WgpuCompositor {
                             0
                         };
                         let ab = overlay.brush_engine.active_brush();
-                        let wet_pad_px = if ab.wet_edge > 0.001 {
+                        let wet_pad_px = if ab.wash().is_some() {
+                            ((ab.wash_radius_px() * scale).ceil() as i32 + 4).clamp(8, max_vp_pad.max(8))
+                        } else if ab.wet_edge > 0.001 {
                             ((ab.wet_edge_radius.clamp(3.0, 32.0) * scale).ceil() as i32 + 4)
                                 .clamp(8, max_vp_pad)
                         } else {
