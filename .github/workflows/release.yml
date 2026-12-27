@@ -178,6 +178,11 @@ jobs:
             }
             Copy-Item -Path $dllPath -Destination (Join-Path $stageDir $dll) -Force
           }
+          # Turns on portable mode: the app keeps its data in `data` next to the exe (src-tauri/src/portable.rs).
+          Set-Content -Path (Join-Path $stageDir 'portable.txt') -Encoding utf8 -Value @(
+            'This file turns on portable mode: Ink Studio keeps settings, brushes and recovery files in the "data" folder next to the program.'
+            'To update, extract the new version over this folder. To back up, close Ink Studio and copy the whole folder.'
+          )
           if (Test-Path 'LICENSE') {
             Copy-Item -Path 'LICENSE' -Destination (Join-Path $stageDir 'LICENSE') -Force
           }

@@ -184,10 +184,8 @@ static ENGINE_LOG_LOCK: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
 pub fn engine_log_path() -> PathBuf {
     #[cfg(target_os = "windows")]
     {
-        if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
-            return PathBuf::from(local_app_data)
-                .join("com.inkstudio.app")
-                .join("engine.log");
+        if let Some(dir) = crate::portable::windows_app_dir() {
+            return dir.join("engine.log");
         }
     }
     // Linux: next to `performance.json` in the XDG data folder, so the log and the GPU crash

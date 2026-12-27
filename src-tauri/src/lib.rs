@@ -21,6 +21,7 @@ mod native_engine;
 mod native_tools;
 mod os_hotkeys;
 mod page_canvas;
+mod portable;
 mod private_fonts;
 mod project;
 mod project_clip_import;
@@ -1011,7 +1012,8 @@ fn take_pending_deep_links() -> Vec<String> {
     deep_link::mark_frontend_ready_and_take_pending()
 }
 
-/// Whether the updater may replace this installation itself: always on Windows; on Linux only
+/// Whether the updater may replace this installation itself: on Windows any copy but a portable
+/// one (the update is an installer, which would set up a second copy elsewhere); on Linux only
 /// an AppImage can (a `.deb` / `.rpm` install belongs to the package manager, so the UI links
 /// to the GitHub release instead). Never on macOS yet: the beta is unsigned and releases carry
 /// no macOS update.
@@ -1027,7 +1029,7 @@ fn can_self_update() -> bool {
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
-        true
+        !portable::is_portable_copy()
     }
 }
 
@@ -3493,6 +3495,8 @@ fn install_crash_panic_hook() {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    // First: decides where every other file of the app lives
+    portable::init();
     native_engine::mark_launch();
     install_crash_panic_hook();
 
@@ -3549,6 +3553,9 @@ pub fn run() {
     let startup_gpu_prefs =
         native_engine::gpu_prefs_from_startup_config(&startup_perf, startup_crash_fallback);
     let startup_vram_budget_bytes = system_perf::resolve_initial_vram_budget_bytes(&startup_perf);
+
+    let mut context = tauri::generate_context!();
+    portable::apply_to_context(&mut context);
 
     let builder = tauri::Builder::default();
 
@@ -4084,7 +4091,7 @@ pub fn run() {
             splash_app_ready,
             macos_menu::sync_macos_menu
         ])
-        .build(tauri::generate_context!())
+        .build(context)
         .expect("error while building tauri application");
 
     app.run(|app_handle, event| {

@@ -296,7 +296,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               {status === 'available' && !canSelfUpdate && (
                 <p className="text-[11px] text-ui-secondary leading-relaxed">
                   {t(
-                    'This copy of Ink Studio is managed by your package manager. Download the new version from GitHub Releases.'
+                    'This copy of Ink Studio does not update itself. Download the new version from GitHub Releases.'
                   )}
                 </p>
               )}

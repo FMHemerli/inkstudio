@@ -503,7 +503,7 @@ export const JA_SETTINGS: TranslationDictionary = {
   'View Update': '詳細を表示',
   'A new version of Ink Studio is available': 'Ink Studio の新しいバージョンがあります',
   'Open GitHub Releases': 'GitHub Releases を開く',
-  'This copy of Ink Studio is managed by your package manager. Download the new version from GitHub Releases.': 'この Ink Studio はパッケージマネージャーで管理されています。新しいバージョンは GitHub Releases からダウンロードしてください。',
+  'This copy of Ink Studio does not update itself. Download the new version from GitHub Releases.': 'この Ink Studio は自動では更新されません。新しいバージョンは GitHub Releases からダウンロードしてください。',
   'View Progress': '進捗を表示',
   'Automatically check for updates on startup': '起動時にアップデートを自動確認する',
   'What\'s New in v{version}': 'v{version} の新機能',

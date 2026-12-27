@@ -504,7 +504,7 @@ export const ES_SETTINGS: TranslationDictionary = {
   'View Update': 'Ver la actualización',
   'A new version of Ink Studio is available': 'Hay una nueva versión de Ink Studio disponible',
   'Open GitHub Releases': 'Abrir GitHub Releases',
-  'This copy of Ink Studio is managed by your package manager. Download the new version from GitHub Releases.': 'Esta copia de Ink Studio la gestiona tu gestor de paquetes. Descarga la nueva versión desde GitHub Releases.',
+  'This copy of Ink Studio does not update itself. Download the new version from GitHub Releases.': 'Esta copia de Ink Studio no se actualiza sola. Descarga la nueva versión desde GitHub Releases.',
   'View Progress': 'Ver el progreso',
   'Automatically check for updates on startup': 'Buscar actualizaciones automáticamente al iniciar',
   'What\'s New in v{version}': 'Novedades de la versión v{version}',

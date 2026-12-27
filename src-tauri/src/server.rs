@@ -4264,10 +4264,8 @@ async fn invite_redirect_handler(
 
 #[cfg(target_os = "windows")]
 fn cloudflared_install_path() -> PathBuf {
-    let local_appdata = std::env::var("LOCALAPPDATA").unwrap_or_else(|_| ".".to_string());
-    PathBuf::from(local_appdata)
-        .join("InkStudio")
-        .join("bin")
+    crate::portable::windows_dir("InkStudio\\bin", "bin")
+        .unwrap_or_else(|| PathBuf::from(".").join("InkStudio").join("bin"))
         .join(CLOUDFLARED_BIN_NAME)
 }
 

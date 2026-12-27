@@ -30,6 +30,7 @@ xattr -cr "/Applications/Ink Studio.app"
 
 - **macOS:** Intel Macs are not supported. CPU mode and time-lapse of the whole window are not available.
 - **Linux:** Wayland and X11, 64-bit. Time-lapse needs `ffmpeg`. If the window is blank or flickers on NVIDIA under Wayland, change `Preferences` → `Performance` → `Interface Renderer (WebKit)`.
+- **Windows, portable:** settings, brushes and recovery files are kept in the `data` folder next to the program. To back up or move to another PC, close Ink Studio and copy the whole folder. To update, extract the new version over the old one.
 - **No supported GPU:** on Windows and Linux the canvas falls back to CPU mode.
 - **Bug reports:** attach the output of `Copy Diagnostics`.
 
