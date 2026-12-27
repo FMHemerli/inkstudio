@@ -27,6 +27,7 @@ import {
   setFrameCel,
 } from './utils/animationEngine';
 import { addCelLayer, createCelFolder, planCelFolder } from './utils/celFolder';
+import { addCelTrack, getAllCelIds, getCelTracksSignature } from './utils/animationTracks';
 import {
   addSymbolDrawing,
   createSymbol,
@@ -138,7 +139,10 @@ function analyzeAnimationTimelineDiff(
   if (!before || !after) return { changed: false, label: '' };
 
   // Playback only moves the playhead: the same objects need no deep comparison
-  if (before.cels !== after.cels && JSON.stringify(before.cels) !== JSON.stringify(after.cels)) {
+  if (
+    (before.cels !== after.cels || before.otherTracks !== after.otherTracks) &&
+    getCelTracksSignature(before) !== getCelTracksSignature(after)
+  ) {
     return { changed: true, label: t('Update Animation Cels') };
   }
   if (before.audioClips !== after.audioClips) {
@@ -285,6 +289,7 @@ export function App() {
           timeline !== null &&
           synced.timeline !== null &&
           synced.timeline.cels === timeline.cels &&
+          synced.timeline.otherTracks === timeline.otherTracks &&
           synced.timeline.audioClips === timeline.audioClips &&
           synced.timeline.camera === timeline.camera &&
           synced.timeline.motions === timeline.motions &&
@@ -303,6 +308,8 @@ export function App() {
                 totalFrames: persistable.totalFrames,
                 loop: persistable.loop,
                 cels: persistable.cels,
+                trackId: persistable.trackId,
+                otherTracks: persistable.otherTracks,
                 audioClips: persistable.audioClips,
                 camera: persistable.camera,
                 motions: persistable.motions,
@@ -422,6 +429,12 @@ export function App() {
     );
   }, [activeAnimationTimeline, applyAnimationLayerChange, layerMgr]);
 
+  const handleAddCelTrack = useCallback(() => {
+    if (!activeAnimationTimeline) return;
+    const change = addCelTrack(layerMgr.layersRef.current, activeAnimationTimeline);
+    if (change) applyAnimationLayerChange(change, t('Add Animation Track'));
+  }, [activeAnimationTimeline, applyAnimationLayerChange, layerMgr]);
+
   const handleAddAnimationCel = useCallback(
     (frameIndex: number, options?: { silent?: boolean }) => {
       const beforeLayers = layerMgr.layersRef.current;
@@ -455,7 +468,7 @@ export function App() {
         ? t('Split Cel at Frame {n}', { n: targetFrame + 1 })
         : t('Add Cel Frame {n}', { n: targetFrame + 1 });
 
-      if (useUiStore.getState().appSettings.groupAnimationCels) {
+      if (useUiStore.getState().appSettings.groupAnimationCels || baseTl.trackId) {
         const layers = addCelLayer(beforeLayers, newCelLayer, planCelFolder(beforeLayers, baseTl));
         applyAnimationLayerChange(
           { layers, timeline: nextTl, activeLayerId: newLayerId },
@@ -591,7 +604,7 @@ export function App() {
           newLayerId,
           t('Cel Frame {n}', { n: insertedFrameNum })
         );
-        if (useUiStore.getState().appSettings.groupAnimationCels) {
+        if (useUiStore.getState().appSettings.groupAnimationCels || beforeTl.trackId) {
           const folder = planCelFolder(beforeLayers, beforeTl);
           applyAnimationLayerChange(
             {
@@ -703,7 +716,7 @@ export function App() {
       // the Background paper layer), delete it from the layer stack so it doesn't stay
       // orphaned and permanently visible at 100% opacity across all frames.
       const stillReferencedElsewhere = Boolean(
-        removedCelId && Object.values(nextTl.cels).includes(removedCelId)
+        removedCelId && getAllCelIds(nextTl).has(removedCelId)
       );
       const removedLayer = removedCelId
         ? beforeLayers.find((l) => l.id === removedCelId)
@@ -715,6 +728,12 @@ export function App() {
           removedLayer.name.trim().toLowerCase() !== 'background' &&
           beforeLayers.length > 1
       );
+      // The engine refuses to delete a locked layer, so the cel has to stay too
+      const lockReason = shouldRemoveLayer ? getEffectiveLockReason(beforeLayers, removedCelId) : null;
+      if (lockReason) {
+        showToast(lockReason === 'group' ? t('Group is locked') : t('Layer is locked'));
+        return;
+      }
 
       let nextLayers = beforeLayers;
       let nextActiveLayerId = beforeActiveLayerId;
@@ -1300,6 +1319,7 @@ export function App() {
     addAdjustmentLayer: layerMgr.addAdjustmentLayer,
     updateAdjustmentData: layerMgr.updateAdjustmentData,
     updateLayerStyles: layerMgr.updateLayerStyles,
+    previewLayerStyles: layerMgr.previewLayerStyles,
     fillScreentoneSelection: layerMgr.fillScreentoneSelection,
     applyExpressionColorOfPreview: layerMgr.applyExpressionColorOfPreview,
     applyLayerColorPermanently: layerMgr.applyLayerColorPermanently,
@@ -2516,11 +2536,12 @@ export function App() {
         } else if (!frameHasValidCel) {
           const activeId = layerMgr.activeLayerId;
           const activeLayerObj = layerMgr.activeLayer;
-          const isHiddenOtherCel = Object.values(activeAnimationTimeline.cels).includes(activeId);
+          const isHiddenOtherCel = getAllCelIds(activeAnimationTimeline).has(activeId);
           if (
             !activeLayerObj ||
             isHiddenOtherCel ||
             isLayerEffectivelyLocked(layerMgr.layersRef.current, activeId) ||
+            activeLayerObj.type === 'folder' ||
             isBackgroundLayerId(activeId)
           ) {
             handleAddAnimationCel(activeAnimationTimeline.currentFrame, { silent: true });
@@ -2940,6 +2961,7 @@ export function App() {
       onAnimationCelAction: handleAnimationCelAction,
       onSymbolAction: handleSymbolAction,
       onCollectCels: handleCollectCels,
+      onAddCelTrack: handleAddCelTrack,
       onDeleteAnimationCel: handleDeleteAnimationCel,
       onSelectCelLayer: layerMgr.setActiveLayerId,
       onRenameCelLayer: collab.handleRenameLayer,
@@ -3002,6 +3024,7 @@ export function App() {
       handleAnimationCelAction,
       handleSymbolAction,
       handleCollectCels,
+      handleAddCelTrack,
       handleDeleteAnimationCel,
     ]
   );
@@ -3224,6 +3247,7 @@ export function App() {
         handleFilterClose={tonalActions.handleFilterClose}
         handleApplyAdjustment={tonalActions.handleApplyAdjustment}
         handleApplyLayerStyles={tonalActions.handleApplyLayerStyles}
+        handlePreviewLayerStyles={tonalActions.handlePreviewLayerStyles}
         handleConfirmTone={tonalActions.handleConfirmTone}
         isHostModalOpen={collab.isHostModalOpen}
         setIsHostModalOpen={collab.setIsHostModalOpen}

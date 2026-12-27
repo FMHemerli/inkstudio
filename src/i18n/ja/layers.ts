@@ -393,6 +393,7 @@ export const JA_LAYERS: TranslationDictionary = {
   'Flip Vertical': '上下反転',
   'Reset Transform': '変形をリセット',
   'Fit to Canvas': 'キャンバスに合わせる',
+  'Drag a corner to scale, Shift keeps proportions, Ctrl+drag a corner to distort': '角をドラッグで拡大縮小、Shiftで縦横比を維持、Ctrl+ドラッグで角を自由に変形',
   'Fill Canvas': 'キャンバスいっぱいに配置',
   'Transformed Dimensions (px)': '変形後のサイズ (px)',
   'Grid': 'グリッド',

@@ -98,10 +98,10 @@ export function useLayerPropertiesAndMasks(
     new Map()
   );
   // FIFO async chain so rapid preview -> preview -> commit IPCs never reorder in Rust.
-  const blendSyncChainRef = useRef<Promise<unknown> | null>(null);
+  const previewSyncChainRef = useRef<Promise<unknown> | null>(null);
 
-  const enqueueBlendSync = useCallback((task: () => Promise<unknown> | void) => {
-    const prev = blendSyncChainRef.current;
+  const enqueuePreviewSync = useCallback((task: () => Promise<unknown> | void) => {
+    const prev = previewSyncChainRef.current;
     if (!prev) {
       let result: Promise<unknown> | void;
       try {
@@ -113,11 +113,11 @@ export function useLayerPropertiesAndMasks(
         const tracked = (result as Promise<unknown>)
           .catch(() => {})
           .finally(() => {
-            if (blendSyncChainRef.current === tracked) {
-              blendSyncChainRef.current = null;
+            if (previewSyncChainRef.current === tracked) {
+              previewSyncChainRef.current = null;
             }
           });
-        blendSyncChainRef.current = tracked;
+        previewSyncChainRef.current = tracked;
       }
       return;
     }
@@ -125,11 +125,11 @@ export function useLayerPropertiesAndMasks(
       .then(() => task())
       .catch(() => {})
       .finally(() => {
-        if (blendSyncChainRef.current === next) {
-          blendSyncChainRef.current = null;
+        if (previewSyncChainRef.current === next) {
+          previewSyncChainRef.current = null;
         }
       });
-    blendSyncChainRef.current = next;
+    previewSyncChainRef.current = next;
   }, []);
 
   const setBlendMode = useCallback(
@@ -161,7 +161,7 @@ export function useLayerPropertiesAndMasks(
           layersRef.current = next;
           setLayers(next);
           if (docId) {
-            enqueueBlendSync(() =>
+            enqueuePreviewSync(() =>
               updateNativeLayer(docId, id, {
                 blendMode,
                 recordHistory: false,
@@ -184,7 +184,7 @@ export function useLayerPropertiesAndMasks(
             layersRef.current = next;
             setLayers(next);
             if (docId) {
-              enqueueBlendSync(() =>
+              enqueuePreviewSync(() =>
                 updateNativeLayer(docId, id, {
                   blendMode,
                   recordHistory: false,
@@ -203,7 +203,7 @@ export function useLayerPropertiesAndMasks(
         if (docId) {
           // Restore Rust baseline to pre-preview mode without history, then apply final mode
           // with `recordHistory: true` so Undo restores `originalMode` cleanly in one step.
-          enqueueBlendSync(async () => {
+          enqueuePreviewSync(async () => {
             await updateNativeLayer(docId, id, {
               blendMode: originalMode,
               recordHistory: false,
@@ -224,7 +224,7 @@ export function useLayerPropertiesAndMasks(
       layersRef.current = next;
       setLayers(next);
       if (docId) {
-        enqueueBlendSync(() =>
+        enqueuePreviewSync(() =>
           updateNativeLayer(docId, id, {
             blendMode,
             recordHistory: true,
@@ -234,7 +234,7 @@ export function useLayerPropertiesAndMasks(
         );
       }
     },
-    [activeSessionIdRef, enqueueBlendSync, layersRef, setLayers]
+    [activeSessionIdRef, enqueuePreviewSync, layersRef, setLayers]
   );
 
   const toggleLock = useCallback(
@@ -602,25 +602,78 @@ export function useLayerPropertiesAndMasks(
     [activeSessionIdRef, layersRef, setLayers]
   );
 
+  // Styles the layer had before the Layer Style dialog started to preview others
+  const stylesPreviewRef = useRef<{
+    docId: string | null;
+    layerId: string;
+    original: LayerStyles | undefined;
+    latest: LayerStyles | undefined;
+  } | null>(null);
+
+  const setStylesInState = useCallback(
+    (id: string, styles: LayerStyles | undefined) => {
+      const next = layersRef.current.map((l) => (l.id === id ? { ...l, styles } : l));
+      layersRef.current = next;
+      setLayers(next);
+    },
+    [layersRef, setLayers]
+  );
+
+  /** Shows `styles` on the canvas without an Undo entry; `null` brings back the ones from before. */
+  const previewLayerStyles = useCallback(
+    (id: string | undefined, styles: LayerStyles | null) => {
+      const docId = activeSessionIdRef.current;
+      let preview = stylesPreviewRef.current;
+      if (preview && (preview.docId !== docId || (id && preview.layerId !== id))) preview = null;
+      if (!preview) {
+        const prev = layersRef.current;
+        const target = prev.find((l) => l.id === id);
+        if (!styles || !target || isFolderLikeLayer(target) || isLayerEffectivelyLocked(prev, target.id)) return;
+        preview = { docId, layerId: target.id, original: target.styles, latest: undefined };
+      }
+      stylesPreviewRef.current = styles ? preview : null;
+      const shown = styles ?? preview.original;
+      preview.latest = shown;
+      const { layerId } = preview;
+      setStylesInState(layerId, shown);
+      if (!docId) return;
+      const current = preview;
+      enqueuePreviewSync(() => {
+        // A newer change is already waiting
+        if (current.latest !== shown) return;
+        return updateNativeLayer(docId, layerId, { styles: shown ?? {}, recordHistory: false });
+      });
+    },
+    [activeSessionIdRef, enqueuePreviewSync, layersRef, setStylesInState]
+  );
+
   const updateLayerStyles = useCallback(
     (id: string, styles: LayerStyles) => {
       const prev = layersRef.current;
       const target = prev.find((l) => l.id === id);
       if (!target || isFolderLikeLayer(target) || isLayerEffectivelyLocked(prev, id)) return;
-      const next = prev.map((l) => (l.id === id ? { ...l, styles } : l));
-      layersRef.current = next;
-      setLayers(next);
       const docId = activeSessionIdRef.current;
-      if (docId) {
-        void updateNativeLayer(docId, id, {
+      const preview = stylesPreviewRef.current;
+      stylesPreviewRef.current = null;
+      setStylesInState(id, styles);
+      if (!docId) return;
+      enqueuePreviewSync(async () => {
+        // Undo has to bring back the styles from before the preview
+        if (preview && preview.docId === docId && preview.layerId === id) {
+          await updateNativeLayer(docId, id, {
+            styles: preview.original ?? {},
+            recordHistory: false,
+          });
+        }
+        await updateNativeLayer(docId, id, {
           styles,
           recordHistory: true,
           historyLabel: t('Layer Styles'),
           coalesceKey: `styles:${id}`,
         });
-      }
+      });
     },
-    [activeSessionIdRef, layersRef, setLayers]
+    [activeSessionIdRef, enqueuePreviewSync, layersRef, setStylesInState]
   );
 
   return {
@@ -640,5 +693,6 @@ export function useLayerPropertiesAndMasks(
     addAdjustmentLayer,
     updateAdjustmentData,
     updateLayerStyles,
+    previewLayerStyles,
   };
 }

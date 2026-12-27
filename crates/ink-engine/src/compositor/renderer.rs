@@ -1445,6 +1445,7 @@ impl CompositorPipelines {
 
     fn get_layer_tile_blend(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
         self.layer_tile_blend.get_or_init(|| {
+            let _stall = crate::shader_stall::compiling("layer_tile_blend");
             let layer_tile_wgsl = build_layer_tile_shader_wgsl();
             let layer_tile_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("ink-comp-layer-tile-shader"),
@@ -1485,6 +1486,7 @@ impl CompositorPipelines {
 
     fn get_layer_tile_atop(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
         self.layer_tile_atop.get_or_init(|| {
+            let _stall = crate::shader_stall::compiling("layer_tile_atop");
             let layer_tile_wgsl = build_layer_tile_shader_wgsl();
             let layer_tile_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("ink-comp-layer-tile-shader"),
@@ -1525,6 +1527,7 @@ impl CompositorPipelines {
 
     fn get_blit_blend(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
         self.blit_blend.get_or_init(|| {
+            let _stall = crate::shader_stall::compiling("blit_blend");
             let blit_wgsl = build_blit_shader_wgsl();
             let blit_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("ink-comp-blit-shader"),
@@ -1548,6 +1551,7 @@ impl CompositorPipelines {
 
     fn get_blit_atop(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
         self.blit_atop.get_or_init(|| {
+            let _stall = crate::shader_stall::compiling("blit_atop");
             let blit_wgsl = build_blit_shader_wgsl();
             let blit_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("ink-comp-blit-shader"),
@@ -1571,6 +1575,7 @@ impl CompositorPipelines {
 
     fn get_clear_rect_r16f(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
         self.clear_rect_r16f.get_or_init(|| {
+            let _stall = crate::shader_stall::compiling("clear_rect_r16f");
             let clear_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("ink-comp-clear-shader"),
                 source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(CLEAR_SURFACE_WGSL)),
@@ -1610,6 +1615,7 @@ impl CompositorPipelines {
 
     fn get_adjustment(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
         self.adjustment.get_or_init(|| {
+            let _stall = crate::shader_stall::compiling("adjustment");
             let adjustment_wgsl = build_adjustment_shader_wgsl();
             let adjustment_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("ink-comp-adjustment-shader"),
@@ -1633,6 +1639,7 @@ impl CompositorPipelines {
 
     fn get_separable_blur(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
         self.separable_blur.get_or_init(|| {
+            let _stall = crate::shader_stall::compiling("separable_blur");
             let blur_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("ink-comp-blur-pl"),
                 bind_group_layouts: &[Some(&self.blur_bgl)],
@@ -1655,6 +1662,7 @@ impl CompositorPipelines {
 
     fn get_stroke_sdf_horiz(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
         self.stroke_sdf_horiz.get_or_init(|| {
+            let _stall = crate::shader_stall::compiling("stroke_sdf_horiz");
             let blur_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("ink-comp-blur-pl"),
                 bind_group_layouts: &[Some(&self.blur_bgl)],
@@ -1677,6 +1685,7 @@ impl CompositorPipelines {
 
     fn get_stroke_sdf_vert(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
         self.stroke_sdf_vert.get_or_init(|| {
+            let _stall = crate::shader_stall::compiling("stroke_sdf_vert");
             let blur_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("ink-comp-blur-pl"),
                 bind_group_layouts: &[Some(&self.blur_bgl)],
@@ -1699,6 +1708,7 @@ impl CompositorPipelines {
 
     fn get_layer_styles(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
         self.layer_styles.get_or_init(|| {
+            let _stall = crate::shader_stall::compiling("layer_styles");
             let styles_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("ink-comp-styles-shader"),
                 source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(LAYER_STYLES_COMPOSITE_WGSL)),
@@ -1721,6 +1731,7 @@ impl CompositorPipelines {
 
     fn get_frame_poly(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
         self.frame_poly.get_or_init(|| {
+            let _stall = crate::shader_stall::compiling("frame_poly");
             let frame_poly_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("ink-comp-frame-poly-shader"),
                 source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(FRAME_POLY_SHADER_WGSL)),
@@ -1769,6 +1780,7 @@ impl CompositorPipelines {
 
     fn get_live_dab_paint(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
         self.live_dab_paint.get_or_init(|| {
+            let _stall = crate::shader_stall::compiling("live_dab_paint");
             let live_dab_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("ink-comp-live-dab-shader"),
                 source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(LIVE_DAB_VIEWPORT_WGSL)),
@@ -1834,6 +1846,7 @@ impl CompositorPipelines {
 
     fn get_sparse_stroke_project(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
         self.sparse_stroke_project.get_or_init(|| {
+            let _stall = crate::shader_stall::compiling("sparse_stroke_project");
             let sparse_stroke_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("ink-comp-sparse-stroke-shader"),
                 source: wgpu::ShaderSource::Wgsl(Cow::Owned(sparse_stroke_project_wgsl())),
@@ -1904,6 +1917,7 @@ impl CompositorPipelines {
 
     fn get_sparse_mask_project(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
         self.sparse_mask_project.get_or_init(|| {
+            let _stall = crate::shader_stall::compiling("sparse_mask_project");
             let sparse_mask_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("ink-comp-sparse-mask-shader"),
                 source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(SPARSE_MASK_PROJECT_WGSL)),
@@ -1974,6 +1988,7 @@ impl CompositorPipelines {
 
     fn get_live_stroke_merge(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
         self.live_stroke_merge.get_or_init(|| {
+            let _stall = crate::shader_stall::compiling("live_stroke_merge");
             let live_merge_wgsl = build_live_stroke_merge_wgsl();
             let live_merge_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("ink-comp-live-merge-shader"),
@@ -1999,6 +2014,7 @@ impl CompositorPipelines {
     /// one full-screen draw (replaces merge -> ActiveUnit, below copy, unit blit, above blit).
     fn get_live_stroke_fused(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
         self.live_stroke_fused.get_or_init(|| {
+            let _stall = crate::shader_stall::compiling("live_stroke_fused");
             let wgsl = build_live_stroke_merge_wgsl();
             let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("ink-comp-live-fused-shader"),
@@ -2023,6 +2039,7 @@ impl CompositorPipelines {
 
     fn get_impasto_height_project(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
         self.impasto_height_project.get_or_init(|| {
+            let _stall = crate::shader_stall::compiling("impasto_height_project");
             let impasto_proj_pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("ink-comp-impasto-proj-pl"),
                 bind_group_layouts: &[Some(&self.impasto_proj_bgl)],
@@ -2093,6 +2110,7 @@ impl CompositorPipelines {
 
     fn get_impasto_lighting(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
         self.impasto_lighting.get_or_init(|| {
+            let _stall = crate::shader_stall::compiling("impasto_lighting");
             let impasto_light_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("ink-comp-impasto-light-shader"),
                 source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(IMPASTO_LIGHTING_WGSL)),
@@ -2115,6 +2133,7 @@ impl CompositorPipelines {
 
     fn get_present_rgba8(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
         self.present_rgba8.get_or_init(|| {
+            let _stall = crate::shader_stall::compiling("present_rgba8");
             let present_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
                 label: Some("ink-comp-present-shader"),
                 source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(VIEWPORT_PRESENT_WGSL)),
@@ -2137,7 +2156,7 @@ impl CompositorPipelines {
     }
 
     /// Compiles only the two compositor pipelines EVERY live brush stroke uses (sparse stroke
-    /// projection + live stroke merge), so background prewarm can make the first stroke after
+    /// projection + fused live pass), so background prewarm can make the first stroke after
     /// launch freeze-free before spending seconds (tens of seconds on WARP) on the rest.
     pub(crate) fn prewarm_live_stroke_pipelines(
         &self,
@@ -2146,7 +2165,13 @@ impl CompositorPipelines {
     ) -> bool {
         let steps: [&dyn Fn(); 2] = [
             &|| { let _ = self.get_sparse_stroke_project(device); },
-            &|| { let _ = self.get_live_stroke_merge(device); },
+            &|| {
+                if live_fused_enabled() {
+                    let _ = self.get_live_stroke_fused(device);
+                } else {
+                    let _ = self.get_live_stroke_merge(device);
+                }
+            },
         ];
         for step in steps {
             if !should_continue() {
@@ -2168,11 +2193,15 @@ impl CompositorPipelines {
         // Compile sequentially on the caller's 8 MB low-priority prewarm thread instead of fanning
         // out across global 2 MB Rayon threads (prevents AMD `amdxc64.dll` / FXC stack overflows
         // and concurrent driver PSO compilation crashes during cold launch).
-        let steps: [&dyn Fn(); 12] = [
-            &|| { let _ = self.get_sparse_stroke_project(device); },
+        //
+        // Every pipeline a document can need belongs here: one that is missing is compiled on the
+        // render thread by the first frame that uses it, and the canvas freezes meanwhile
+        // (`crate::shader_stall` reports it).
+        let steps: [&dyn Fn(); 16] = [
+            // Opening a document with blend modes needs this one first.
+            &|| { let _ = self.get_layer_tile_blend(device); },
             &|| { let _ = self.get_live_stroke_merge(device); },
             &|| { let _ = self.get_sparse_mask_project(device); },
-            &|| { let _ = self.get_layer_tile_blend(device); },
             &|| { let _ = self.get_layer_tile_atop(device); },
             &|| { let _ = self.get_present_rgba8(device); },
             &|| { let _ = self.get_blit_blend(device); },
@@ -2181,6 +2210,11 @@ impl CompositorPipelines {
             &|| { let _ = self.get_impasto_height_project(device); },
             &|| { let _ = self.get_impasto_lighting(device); },
             &|| { let _ = self.get_adjustment(device); },
+            &|| { let _ = self.get_frame_poly(device); },
+            &|| { let _ = self.get_layer_styles(device); },
+            &|| { let _ = self.get_separable_blur(device); },
+            &|| { let _ = self.get_stroke_sdf_horiz(device); },
+            &|| { let _ = self.get_stroke_sdf_vert(device); },
         ];
         for step in steps {
             if !should_continue() {
