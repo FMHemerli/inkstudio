@@ -172,6 +172,7 @@ function getCommandIcon(cmd: CommandDefinition): React.ReactNode {
     case 'view.perspectiveSnap':
       return <Ruler className={KEYCAP_ICON_CLS} />;
     case 'view.grid':
+    case 'view.compositionGuides':
       return <Grid3x3 className={KEYCAP_ICON_CLS} />;
     case 'view.rotateLeft':
     case 'view.resetRotation':

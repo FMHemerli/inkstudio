@@ -5,6 +5,7 @@ import { StraightRulerOverlay } from '../StraightRulerOverlay';
 import { PerspectiveRulerOverlay } from '../PerspectiveRulerOverlay';
 import { SymmetryRulerOverlay } from '../SymmetryRulerOverlay';
 import { CanvasGridOverlay } from '../CanvasGridOverlay';
+import { CompositionGuidesOverlay } from '../CompositionGuidesOverlay';
 import { PrintGuidesOverlay } from '../PrintGuidesOverlay';
 import { CanvasTipCaptureOverlay } from '../CanvasTipCaptureOverlay';
 import { notifyOccludersDirty } from '../focus/focusHudUtils';
@@ -622,6 +623,17 @@ export const CanvasViewportHud: React.FC<CanvasViewportHudProps> = ({
     <>
       {/* Non-destructive canvas grid guide (View > Grid) */}
       <CanvasGridOverlay
+        dimensions={dimensions}
+        livePan={livePan}
+        liveZoom={liveZoom}
+        liveRotation={liveRotation}
+        liveFlipX={liveFlipX}
+        liveFlipY={liveFlipY}
+        navigation={navigation}
+      />
+
+      {/* Non-destructive composition guide (View > Composition Guides) */}
+      <CompositionGuidesOverlay
         dimensions={dimensions}
         livePan={livePan}
         liveZoom={liveZoom}

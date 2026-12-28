@@ -395,6 +395,7 @@ export const JA_SETTINGS: TranslationDictionary = {
   'Toggle interactive straight ruler overlay': '直線定規オーバーレイの表示を切り替え',
   'Toggle Perspective Ruler': 'パース定規の表示切替',
   'Add or toggle 2-point perspective ruler': '2点透視パース定規を追加または表示切替',
+  'Toggle Composition Guides': '構図ガイドの表示切替',
   'Toggle Perspective Snapping': 'パース定規へのスナップ切替',
   'Enable or disable brush snapping to perspective guides':
     'パース定規ガイドへのブラシスナップを有効／無効化',

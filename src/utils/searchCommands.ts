@@ -179,6 +179,7 @@ const COMMAND_KEYWORDS: Record<string, string[]> = {
   'view-value-check': ['grayscale', 'black and white', 'bw', 'tone check', 'luminance'],
   'view-proof-colors': ['cmyk', 'soft proof', 'print'],
   'view-straight-ruler': ['line guide', 'ruler'],
+  'view-composition-toggle': ['thirds', 'golden', 'fibonacci', 'spiral', 'phi', 'overlay'],
   'window-toggle-palettes': ['focus mode', 'fullscreen', 'hide ui', 'zen'],
   'filter-gaussian-blur': ['soften', 'smooth', 'blur'],
   'filter-unsharp-mask': ['sharpen', 'crisp', 'detail'],

@@ -30,6 +30,12 @@ import {
   subscribeCanvasGrid,
   updateCanvasGrid,
 } from '../utils/canvasGrid';
+import {
+  SPIRAL_CORNERS,
+  SPIRAL_FITS,
+  SpiralCorner,
+  SpiralFit,
+} from '../utils/compositionGuides';
 import { projectManager } from '../services/projectManager';
 import { projectStoreActions, useProjectStore } from '../stores/useProjectStore';
 import { isTauriDesktop } from '../utils/osFileOpen';
@@ -52,6 +58,7 @@ import {
   toolStoreActions,
   uiStoreActions,
   useDocumentStore,
+  selectCompositionGuides,
   selectActiveSubToolPresetId,
   useToolStore,
   useUiStore,
@@ -182,6 +189,19 @@ export interface UseAppMenuSectionsParams {
   handleToggleTimelapseRecording?: () => void;
   showToast: (msg: string) => void;
 }
+
+const SPIRAL_CORNER_LABELS: Record<SpiralCorner, string> = {
+  'top-left': 'Top Left',
+  'top-right': 'Top Right',
+  'bottom-right': 'Bottom Right',
+  'bottom-left': 'Bottom Left',
+};
+
+const SPIRAL_FIT_LABELS: Record<SpiralFit, string> = {
+  stretch: 'Golden Spiral: Stretch to Canvas',
+  width: 'Golden Spiral: Fit Width',
+  height: 'Golden Spiral: Fit Height',
+};
 
 export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSection[] {
   const {
@@ -330,6 +350,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
   const hasProject = useProjectStore((s) => s.project !== null);
   const showPrintGuides = useProjectStore((s) => s.showPrintGuides);
   useEffect(() => subscribeCanvasGrid(setCanvasGrid), []);
+  const compositionGuides = useDocumentStore(selectCompositionGuides);
   const visiblePanels = useMemo(() => listVisiblePanelIds(workspaceLayout), [workspaceLayout]);
   const [symmetryRuler, updateSymmetryRuler] = useSymmetryRulerState();
   const isSymmetryActive = symmetryRuler.enabled && symmetryRuler.mode !== 'off';
@@ -1918,6 +1939,61 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
                 prev ? { ...prev, snapEnabled: !prev.snapEnabled } : null
               ),
           },
+          {
+            id: 'view-composition-submenu',
+            label: t('Composition Guides'),
+            checked: compositionGuides.visible,
+            disabled: !hasOpenDocument,
+            submenu: [
+              {
+                id: 'view-composition-toggle',
+                label: t('Show Composition Guides'),
+                shortcut: sc('view.compositionGuides'),
+                checked: compositionGuides.visible,
+                onClick: () => void documentStoreActions.toggleCompositionGuides(),
+              },
+              { id: 'view-composition-div-grids', label: '', divider: true },
+              {
+                id: 'view-composition-thirds',
+                label: t('Rule of Thirds'),
+                checked: compositionGuides.type === 'thirds',
+                onClick: () =>
+                  documentStoreActions.updateCompositionGuides({ visible: true, type: 'thirds' }),
+              },
+              {
+                id: 'view-composition-golden',
+                label: t('Golden Ratio'),
+                checked: compositionGuides.type === 'golden',
+                onClick: () =>
+                  documentStoreActions.updateCompositionGuides({ visible: true, type: 'golden' }),
+              },
+              { id: 'view-composition-div-spiral', label: '', divider: true },
+              ...SPIRAL_CORNERS.map((corner) => ({
+                id: `view-composition-spiral-${corner}`,
+                label: t('Golden Spiral: {corner}', { corner: t(SPIRAL_CORNER_LABELS[corner]) }),
+                checked:
+                  compositionGuides.type === 'spiral' && compositionGuides.spiral.corner === corner,
+                onClick: () =>
+                  documentStoreActions.updateCompositionGuides({
+                    visible: true,
+                    type: 'spiral',
+                    spiral: { corner },
+                  }),
+              })),
+              { id: 'view-composition-div-spiral-fit', label: '', divider: true },
+              ...SPIRAL_FITS.map((fit) => ({
+                id: `view-composition-spiral-fit-${fit}`,
+                label: t(SPIRAL_FIT_LABELS[fit]),
+                checked: compositionGuides.type === 'spiral' && compositionGuides.spiral.fit === fit,
+                onClick: () =>
+                  documentStoreActions.updateCompositionGuides({
+                    visible: true,
+                    type: 'spiral',
+                    spiral: { fit },
+                  }),
+              })),
+            ],
+          },
           { id: 'view-div-soft-proof', label: '', divider: true },
           {
             id: 'view-proof-setup',
@@ -2322,6 +2398,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
       activeSavedWorkspaceId,
       addLayerMask,
       canvasGrid,
+      compositionGuides,
       showSelectionOutline,
       hasProject,
       showPrintGuides,

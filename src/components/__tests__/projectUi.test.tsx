@@ -14,6 +14,7 @@ import { ModalHost, ModalHostProps } from '../ModalHost';
 import { PageNumbersModal } from '../PageNumbersModal';
 import { NewProjectModal } from '../NewProjectModal';
 import { PagesPanel } from '../PagesPanel';
+import { CompositionGuidesOverlay } from '../CompositionGuidesOverlay';
 import { PrintGuidesOverlay } from '../PrintGuidesOverlay';
 
 // Minimal DOM shim matching the repo's node-environment React test setup
@@ -872,5 +873,70 @@ describe('PrintGuidesOverlay', () => {
     documentStoreActions.commitDocumentState({ documents: [tab('other')], activeDocumentId: 'tab-other' });
     await render(overlay);
     expect(boxes()).toEqual([]);
+  });
+});
+
+describe('CompositionGuidesOverlay', () => {
+  const overlay = (
+    <CompositionGuidesOverlay
+      dimensions={{ width: 900, height: 600, dpi: 100 }}
+      livePan={{ x: 0, y: 0 }}
+      liveZoom={1}
+      liveRotation={0}
+      liveFlipX={false}
+      liveFlipY={false}
+    />
+  );
+  const guides = () =>
+    container
+      .all((el) => (el.getAttribute('data-testid') ?? '').startsWith('composition-guides-'))
+      .map((el) => el.getAttribute('data-testid'));
+  const path = (testId: string) =>
+    container
+      .all((el) => el.getAttribute('data-testid') === testId)[0]
+      .all((el) => el.nodeName === 'PATH')[0]
+      .getAttribute('d');
+
+  it('draws the guide of the active tab only', async () => {
+    documentStoreActions.commitDocumentState({
+      documents: [tab('g1'), tab('g2')],
+      activeDocumentId: 'tab-g1',
+    });
+    useDocumentStore.setState({ compositionGuides: {} });
+    await render(overlay);
+    expect(guides()).toEqual([]);
+
+    await act(async () => void documentStoreActions.toggleCompositionGuides());
+    expect(guides()).toEqual(['composition-guides-overlay', 'composition-guides-thirds']);
+    expect(path('composition-guides-thirds')).toBe('M300 0V600M600 0V600M0 200H900M0 400H900');
+
+    await act(async () => void documentStoreActions.updateCompositionGuides({ type: 'golden' }));
+    expect(guides()).toEqual(['composition-guides-overlay', 'composition-guides-golden']);
+
+    await act(async () => void documentStoreActions.updateCompositionGuides({ type: 'spiral' }));
+    expect(guides()).toEqual([
+      'composition-guides-overlay',
+      'composition-guides-squares',
+      'composition-guides-spiral',
+    ]);
+    expect(path('composition-guides-spiral')).toMatch(/^M0 0A/);
+
+    // Each tab has a guide of its own.
+    const switchTo = (id: string) =>
+      act(async () => documentStoreActions.commitDocumentState({ activeDocumentId: id }));
+    await switchTo('tab-g2');
+    expect(guides()).toEqual([]);
+    await switchTo('tab-g1');
+    expect(guides()).toHaveLength(3);
+
+    // The canvas resize tool has guides of its own on the crop box: the tab's guide steps aside.
+    await act(async () => uiStoreActions.setResizeCanvasModalOpen(true));
+    expect(guides()).toEqual([]);
+    await act(async () => uiStoreActions.setResizeCanvasModalOpen(false));
+    expect(guides()).toHaveLength(3);
+    // Back on screen, the guide is placed on the canvas again without waiting for a camera move.
+    expect(
+      container.all((el) => (el.getAttribute('transform') ?? '').startsWith('matrix('))
+    ).toHaveLength(1);
   });
 });
