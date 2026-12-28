@@ -21,6 +21,26 @@ export function isBackgroundLayerId(id: string): boolean {
   return id === 'layer-bg' || id.startsWith('layer-bg');
 }
 
+export function layerHasMask(layer: LayerItem | null | undefined): boolean {
+  return Boolean(
+    layer &&
+      (layer.hasMask ||
+        layer.maskCanvas ||
+        layer.maskEnabled !== undefined ||
+        layer.maskThumbnailUrl)
+  );
+}
+
+export function isMaskEditTargetActive(
+  activeEditTarget: 'layer' | 'mask',
+  activeLayer: LayerItem | null | undefined,
+  selectedLayerIds?: readonly string[]
+): boolean {
+  if (activeEditTarget !== 'mask') return false;
+  if (selectedLayerIds && selectedLayerIds.length > 1) return false;
+  return layerHasMask(activeLayer);
+}
+
 // Helper to generate the next collaborative layer name (e.g. "Artist 1", "Artist 2", "Alex 1")
 export function getNextCollabLayerName(username: string, layers: LayerItem[]): string {
   const cleanName = (username || 'User').trim();

@@ -953,3 +953,166 @@ fn test_failed_text_commit_changes_nothing() {
     assert_eq!(text_state(&doc), old);
     assert!(doc.commit_text_layer("art", "new".to_string(), text, &[], None).is_err());
 }
+
+#[test]
+fn test_clear_layer_mask_clears_to_zero_with_undo_collab_locks_and_selection() {
+    use crate::collab::{diff_layer_pixels, probe_layer_pixels};
+    use crate::selection::{fill_selection_mask, select_rect, MaskFillRegion, SelectionCombineMode};
+    use crate::tiles::{TileCoord, TileData, TileFormat, TileKind, TILE_SIZE};
+
+    let mut doc = Document::new_blank(
+        "doc-mask-clear",
+        "Mask Clear",
+        CanvasDimensions {
+            width: 64,
+            height: 64,
+            dpi: 72,
+        },
+        CanvasColorMode::Color,
+        "#ffffff",
+        60.0,
+        20,
+    );
+    let layer_id = doc.active_layer_id.clone().unwrap();
+
+    // Paint a raster pixel so we can verify layer pixels remain untouched
+    let red = vec![220, 40, 40, 255];
+    doc.layer_mut(&layer_id)
+        .unwrap()
+        .grid
+        .write_rgba8_rect(&red, RectI32::new(10, 10, 1, 1), 128, None)
+        .unwrap();
+
+    // Add reveal-all mask (default = 255) and also place an off-canvas sparse mask tile
+    doc.add_layer_mask(&layer_id, 255, false).unwrap();
+    {
+        let node = doc.layer_mut(&layer_id).unwrap();
+        node.grid
+            .write_mask8_rect(&vec![128u8; 4], RectI32::new(2, 2, 2, 2), None)
+            .unwrap();
+        let off_tile = TileData::from_raw_auto_compact(
+            TileFormat::Grayscale8Bit,
+            TileKind::Mask,
+            vec![64u8; TILE_SIZE * TILE_SIZE],
+        );
+        node.grid
+            .mask_tiles
+            .insert(TileCoord::new(-2, -2), std::sync::Arc::new(off_tile));
+    }
+
+    // Collab probe before clear_layer_mask
+    let probe = probe_layer_pixels(&doc, Some(std::slice::from_ref(&layer_id)));
+    let cleared = doc.clear_layer_mask(&layer_id, true).unwrap();
+    assert!(cleared);
+
+    // Mask is now uniformly 0 with zero sparse/off-canvas tiles, has_mask stays true, raster untouched
+    {
+        let node = doc.layer(&layer_id).unwrap();
+        assert!(node.grid.has_mask);
+        assert_eq!(node.grid.mask_default_value, 0);
+        assert!(node.grid.mask_tiles.is_empty());
+        assert_eq!(node.grid.get_pixel_rgba8(10, 10, None), [220, 40, 40, 255]);
+    }
+
+    // Collab diff reports changed_mask_layer_ids only (no raster tiles)
+    let collab_diff = diff_layer_pixels(&doc, &probe, Some(std::slice::from_ref(&layer_id)));
+    assert_eq!(collab_diff.changed_mask_layer_ids, vec![layer_id.clone()]);
+    assert!(collab_diff.changed_tiles.is_empty());
+
+    // Idempotent second clear is a no-op and does not push another undo step
+    let history_len_before = doc.history.entries().len();
+    assert!(!doc.clear_layer_mask(&layer_id, true).unwrap());
+    assert_eq!(doc.history.entries().len(), history_len_before);
+
+    // Undo restores mask_default_value = 255 AND sparse/off-canvas tiles, flagging changed_mask_layer_ids
+    let undo_change = doc.undo();
+    assert!(undo_change.changed_mask_layer_ids.contains(&layer_id));
+    {
+        let node = doc.layer(&layer_id).unwrap();
+        assert_eq!(node.grid.mask_default_value, 255);
+        assert!(node.grid.mask_tiles.contains_key(&TileCoord::new(-2, -2)));
+        assert_eq!(
+            node.grid
+                .read_mask8_rect(RectI32::new(2, 2, 1, 1), None)
+                .unwrap(),
+            vec![128]
+        );
+    }
+
+    // Redo re-clears the mask to 0
+    let redo_change = doc.redo();
+    assert!(redo_change.changed_mask_layer_ids.contains(&layer_id));
+    assert_eq!(doc.layer(&layer_id).unwrap().grid.mask_default_value, 0);
+    assert!(doc.layer(&layer_id).unwrap().grid.mask_tiles.is_empty());
+
+    // Undo back to 255, then test selection-scoped mask clear (only inside selection cleared to 0)
+    doc.undo();
+    select_rect(
+        &mut doc,
+        RectI32::new(10, 10, 10, 10),
+        SelectionCombineMode::Replace,
+    );
+    let sel_res = fill_selection_mask(
+        &mut doc,
+        &layer_id,
+        0,
+        1.0,
+        MaskFillRegion::Inside,
+        "Clear Selection",
+        None,
+    )
+    .unwrap();
+    assert!(sel_res.modified);
+    {
+        let node = doc.layer(&layer_id).unwrap();
+        assert_eq!(
+            node.grid
+                .read_mask8_rect(RectI32::new(12, 12, 1, 1), None)
+                .unwrap(),
+            vec![0]
+        );
+        assert_eq!(
+            node.grid
+                .read_mask8_rect(RectI32::new(40, 40, 1, 1), None)
+                .unwrap(),
+            vec![255]
+        );
+        assert_eq!(node.grid.get_pixel_rgba8(10, 10, None), [220, 40, 40, 255]);
+    }
+
+    // Disabled mask and non-raster (adjustment) layer with mask both clear cleanly
+    let mut adj_meta = LayerNodeMeta::new_raster("adj-mask", "Adj");
+    adj_meta.layer_type = LayerType::Adjustment;
+    doc.add_layer(adj_meta, None, false, false);
+    doc.add_layer_mask("adj-mask", 255, false).unwrap();
+    doc.layer_mut("adj-mask").unwrap().meta.mask_enabled = Some(false);
+    assert!(doc.clear_layer_mask("adj-mask", true).unwrap());
+    assert_eq!(doc.layer("adj-mask").unwrap().grid.mask_default_value, 0);
+
+    // Locked layer and child of locked folder are rejected for both clear_layer_mask and fill_selection_mask
+    let folder = doc.add_layer(
+        LayerNodeMeta::new_folder("locked-folder-mask", "Locked Folder"),
+        None,
+        false,
+        false,
+    );
+    let mut child_meta = LayerNodeMeta::new_raster("child-mask", "Child Mask");
+    child_meta.parent_id = Some(folder.id.clone());
+    doc.add_layer(child_meta, None, false, false);
+    doc.add_layer_mask("child-mask", 255, false).unwrap();
+    doc.layer_mut(&folder.id).unwrap().meta.locked = true;
+
+    assert!(doc.clear_layer_mask("child-mask", true).is_err());
+    let locked_sel = fill_selection_mask(
+        &mut doc,
+        "child-mask",
+        0,
+        1.0,
+        MaskFillRegion::Inside,
+        "Clear Selection",
+        None,
+    )
+    .unwrap();
+    assert!(!locked_sel.modified);
+    assert_eq!(doc.layer("child-mask").unwrap().grid.mask_default_value, 255);
+}

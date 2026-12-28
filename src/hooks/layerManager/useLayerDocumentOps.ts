@@ -17,8 +17,12 @@ import {
   switchNativeDocument,
   syncNativeLayers,
 } from '../../utils/nativeEngineBridge';
-import { documentStoreActions } from '../../stores';
-import { computeMergeFolderLayers, isBackgroundLayerId } from './layerTreeOps';
+import { documentStoreActions, useDocumentStore } from '../../stores';
+import {
+  computeMergeFolderLayers,
+  isBackgroundLayerId,
+  isMaskEditTargetActive,
+} from './layerTreeOps';
 import { LayerCanvasRegistryApi, LayerManagerContext } from './types';
 
 function normalizeBackgroundColorValue(raw: string): string | null {
@@ -56,16 +60,24 @@ export function useLayerDocumentOps(
     activeLayerIdRef,
     setActiveLayerId,
     setSelectedLayerIds,
+    selectedLayerIdsRef,
   } = ctx;
 
   const clearActiveLayer = useCallback(() => {
     const targetId = activeLayerIdRef.current || activeLayerId;
     const docId = activeSessionIdRef.current;
     if (!targetId || !docId) return;
-    void clearNativeLayer(docId, targetId, true).then(() => {
+    const activeLayer = layersRef.current.find((l) => l.id === targetId);
+    const targetMask = isMaskEditTargetActive(
+      useDocumentStore.getState().activeEditTarget,
+      activeLayer,
+      selectedLayerIdsRef.current
+    );
+    documentStoreActions.markDocumentDirty(docId, true);
+    void clearNativeLayer(docId, targetId, true, targetMask).then(() => {
       void requestNativeThumbnails(docId, [targetId]);
     });
-  }, [activeLayerId, activeLayerIdRef, activeSessionIdRef]);
+  }, [activeLayerId, activeLayerIdRef, activeSessionIdRef, layersRef, selectedLayerIdsRef]);
 
   const setBackgroundColor = useCallback(
     (layerId: string, hex: string) => {

@@ -1044,6 +1044,57 @@ impl Document {
         Ok(())
     }
 
+    /// Clears a layer's non-destructive 8-bit mask to uniform `0` (hide all), dropping all
+    /// sparse and off-canvas mask tiles with atomic CoW undo that restores both
+    /// `mask_default_value` and `mask_tiles`. Layer raster/vector/text/adjustment content is untouched.
+    pub fn clear_layer_mask(
+        &mut self,
+        layer_id: &str,
+        record_history: bool,
+    ) -> Result<bool, String> {
+        if self.is_layer_effectively_locked(layer_id) {
+            return Err("Target layer is locked".to_string());
+        }
+        let before_layers: Vec<LayerNodeMeta> =
+            self.layers.iter().map(|l| l.meta.clone()).collect();
+        let before_active = self.active_layer_id.clone();
+
+        let Some(node) = self.layer_mut(layer_id) else {
+            return Err(format!("Layer not found: {layer_id}"));
+        };
+        if !node.grid.has_mask {
+            return Ok(false);
+        }
+        // Idempotent no-op if already uniformly hidden (0) with no sparse tiles
+        if node.grid.mask_default_value == 0 && node.grid.mask_tiles.is_empty() {
+            return Ok(false);
+        }
+
+        let before_grid = (layer_id.to_string(), node.grid.clone_cow());
+        node.grid.mask_default_value = 0;
+        node.grid.mask_tiles.clear();
+        node.grid.bump_mask_version();
+        node.grid.bump_version();
+        node.meta.mask_version = Some(node.grid.mask_version);
+        let after_grid = (layer_id.to_string(), node.grid.clone_cow());
+        self.dirty_for_render = true;
+
+        if record_history {
+            self.record_tree_history(
+                "mask",
+                "Clear Layer Mask",
+                Some(layer_id.to_string()),
+                before_layers,
+                before_active,
+                vec![before_grid],
+                vec![after_grid],
+                Vec::new(),
+                None,
+            );
+        }
+        Ok(true)
+    }
+
     /// Quickly fills the document's Background layer with a solid color (or transparent),
     /// even while the Background layer remains locked, recording atomic CoW undo history
     /// and refreshing the layer's thumbnail immediately.

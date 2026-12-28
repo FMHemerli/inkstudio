@@ -58,6 +58,7 @@ import {
   areDeleteTargetsBlockedByLock,
   isBackgroundLayerId,
   isLayerEffectivelyLocked,
+  isMaskEditTargetActive,
   normalizeLayerTreeOrder,
   resolveLayerDropTarget,
 } from '../hooks/layerManager/layerTreeOps';
@@ -1544,17 +1545,24 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
           />
         )}
         {(() => {
+          const isMaskDeleteTarget = isMaskEditTargetActive(
+            activeEditTarget,
+            activeLayer,
+            selectedLayerIds
+          );
           const actionBarDeleteTargets =
             selectedLayerIds && selectedLayerIds.length > 1
               ? selectedLayerIds
               : activeLayerId
                 ? [activeLayerId]
                 : [];
-          const isActionBarDeleteLocked = areDeleteTargetsBlockedByLock(
-            layers,
-            actionBarDeleteTargets,
-            activeLayerId
-          );
+          const isActionBarDeleteLocked = isMaskDeleteTarget
+            ? isLayerEffectivelyLocked(layers, activeLayerId)
+            : areDeleteTargetsBlockedByLock(
+                layers,
+                actionBarDeleteTargets,
+                activeLayerId
+              );
           return (
             <IconButton
               size="xs"
@@ -1562,13 +1570,21 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
               disabled={!activeLayer || isActionBarDeleteLocked}
               onClick={() => {
                 if (isActionBarDeleteLocked) return;
-                if (onDeleteSelectedLayers && selectedLayerIds && selectedLayerIds.length > 1) {
+                if (isMaskDeleteTarget && activeLayerId && onRemoveLayerMask) {
+                  onRemoveLayerMask(activeLayerId);
+                } else if (onDeleteSelectedLayers && selectedLayerIds && selectedLayerIds.length > 1) {
                   onDeleteSelectedLayers();
                 } else if (activeLayerId) {
                   onDeleteLayer(activeLayerId);
                 }
               }}
-              title={isActionBarDeleteLocked ? t('Unlock layer to delete') : t('Delete Layer')}
+              title={
+                isActionBarDeleteLocked
+                  ? t('Unlock layer to delete')
+                  : isMaskDeleteTarget
+                    ? t('Delete Layer Mask')
+                    : t('Delete Layer')
+              }
               icon={<Trash2 className="w-3 h-3" />}
             />
           );

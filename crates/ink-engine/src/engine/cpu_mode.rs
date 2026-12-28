@@ -252,7 +252,23 @@ impl EngineThreadState {
                     let mut mgr = self.documents.write();
                     if let Some(doc) = mgr.active_document_mut() {
                         if let Some(aid) = doc.active_layer_id.clone() {
-                            let _ = doc.clear_layer(&aid, true);
+                            if self.mask_mode && doc.layer(&aid).is_some_and(|l| l.grid.has_mask) {
+                                if doc.selection.is_some() {
+                                    let _ = crate::selection::fill_selection_mask(
+                                        doc,
+                                        &aid,
+                                        0,
+                                        1.0,
+                                        crate::selection::MaskFillRegion::Inside,
+                                        "Clear Selection",
+                                        None,
+                                    );
+                                } else {
+                                    let _ = doc.clear_layer_mask(&aid, true);
+                                }
+                            } else {
+                                let _ = doc.clear_layer(&aid, true);
+                            }
                         }
                         Some((doc.id.clone(), doc.history.snapshot()))
                     } else {

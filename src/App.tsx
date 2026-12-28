@@ -865,6 +865,7 @@ export function App() {
     toggleVisibility: layerMgr.toggleVisibility,
     setOpacity: layerMgr.setOpacity,
     clearActiveLayer: layerMgr.clearActiveLayer,
+    removeLayerMask: layerMgr.removeLayerMask,
     updateLayerThumbnail: layerMgr.updateLayerThumbnail,
     showToast,
   });

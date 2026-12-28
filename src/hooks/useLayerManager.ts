@@ -33,6 +33,8 @@ import { useLayerSpecialLayers } from './layerManager/useLayerSpecialLayers';
 
 export {
   isBackgroundLayerId,
+  layerHasMask,
+  isMaskEditTargetActive,
   getNextCollabLayerName,
   computeLayerSelection,
   isLayerEffectivelyLocked,
@@ -220,6 +222,9 @@ export function useLayerManager({
       setActiveLayerIdState(res.nextActiveId);
       activeLayerIdRef.current = res.nextActiveId;
       setSelectedLayerIds(res.nextSelectedIds);
+      if (res.nextSelectedIds.length > 1) {
+        documentStoreActions.setActiveEditTarget('layer');
+      }
       const docId = activeSessionIdRef.current;
       if (docId) {
         void setNativeActiveLayer(docId, res.nextActiveId || null);

@@ -395,6 +395,9 @@ export function useLayerPropertiesAndMasks(
       );
       layersRef.current = next;
       setLayers(next);
+      if (layerId === activeLayerIdRef.current) {
+        documentStoreActions.setActiveEditTarget('layer');
+      }
       const docId = activeSessionIdRef.current;
       if (docId) {
         void removeNativeLayerMask(docId, layerId, apply, true).then(() => {
@@ -402,7 +405,7 @@ export function useLayerPropertiesAndMasks(
         });
       }
     },
-    [activeSessionIdRef, layersRef, setLayers]
+    [activeLayerIdRef, activeSessionIdRef, layersRef, setLayers]
   );
 
   const toggleLayerMask = useCallback(

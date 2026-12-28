@@ -1080,19 +1080,44 @@ pub fn clear_layer(
     doc_id: &str,
     layer_id: &str,
     record_history: bool,
-) -> Result<DocumentMetaSnapshot, String> {
+    target_mask: bool,
+) -> Result<(DocumentMetaSnapshot, CollabLocalPixels), String> {
     native_engine::barrier_flush_active_stroke(true);
     let docs = documents_handle();
-    let snap = {
+    let res = {
         let mut mgr = docs.write();
+        let scratch = Arc::clone(mgr.scratch_backend());
         let doc = mgr
             .get_document_mut(doc_id)
             .ok_or_else(|| format!("Document not found: {doc_id}"))?;
-        doc.clear_layer(layer_id, record_history)?;
-        doc.snapshot_meta()
+        let collab = if target_mask {
+            if doc.is_layer_effectively_locked(layer_id) {
+                return Err("Target layer is locked".to_string());
+            }
+            let only = [layer_id.to_string()];
+            let probe = crate::native_tools::collab_probe(doc, Some(&only));
+            if doc.selection.is_some() {
+                let _ = ink_engine::selection::fill_selection_mask(
+                    doc,
+                    layer_id,
+                    0,
+                    1.0,
+                    ink_engine::selection::MaskFillRegion::Inside,
+                    "Clear Selection",
+                    Some(scratch.as_ref()),
+                )?;
+            } else {
+                let _ = doc.clear_layer_mask(layer_id, record_history)?;
+            }
+            crate::native_tools::collab_finish(doc_id, doc, probe, None)
+        } else {
+            doc.clear_layer(layer_id, record_history)?;
+            None
+        };
+        (doc.snapshot_meta(), collab)
     };
     native_engine::sync_active_document();
-    Ok(snap)
+    Ok(res)
 }
 
 pub fn set_background_color(
@@ -1816,8 +1841,7 @@ where
                             l.meta.layer_type.has_tiles()
                                 && (l.meta.tone_enabled.unwrap_or(false)
                                     || l.meta.layer_color_enabled.unwrap_or(false)
-                                    || l.meta.expression_color.is_some_and(|e| e != ExpressionColor::Color)
-                                    || l.grid.has_mask)
+                                    || l.meta.expression_color.is_some_and(|e| e != ExpressionColor::Color))
                         })
                     })
                     .cloned()

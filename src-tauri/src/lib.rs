@@ -2634,17 +2634,20 @@ async fn native_engine_clear_layer(
     doc_id: String,
     layer_id: String,
     record_history: Option<bool>,
+    target_mask: Option<bool>,
 ) -> Result<ink_engine::DocumentMetaSnapshot, String> {
     let rec = record_history.unwrap_or(true);
+    let mask = target_mask.unwrap_or(false);
     let doc_id_emit = doc_id.clone();
-    let snap = tauri::async_runtime::spawn_blocking(move || {
-        native_docs::clear_layer(&doc_id, &layer_id, rec)
+    let (snap, collab) = tauri::async_runtime::spawn_blocking(move || {
+        native_docs::clear_layer(&doc_id, &layer_id, rec, mask)
     })
     .await
     .map_err(|e| format!("Clear layer worker failed: {e}"))??;
     if rec {
         emit_doc_history(&app, &doc_id_emit, &snap.history);
     }
+    native_tools::emit_collab_local_pixels(&app, collab);
     Ok(snap)
 }
 

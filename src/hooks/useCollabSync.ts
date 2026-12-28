@@ -30,6 +30,7 @@ import {
   getDeleteLockReason,
   getEffectiveLockReason,
   getNextCollabLayerName,
+  isMaskEditTargetActive,
 } from './useLayerManager';
 import { multiplayerService } from '../services/multiplayerService';
 import {
@@ -183,6 +184,7 @@ export interface UseCollabSyncParams {
   toggleVisibility: (id: string) => void;
   setOpacity: (id: string, opacity: number) => void;
   clearActiveLayer: () => void;
+  removeLayerMask?: (layerId: string, apply?: boolean) => void;
   updateLayerThumbnail: (layerId: string, immediate?: boolean) => void;
   showToast: (msg: string) => void;
 }
@@ -233,6 +235,7 @@ export function useCollabSync({
   toggleVisibility,
   setOpacity,
   clearActiveLayer,
+  removeLayerMask,
   updateLayerThumbnail,
   showToast,
 }: UseCollabSyncParams) {
@@ -1629,6 +1632,30 @@ export function useCollabSync({
   );
 
   const handleDeleteSelectedLayers = useCallback(() => {
+    const active = layersRef.current.find((l) => l.id === activeLayerId);
+    if (
+      removeLayerMask &&
+      isMaskEditTargetActive(
+        useDocumentStore.getState().activeEditTarget,
+        active,
+        selectedLayerIds
+      )
+    ) {
+      const lockReason = getEffectiveLockReason(layersRef.current, activeLayerId);
+      if (lockReason) {
+        showToast(lockReason === 'group' ? t('Group is locked') : t('Layer is locked'));
+        return;
+      }
+      if (isSessionActive) {
+        const perm = canEditLayerById(activeLayerId);
+        if (!perm.allowed) {
+          showToast(perm.reason ? localizeCollabMessage(perm.reason) : t('Cannot modify this layer'));
+          return;
+        }
+      }
+      removeLayerMask(activeLayerId);
+      return;
+    }
     if (selectedLayerIds && selectedLayerIds.length > 1) {
       const lockReason = getDeleteLockReason(layersRef.current, selectedLayerIds, activeLayerId);
       if (lockReason) {
@@ -1671,9 +1698,11 @@ export function useCollabSync({
     isSessionActive,
     mp.myPeer.id,
     mp.myRole,
+    canEditLayerById,
     deleteLayer,
     deleteSelectedLayers,
     handleDeleteLayer,
+    removeLayerMask,
     activeLayerId,
     showToast,
   ]);
@@ -1808,17 +1837,32 @@ export function useCollabSync({
       }
     }
     const active = layersRef.current.find((l) => l.id === activeLayerId);
-    if (active?.type === 'vector' && !isPixelOnlyVectorLayer(active)) {
+    const targetMask = isMaskEditTargetActive(
+      useDocumentStore.getState().activeEditTarget,
+      active,
+      selectedLayerIds
+    );
+    if (!targetMask && active?.type === 'vector' && !isPixelOnlyVectorLayer(active)) {
       active.vectorStrokes = [];
     }
     clearActiveLayer();
-    if (mp.isConnected) {
+    // When clearing a layer mask, Rust emits EVENT_COLLAB_LOCAL_PIXELS (`changed_mask_layer_ids`)
+    // to sync the updated mask to peers; never send `sendLayerClear`, which wipes raster pixels.
+    if (!targetMask && mp.isConnected) {
       multiplayerService.sendLayerClear(activeLayerId);
       if (activeLayerId === 'layer-bg' || activeLayerId.startsWith('layer-bg')) {
         multiplayerService.streamNativeLayerTiles(activeLayerId);
       }
     }
-  }, [isSessionActive, canEditLayerById, clearActiveLayer, mp.isConnected, activeLayerId, showToast]);
+  }, [
+    isSessionActive,
+    canEditLayerById,
+    clearActiveLayer,
+    mp.isConnected,
+    activeLayerId,
+    selectedLayerIds,
+    showToast,
+  ]);
 
   return {
     ...mp,

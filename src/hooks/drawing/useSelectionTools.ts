@@ -62,13 +62,17 @@ import { t } from '../../i18n';
 import { meshWarpNeedsGpuMessage } from '../../utils/nativeGpuApi';
 import { PushHistoryStepFn } from './types';
 import { guardCollabEdit } from '../../utils/collabEditGuard';
-import { getEffectiveLockReason } from '../layerManager/layerTreeOps';
+import { getEffectiveLockReason, isMaskEditTargetActive } from '../layerManager/layerTreeOps';
 
 /** True when edits go to the layer's mask instead of its pixels. */
-function isEditingLayerMask(layer: LayerItem | null | undefined): boolean {
-  return (
-    useDocumentStore.getState().activeEditTarget === 'mask' &&
-    Boolean(layer?.hasMask || layer?.maskCanvas)
+function isEditingLayerMask(
+  layer: LayerItem | null | undefined,
+  selectedLayerIds?: readonly string[]
+): boolean {
+  return isMaskEditTargetActive(
+    useDocumentStore.getState().activeEditTarget,
+    layer,
+    selectedLayerIds
   );
 }
 
@@ -453,7 +457,7 @@ export function useSelectionTools({
       showToast(lockReason === 'group' ? t('Group is locked') : t('Layer is locked'));
       return;
     }
-    const targetMask = isEditingLayerMask(activeLayer);
+    const targetMask = isEditingLayerMask(activeLayer, selectedLayerIds);
     if (!activeLayer || (activeLayer.type !== 'raster' && !targetMask)) {
       showToast(t('Select an unlocked raster layer'));
       return;
@@ -467,7 +471,7 @@ export function useSelectionTools({
         if (res?.modified) updateLayerThumbnail(lid, true);
       })
       .catch(() => {});
-  }, [selection, layers, activeLayer, activeLayerId, flushPendingHistoryTasks, updateLayerThumbnail, showToast]);
+  }, [selection, layers, activeLayer, activeLayerId, selectedLayerIds, flushPendingHistoryTasks, updateLayerThumbnail, showToast]);
 
   const handleDeleteOutsideSelection = useCallback(() => {
     if (!selection) return;
@@ -476,7 +480,7 @@ export function useSelectionTools({
       showToast(lockReason === 'group' ? t('Group is locked') : t('Layer is locked'));
       return;
     }
-    const targetMask = isEditingLayerMask(activeLayer);
+    const targetMask = isEditingLayerMask(activeLayer, selectedLayerIds);
     if (!activeLayer || (activeLayer.type !== 'raster' && !targetMask)) {
       showToast(t('Select an unlocked raster layer'));
       return;
@@ -490,7 +494,7 @@ export function useSelectionTools({
         if (res?.modified) updateLayerThumbnail(lid, true);
       })
       .catch(() => {});
-  }, [selection, layers, activeLayer, activeLayerId, flushPendingHistoryTasks, updateLayerThumbnail, showToast]);
+  }, [selection, layers, activeLayer, activeLayerId, selectedLayerIds, flushPendingHistoryTasks, updateLayerThumbnail, showToast]);
 
   const handleCopySelection = useCallback(() => {
     if (!activeLayer || activeLayer.type !== 'raster') {

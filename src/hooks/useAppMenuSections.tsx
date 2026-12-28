@@ -79,6 +79,7 @@ import {
 import {
   areDeleteTargetsBlockedByLock,
   isLayerEffectivelyLocked,
+  isMaskEditTargetActive,
 } from './layerManager/layerTreeOps';
 
 export interface UseAppMenuSectionsParams {
@@ -313,6 +314,12 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
   }, [shortcutOverrides]);
   const searchCommandsShortcut = sc('app.searchCommands');
   const valueCheckEnabled = useDocumentStore((s) => s.valueCheckEnabled);
+  const activeEditTarget = useDocumentStore((s) => s.activeEditTarget);
+  const isMaskTargetActive = isMaskEditTargetActive(
+    activeEditTarget,
+    activeLayer,
+    selectedLayerIds
+  );
   const toneArea = useUiStore((s) => s.toneArea);
   const showSelectionOutline = useUiStore((s) => s.appSettings.showSelectionOutline);
   const [canvasGrid, setCanvasGrid] = useState(readCanvasGrid);
@@ -1216,15 +1223,20 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
             label: t('Delete Layer'),
             shortcut: sc('layer.delete'),
             danger: true,
-            disabled:
-              !hasOpenDocument ||
-              !activeLayer ||
-              layers.length <= 1 ||
-              areDeleteTargetsBlockedByLock(layers, selectedLayerIds, activeLayerId),
+            disabled: isMaskTargetActive
+              ? !hasOpenDocument ||
+                !activeLayer ||
+                isLayerEffectivelyLocked(layers, activeLayer.id)
+              : !hasOpenDocument ||
+                !activeLayer ||
+                layers.length <= 1 ||
+                areDeleteTargetsBlockedByLock(layers, selectedLayerIds, activeLayerId),
             onClick: () =>
-              handleDeleteSelectedLayers
-                ? handleDeleteSelectedLayers()
-                : deleteLayer(activeLayerId),
+              isMaskTargetActive
+                ? removeLayerMask(activeLayerId)
+                : handleDeleteSelectedLayers
+                  ? handleDeleteSelectedLayers()
+                  : deleteLayer(activeLayerId),
           },
         ],
       },
@@ -2339,6 +2351,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
       hasOpenDocument,
       isAppearanceStudioOpen,
       isFilterDisabled,
+      isMaskTargetActive,
       onOpenCollabModal,
       isSymmetryActive,
       isTimelapseRecording,

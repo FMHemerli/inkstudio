@@ -2921,15 +2921,19 @@ export async function syncNativeDocumentMeta(
 export async function clearNativeLayer(
   docId: string,
   layerId: string,
-  recordHistory: boolean = true
+  recordHistory: boolean = true,
+  targetMask: boolean = false
 ): Promise<NativeDocumentMetaSnapshot | null> {
   if (!cachedNativeActive || !isTauriDesktopRuntime()) return null;
   return inVectorRasterOrder(() => {
-    strokesBeforeFailure.delete(strokeListKey(docId, layerId));
+    if (!targetMask) {
+      strokesBeforeFailure.delete(strokeListKey(docId, layerId));
+    }
     return invokeNative<NativeDocumentMetaSnapshot>('native_engine_clear_layer', {
       docId,
       layerId,
       recordHistory,
+      targetMask,
     });
   });
 }

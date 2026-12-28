@@ -5721,7 +5721,8 @@ impl WgpuCompositor {
     }
 
     /// Renders a single layer's GPU-accurate thumbnail (respecting expression color,
-    /// screentone, layer color tint, and layer mask) into straight `RGBA8`.
+    /// screentone, and layer color tint, without applying the layer mask since the mask
+    /// has its own dedicated thumbnail) into straight `RGBA8`.
     #[allow(clippy::too_many_arguments)]
     pub fn render_layer_thumbnail_gpu(
         &mut self,
@@ -5824,7 +5825,7 @@ impl WgpuCompositor {
                 liquify_engine: None,
                 in_stack_overlays: None,
                 remote_drafts: None,
-                suppress_layer_mask: false,
+                suppress_layer_mask: true,
             };
             render_raster_layer_tiles(
                 &mut ctx,

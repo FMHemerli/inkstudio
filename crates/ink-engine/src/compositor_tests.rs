@@ -2462,6 +2462,18 @@ fn test_dx12_compositor_targets_lazy_allocation_and_export_cleanup() {
         !renderer.compositor().has_export_targets(),
         "export_targets MUST be freed immediately after render_layer_thumbnail_gpu!"
     );
+
+    // Regression: a hide-all (0) layer mask must NOT blank out the layer's own thumbnail!
+    thumb_doc.add_layer_mask("l1", 0, false).unwrap();
+    let _ = renderer.sync_document(&mut thumb_doc, None);
+    let (mtw, mth, mrgba) = renderer
+        .render_layer_thumbnail_gpu(&thumb_doc, "l1", None, 64)
+        .expect("render masked layer thumbnail");
+    assert_eq!((mtw, mth), (64, 64));
+    assert!(
+        mrgba.chunks_exact(4).any(|px| px[3] > 0),
+        "Layer thumbnail must still show the layer's own pixels when its mask is cleared to 0"
+    );
 }
 
 /// Regression Test: Thin black stroke crossing tile boundaries (`x=256`, `x=512`) must render
