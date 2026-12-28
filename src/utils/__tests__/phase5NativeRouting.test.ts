@@ -36,6 +36,8 @@ const NATURAL_PAINT_PRESET_IDS = [
 describe('Phase 5: 100% Native Rust + wgpu Brush Routing & Serialization', () => {
   const rasterLayer = { type: 'raster' as const, locked: false, visible: true };
   const vectorLayer = { type: 'vector' as const, locked: false, visible: true };
+  const textLayer = { type: 'text' as const, locked: false, visible: true };
+  const adjustmentLayer = { type: 'adjustment' as const, locked: false, visible: true };
 
   it('routes 100% of built-in brush presets natively on raster layers and mask mode', () => {
     expect(BUILTIN_BRUSHES.map((b) => b.id)).toEqual([
@@ -114,6 +116,11 @@ describe('Phase 5: 100% Native Rust + wgpu Brush Routing & Serialization', () =>
       expect(canNativeEngineHandleBrush(tool, bs, rasterLayer, false)).toBe(true);
       expect(canNativeEngineHandleBrush(tool, bs, rasterLayer, true)).toBe(true);
       expect(canNativeEngineHandleBrush(tool, bs, vectorLayer, false)).toBe(false);
+      expect(canNativeEngineHandleBrush(tool, bs, vectorLayer, true)).toBe(true);
+      expect(canNativeEngineHandleBrush(tool, bs, textLayer, false)).toBe(false);
+      expect(canNativeEngineHandleBrush(tool, bs, textLayer, true)).toBe(true);
+      expect(canNativeEngineHandleBrush(tool, bs, adjustmentLayer, false)).toBe(false);
+      expect(canNativeEngineHandleBrush(tool, bs, adjustmentLayer, true)).toBe(true);
     }
   });
 

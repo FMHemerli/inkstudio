@@ -1027,11 +1027,11 @@ export function canNativeEngineHandleBrush(
   tool: ToolType | string,
   bs: BrushSettings | null | undefined,
   activeLayer?: Pick<LayerItem, 'type' | 'locked' | 'visible'> | null,
-  _isMaskMode: boolean = false
+  isMaskMode: boolean = false
 ): boolean {
   if (tool === 'select-pen' || tool === 'select-eraser') return true;
   if (!isNativeStrokeTool(tool) || !bs) return false;
-  if (activeLayer && activeLayer.type !== 'raster') return false;
+  if (!isMaskMode && activeLayer && activeLayer.type !== 'raster') return false;
   return true;
 }
 

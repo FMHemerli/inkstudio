@@ -2463,6 +2463,7 @@ export function App() {
       // Auto-create a new frame cel when starting a drawing mutation on an empty animation frame
       // (non-native tools & web fallback; native DX12 brush strokes also handle this atomically in Rust).
       if (
+        !effectiveIsMaskMode &&
         activeAnimationTimeline &&
         !activeAnimationTimeline.isPlaying &&
         !isInSymbol(activeAnimationTimeline, layerMgr.layersRef.current, layerMgr.activeLayerId) &&
@@ -2510,12 +2511,12 @@ export function App() {
 
       if (tool === 'brush' || tool === 'decoration' || tool === 'eraser') {
         const curLayer = layerMgr.activeLayer;
-        if (curLayer?.type === 'text') {
+        if (!effectiveIsMaskMode && curLayer?.type === 'text') {
           activePointerToolRef.current = null;
           showToast(t('Use Text/Object tool to edit, or Rasterize Layer to paint directly'));
           return;
         }
-        if (curLayer?.type === 'frame-folder') {
+        if (!effectiveIsMaskMode && curLayer?.type === 'frame-folder') {
           activePointerToolRef.current = null;
           showToast(t('Select a child layer inside the Frame Border Folder to draw'));
           return;
@@ -2571,6 +2572,7 @@ export function App() {
       layerMgr.activeLayer,
       layerMgr.activeLayerId,
       layerMgr.layersRef,
+      effectiveIsMaskMode,
       activeAnimationTimeline,
       handleAddAnimationCel,
       showToast,

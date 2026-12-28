@@ -105,7 +105,7 @@ const BRUSH: BrushSettings = {
   hardness: 0.7,
 } as BrushSettings;
 
-function makeSession(opts: { tool?: ToolType; layers?: LayerItem[] } = {}) {
+function makeSession(opts: { tool?: ToolType; layers?: LayerItem[]; isMaskMode?: boolean } = {}) {
   const onStart = vi.fn();
   const onChunk = vi.fn();
   const onFinish = vi.fn();
@@ -132,7 +132,7 @@ function makeSession(opts: { tool?: ToolType; layers?: LayerItem[] } = {}) {
     activeLayerVisibleRef: ref(true),
     dimensionsRef: ref({ width: 200, height: 200 }),
     selectionRef: ref(null),
-    isMaskModeRef: ref(false),
+    isMaskModeRef: ref(opts.isMaskMode ?? false),
     layersRef: ref(opts.layers ?? []),
     rulerRef: ref(null),
     onActiveConstraintAxisChangeRef: ref(undefined),
@@ -251,6 +251,18 @@ describe('author: live native strokes', () => {
     api.handlePointerDown({ button: 0, pointerId: 3, clientX: 10, clientY: 50, preventDefault } as any);
     expect(onStart).not.toHaveBeenCalled();
     expect(preventDefault).not.toHaveBeenCalled();
+  });
+
+  it('does not hijack mask-mode strokes on a vector layer into DOM vector strokes', () => {
+    const layers = [
+      { id: 'layer-v', type: 'vector', hasMask: true, vectorStrokes: [] } as unknown as LayerItem,
+    ];
+    const { api, onStart, params } = makeSession({ layers, isMaskMode: true });
+    const preventDefault = vi.fn();
+    api.handlePointerDown({ button: 0, pointerId: 4, clientX: 10, clientY: 50, preventDefault } as any);
+    expect(onStart).not.toHaveBeenCalled();
+    expect(preventDefault).not.toHaveBeenCalled();
+    expect(params.isDrawingRef.current).toBe(false);
   });
 
   it('vector layers: START on pointer-down, ~30 ms CHUNKs, cancel on abort', () => {

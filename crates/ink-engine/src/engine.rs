@@ -2178,8 +2178,13 @@ impl EngineThreadState {
                     return;
                 };
                 let poses = &self.display_config.layer_poses;
+                let can_paint_layer = is_mask_stroke
+                    || matches!(
+                        layer.meta.layer_type,
+                        crate::document::LayerType::Raster | crate::document::LayerType::Frame
+                    );
                 if !is_selection_stroke
-                    && ((!is_mask_stroke && !layer.meta.layer_type.has_tiles())
+                    && (!can_paint_layer
                         || layer.meta.locked
                         || hidden_by_cel_override
                         || !doc.is_layer_effectively_visible(&layer_id)
@@ -3368,8 +3373,12 @@ impl EngineThreadState {
                 self.renderer.clear_live_stroke();
                 return;
             };
-            let is_editable =
-                (active.is_mask_stroke || layer.meta.layer_type.has_tiles()) && !layer.meta.locked;
+            let is_editable = (active.is_mask_stroke
+                || matches!(
+                    layer.meta.layer_type,
+                    crate::document::LayerType::Raster | crate::document::LayerType::Frame
+                ))
+                && !layer.meta.locked;
             if !is_editable {
                 self.renderer.clear_live_stroke();
                 self.dirty = true;

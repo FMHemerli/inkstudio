@@ -543,10 +543,11 @@ export function useBrushStrokeSession(
       const tool = getTool();
       if (tool !== 'brush' && tool !== 'decoration' && tool !== 'eraser') return;
       if (p.activeLayerLockedRef.current || !p.activeLayerVisibleRef.current) return;
+      if (p.isMaskModeRef.current) return;
 
       const activeLayer = p.layersRef.current?.find((l) => l.id === p.activeLayerIdRef.current);
       // Raster & mask-mode strokes are owned 100% by native Rust DX12 `ink-engine`.
-      // DOM pointer capture here handles ONLY vector layers.
+      // DOM pointer capture here handles ONLY vector layers (never layer masks).
       if (!activeLayer || activeLayer.type !== 'vector' || isPixelOnlyVectorLayer(activeLayer)) return;
 
       e.preventDefault();
