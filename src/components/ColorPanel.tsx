@@ -257,7 +257,7 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({
   const inlineHistorySwatches = recentColors.slice(0, inlineSwatchCount);
   const normalizedActiveColor = activeColor.toLowerCase();
 
-  const headerChromeHeight = 52;
+  const headerChromeHeight = isMonoCanvas ? 72 : 52;
   const bodyAvailHeight = containerHeight
     ? Math.max(72, containerHeight - headerChromeHeight)
     : undefined;
@@ -477,6 +477,23 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({
           <ChevronDown className="w-3 h-3" />
         </button>
       </div>
+
+      {/* Why picked colors turn black, white, or gray on this canvas */}
+      {isMonoCanvas && (
+        <div
+          data-testid="color-panel-mode-notice"
+          title={t(
+            'The color mode of this canvas limits its colors. To use every color, create a new canvas in Color mode.'
+          )}
+          className="h-5 px-2 flex items-center shrink-0 border-b border-ui-subtle bg-ui-warning/10 text-ui-warning text-[10px]"
+        >
+          <span className="truncate">
+            {colorMode === 'monochrome'
+              ? t('1-bit: black and white only')
+              : t('Grayscale: shades of gray only')}
+          </span>
+        </div>
+      )}
 
       {/* Docked Content: Wheel (+ optional Inline Sliders), Sliders, or Inline 3D Sphere */}
       <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden flex flex-col">

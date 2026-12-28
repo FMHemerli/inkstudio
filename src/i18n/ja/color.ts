@@ -15,6 +15,10 @@ export const JA_COLOR: TranslationDictionary = {
   '3D Sphere Color Picker': '3Dカラー球ピッカー',
   'Hide Sliders Below Wheel': 'カラーサークル下のスライダーを隠す',
   'Show Sliders Below Wheel': 'カラーサークル下にスライダーを表示',
+  '1-bit: black and white only': 'モノクロ2値：白と黒のみ',
+  'Grayscale: shades of gray only': 'グレースケール：灰色のみ',
+  'The color mode of this canvas limits its colors. To use every color, create a new canvas in Color mode.':
+    'このキャンバスのカラーモードでは使える色が限られます。すべての色を使うには、カラーモードで新しいキャンバスを作成してください。',
   'Hex Color': '16進数カラーコード',
   'Recent: {color}': '履歴: {color}',
   'Recent color {color}': '最近使用した色 {color}',

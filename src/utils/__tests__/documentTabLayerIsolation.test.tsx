@@ -706,6 +706,20 @@ describe('Document tab layer isolation across CLIP/PSD open, switch, and close',
     expect(useDocumentStore.getState().activeDocumentId).toBeNull();
   });
 
+  it('goes back to full color when the last monochrome canvas is closed', () => {
+    mountAppHarness();
+    createDefaultCanvas();
+    const docId = useDocumentStore.getState().activeDocumentId!;
+    act(() => {
+      documentStoreActions.setColorMode('monochrome', docId);
+    });
+    act(() => {
+      lifecycleApi!.handleForceCloseDocument(docId);
+    });
+    expect(useDocumentStore.getState().documents).toHaveLength(0);
+    expect(useDocumentStore.getState().colorMode).toBe('color');
+  });
+
   it('copies nested layers into the new frame folder when a frame is divided', () => {
     mountAppHarness();
     createDefaultCanvas();

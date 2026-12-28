@@ -1534,6 +1534,7 @@ export function useDocumentLifecycle({
         documentStoreActions.commitDocumentState({
           documents: [],
           activeDocumentId: null,
+          colorMode: 'color',
           canvasTexture: null,
           documentName: '',
           activeLayerId: '',

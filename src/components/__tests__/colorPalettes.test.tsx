@@ -641,6 +641,31 @@ describe('Color Palette Ecosystem Upgrade', () => {
     expect(useToolStore.getState().recentColors).toEqual([]);
   });
 
+  it('ColorPanel says why colors are limited on monochrome and grayscale canvases only', () => {
+    const render = (colorMode: 'color' | 'grayscale' | 'monochrome') =>
+      act(() => {
+        root ??= createRoot(dom.container as unknown as Element);
+        root.render(
+          <ColorPanel
+            primaryColor="#000000"
+            secondaryColor="#ffffff"
+            onPrimaryColorChange={vi.fn()}
+            onSecondaryColorChange={vi.fn()}
+            onSwapColors={vi.fn()}
+            colorMode={colorMode}
+          />
+        );
+      });
+    const notice = () => dom.container.findByAttr('data-testid', 'color-panel-mode-notice');
+
+    render('monochrome');
+    expect(notice()?.textContent).toBe('1-bit: black and white only');
+    render('grayscale');
+    expect(notice()?.textContent).toBe('Grayscale: shades of gray only');
+    render('color');
+    expect(notice()).toBeNull();
+  });
+
   it('ColorPanel toggles inline sliders below Color Wheel and opens/selects from inline Color History dropdown next to hex input', () => {
     const onPrimaryColorChange = vi.fn();
     const onSecondaryColorChange = vi.fn();
