@@ -416,6 +416,17 @@ export const uiStoreActions = {
     return next.useToolsWithFinger;
   },
 
+  toggleSelectionOutline(): boolean {
+    const prevSettings = useUiStore.getState().appSettings;
+    const nextSettings: AppSettings = {
+      ...prevSettings,
+      showSelectionOutline: !prevSettings.showSelectionOutline,
+    };
+    useUiStore.setState({ appSettings: nextSettings });
+    saveAppSettings(nextSettings);
+    return nextSettings.showSelectionOutline;
+  },
+
   updateQuickPalette(
     patch: Partial<QuickPaletteConfig>,
     options: { persist?: boolean } = {}

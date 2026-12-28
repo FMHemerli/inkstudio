@@ -250,6 +250,7 @@ export interface NativeCompositorDisplayConfig {
   toneArea?: ToneAreaDisplay;
   showPixelGrid: boolean;
   showCanvasShadow: boolean;
+  showSelectionOutline: boolean;
   onionSkinFrames: NativeOnionSkinFrame[];
   celVisibilityOverrides: Record<string, boolean>;
   layerPoses: Record<string, NativeLayerPose>;

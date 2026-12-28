@@ -272,6 +272,7 @@ export function useCompositorViewport({
   }, []);
 
   const toneArea = useUiStore((s) => s.toneArea);
+  const showSelectionOutline = useUiStore((s) => s.appSettings.showSelectionOutline);
   const pushDisplayConfigRef = useRef<() => void>(() => {});
   pushDisplayConfigRef.current = () => {
     if (!nativeCanvasActive) return;
@@ -291,6 +292,7 @@ export function useCompositorViewport({
       toneArea,
       showPixelGrid: true,
       showCanvasShadow,
+      showSelectionOutline,
       onionSkinFrames: nativeOnionSkinFrames,
       celVisibilityOverrides,
       layerPoses,
@@ -309,6 +311,7 @@ export function useCompositorViewport({
     activeDocumentId,
     showCheckerboard,
     showCanvasShadow,
+    showSelectionOutline,
     softProofSettings,
     valueCheckEnabled,
     toneArea,

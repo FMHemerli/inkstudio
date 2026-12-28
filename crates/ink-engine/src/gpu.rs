@@ -5865,6 +5865,8 @@ impl GpuRenderer {
         self.last_composite_encode_ns = t_encode.elapsed().as_nanos().min(u64::MAX as u128) as u64;
 
         // Phase 6: Floating selection pixels + animated display-resolution GPU Marching Ants
+        self.selection_overlay
+            .set_outline_visible(display.show_selection_outline);
         if self.selection_overlay.has_visible_ants() {
             let ants_time = self.ants_start_instant.elapsed().as_secs_f32();
             self.selection_overlay.encode_floating_and_ants(

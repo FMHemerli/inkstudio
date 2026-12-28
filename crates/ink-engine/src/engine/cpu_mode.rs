@@ -1229,6 +1229,8 @@ impl EngineThreadState {
             let doc = mgr.active_document();
             match self.cpu.as_mut() {
                 Some(cpu) => {
+                    cpu.selection
+                        .set_outline_visible(self.display_config.show_selection_outline);
                     let ants_time = cpu.ants_time_sec();
                     let (_stats, dirty) =
                         cpu.render_frame(doc, Some(scratch.as_ref()), &params, cursor, ants_time);

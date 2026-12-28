@@ -314,6 +314,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
   const searchCommandsShortcut = sc('app.searchCommands');
   const valueCheckEnabled = useDocumentStore((s) => s.valueCheckEnabled);
   const toneArea = useUiStore((s) => s.toneArea);
+  const showSelectionOutline = useUiStore((s) => s.appSettings.showSelectionOutline);
   const [canvasGrid, setCanvasGrid] = useState(readCanvasGrid);
   const hasProject = useProjectStore((s) => s.project !== null);
   const showPrintGuides = useProjectStore((s) => s.showPrintGuides);
@@ -785,6 +786,14 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
             shortcut: sc('edit.invertSelection'),
             disabled: !hasOpenDocument,
             onClick: handleInvertSelection,
+          },
+          {
+            id: 'select-outline',
+            label: t('Show Selection Outline'),
+            shortcut: sc('view.selectionOutline'),
+            checked: showSelectionOutline,
+            disabled: !hasOpenDocument,
+            onClick: () => uiStoreActions.toggleSelectionOutline(),
           },
           { id: 'select-div-1', label: '', divider: true },
           {
@@ -2263,6 +2272,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
       activeSavedWorkspaceId,
       addLayerMask,
       canvasGrid,
+      showSelectionOutline,
       hasProject,
       showPrintGuides,
       sc,

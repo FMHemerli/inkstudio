@@ -152,6 +152,7 @@ const MENU_ITEM_TO_SHORTCUT_ID: Record<string, string> = {
   'select-all': 'edit.selectAll',
   'select-deselect': 'edit.deselect',
   'select-invert': 'edit.invertSelection',
+  'select-outline': 'view.selectionOutline',
   'select-cut': 'edit.cut',
   'select-copy': 'edit.copy',
   'select-move-to-layer': 'edit.moveSelectionToNewLayer',

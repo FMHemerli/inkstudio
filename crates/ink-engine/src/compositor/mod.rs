@@ -147,6 +147,10 @@ pub struct CompositorDisplayConfig {
     /// Soft drop shadow around the artboard (off by default).
     #[serde(default)]
     pub show_canvas_shadow: bool,
+    /// Marching ants around the committed selection (on by default). The selection itself and
+    /// the preview of a live Select Pen / Select Eraser stroke do not depend on it.
+    #[serde(default = "default_true")]
+    pub show_selection_outline: bool,
     #[serde(default)]
     pub onion_skin_frames: Vec<OnionSkinFrame>,
     #[serde(default)]
@@ -182,6 +186,7 @@ impl Default for CompositorDisplayConfig {
             tone_area: ToneAreaDisplay::Off,
             show_pixel_grid: true,
             show_canvas_shadow: false,
+            show_selection_outline: true,
             onion_skin_frames: Vec::new(),
             cel_visibility_overrides: HashMap::new(),
             layer_poses: HashMap::new(),

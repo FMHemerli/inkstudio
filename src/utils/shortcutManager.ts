@@ -604,6 +604,13 @@ export const DEFAULT_COMMANDS: readonly CommandDefinition[] = [
     defaultShortcut: 'Ctrl+Shift+P',
   },
   {
+    id: 'view.selectionOutline',
+    label: 'Show Selection Outline',
+    description: 'Show or hide the outline around the selection',
+    category: 'Canvas View',
+    defaultShortcut: 'Ctrl+H',
+  },
+  {
     id: 'view.grid',
     label: 'Show Grid',
     description: 'Toggle the non-destructive canvas grid guide',

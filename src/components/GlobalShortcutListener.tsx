@@ -172,6 +172,7 @@ const NON_REPEATABLE_COMMANDS = new Set<string>([
   'view.perspectiveSnap',
   'view.zoomActualSize',
   'view.grid',
+  'view.selectionOutline',
   'page.previous',
   'page.next',
   'layer.toggleClipping',
@@ -637,6 +638,12 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
           if (!p.hasOpenDocument) return;
           const next = toggleCanvasGrid();
           p.showToast(next.enabled ? t('Grid: ON') : t('Grid: OFF'));
+        },
+        'view.selectionOutline': () => {
+          const p = propsRef.current;
+          if (!p.hasOpenDocument) return;
+          const shown = uiStoreActions.toggleSelectionOutline();
+          p.showToast(shown ? t('Selection Outline: ON') : t('Selection Outline: OFF'));
         },
         'view.flipHorizontal': () => {
           const p = propsRef.current;

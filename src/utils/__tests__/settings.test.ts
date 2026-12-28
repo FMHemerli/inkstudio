@@ -51,6 +51,14 @@ describe('settings theme & accent system', () => {
     expect(loadAppSettings().showCanvasShadow).toBe(true);
   });
 
+  it('shows the selection outline by default and remembers when it is hidden', () => {
+    localStorage.setItem('ink_studio_app_settings', JSON.stringify({ showCheckerboard: true }));
+    expect(loadAppSettings().showSelectionOutline).toBe(true);
+
+    saveAppSettings({ ...DEFAULT_APP_SETTINGS, showSelectionOutline: false });
+    expect(loadAppSettings().showSelectionOutline).toBe(false);
+  });
+
   it('creates animation cels automatically unless the user turned it off', () => {
     localStorage.setItem('ink_studio_app_settings', JSON.stringify({ showCheckerboard: true }));
     expect(loadAppSettings().autoCreateAnimationCels).toBe(true);

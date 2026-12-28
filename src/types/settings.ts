@@ -287,6 +287,8 @@ export interface AppSettings {
   interfaceScale: number;
   showCheckerboard: boolean;
   showCanvasShadow: boolean;
+  /** Marching ants around the selection */
+  showSelectionOutline: boolean;
   showCursorCoordinates: boolean;
   showPressureInStatusBar: boolean;
   confirmBeforeCloseApp: boolean;
@@ -366,6 +368,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   interfaceScale: DEFAULT_INTERFACE_SCALE,
   showCheckerboard: true,
   showCanvasShadow: false,
+  showSelectionOutline: true,
   showCursorCoordinates: true,
   showPressureInStatusBar: true,
   confirmBeforeCloseApp: true,

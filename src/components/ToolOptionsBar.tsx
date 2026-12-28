@@ -88,6 +88,7 @@ import {
   useToolStore,
   useWorkspaceStore,
   workspaceStoreActions,
+  useUiStore,
 } from '../stores';
 import { isOpenShape } from '../utils/shapeEngine';
 import { isSelectionCombineTool } from '../utils/shortcutManager';
@@ -911,6 +912,7 @@ const SelectionOptionsSegment: React.FC<{
     const selectionMode = useToolStore((s) => s.selectionMode);
     const wandSettings = useToolStore((s) => s.wandSettings);
     const brushSize = useToolStore((s) => s.brushSettings.size);
+    const showOutline = useUiStore((s) => s.appSettings.showSelectionOutline);
 
     const subTools: ReadonlyArray<{ id: ToolType; label: string }> = [
       { id: 'select-rect', label: 'Rect' },
@@ -1019,6 +1021,15 @@ const SelectionOptionsSegment: React.FC<{
             </div>
           </>
         )}
+
+        <BarDivider />
+        <ToggleChip
+          active={showOutline}
+          label={tc('selection', 'Outline')}
+          title={t('Show Selection Outline')}
+          onClick={() => uiStoreActions.toggleSelectionOutline()}
+          data-testid="tool-options-selection-outline"
+        />
 
         <BarDivider />
         <ActionChip

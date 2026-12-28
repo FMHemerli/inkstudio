@@ -358,6 +358,7 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
     const selectionMode = useToolStore((s) => s.selectionMode);
     const wandSettings = useToolStore((s) => s.wandSettings);
     const isHidden = useUiStore((s) => s.isLeftPanelHidden);
+    const showSelectionOutline = useUiStore((s) => s.appSettings.showSelectionOutline);
     const appearance = useUiStore((s) => s.appSettings.appearance);
 
     const resolvedTheme = useMemo(() => resolveAppearanceTokens(appearance), [appearance]);
@@ -2097,6 +2098,13 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
                 />
               </div>
             )}
+
+            <ToggleSwitch
+              size="xs"
+              label={t('Show Selection Outline')}
+              checked={showSelectionOutline}
+              onChange={() => uiStoreActions.toggleSelectionOutline()}
+            />
 
             <div className="space-y-1 pt-1">
               <div className="grid grid-cols-3 gap-1">

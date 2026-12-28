@@ -175,6 +175,7 @@ function getCommandIcon(cmd: CommandDefinition): React.ReactNode {
       return <RotateCcw className={KEYCAP_ICON_CLS} />;
     case 'view.rotateRight':
       return <RotateCw className={KEYCAP_ICON_CLS} />;
+    case 'view.selectionOutline':
     case 'view.valueCheck':
     case 'view.navigatorValueMode':
     case 'view.softProof':

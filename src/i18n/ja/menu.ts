@@ -603,6 +603,12 @@ export const JA_MENU: TranslationDictionary = {
   'Subdivisions: {count}': '分割数: {count}',
   'Grid: ON': 'グリッド: オン',
   'Grid: OFF': 'グリッド: オフ',
+  'Show Selection Outline': '選択範囲の境界線を表示',
+  'Show or hide the outline around the selection':
+    '選択範囲の境界線の表示・非表示を切り替え',
+  'Selection Outline: ON': '選択範囲の境界線: オン',
+  'Selection Outline: OFF': '選択範囲の境界線: オフ',
+  'selection::Outline': '境界線',
   'Ctrl+Click: select layer pixels': 'Ctrl+クリック: レイヤーから選択範囲を作成',
   'Ctrl+Click': 'Ctrl+クリック',
   'Toggle the non-destructive canvas grid guide': 'キャンバスのグリッド表示を切り替え',

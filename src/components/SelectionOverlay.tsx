@@ -14,9 +14,12 @@ import {
   Minimize2,
   Feather,
   GripVertical,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { notifyOccludersDirty } from './focus/focusHudUtils';
 import { useI18n } from '../i18n';
+import { uiStoreActions, useUiStore } from '../stores';
 
 interface SelectionOverlayProps {
   selection: CanvasSelection | null;
@@ -72,6 +75,7 @@ export const SelectionOverlay: React.FC<SelectionOverlayProps> = ({
   onFeatherSelection,
 }) => {
   const { t, tc } = useI18n();
+  const showOutline = useUiStore((s) => s.appSettings.showSelectionOutline);
   const invZoom = 1 / Math.max(0.05, zoom || 1);
   const actionBarRef = useRef<HTMLDivElement>(null);
   const barDragCleanupRef = useRef<(() => void) | null>(null);
@@ -244,6 +248,17 @@ export const SelectionOverlay: React.FC<SelectionOverlayProps> = ({
               className="p-1 text-ui-secondary hover:text-ui-primary hover:bg-ui-control-hover rounded-ui-xs transition-colors cursor-pointer"
             >
               <Feather className="w-3.5 h-3.5" />
+            </button>
+
+            <button
+              type="button"
+              data-testid="selection-bar-outline"
+              aria-pressed={showOutline}
+              onClick={() => uiStoreActions.toggleSelectionOutline()}
+              title={t('Show Selection Outline')}
+              className="p-1 text-ui-secondary hover:text-ui-primary hover:bg-ui-control-hover rounded-ui-xs transition-colors cursor-pointer"
+            >
+              {showOutline ? <Eye className="w-3.5 h-3.5" /> : <EyeOff className="w-3.5 h-3.5" />}
             </button>
 
             <div className="w-px h-4 bg-ui-subtle" />

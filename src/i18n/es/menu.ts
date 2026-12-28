@@ -603,6 +603,12 @@ export const ES_MENU: TranslationDictionary = {
   'Subdivisions: {count}': 'Subdivisiones: {count}',
   'Grid: ON': 'Cuadrícula: activada',
   'Grid: OFF': 'Cuadrícula: desactivada',
+  'Show Selection Outline': 'Mostrar el contorno de la selección',
+  'Show or hide the outline around the selection':
+    'Muestra u oculta el contorno de la selección',
+  'Selection Outline: ON': 'Contorno de la selección: activado',
+  'Selection Outline: OFF': 'Contorno de la selección: desactivado',
+  'selection::Outline': 'Contorno',
   'Ctrl+Click: select layer pixels': 'Ctrl+clic: seleccionar píxeles de la capa',
   'Ctrl+Click': 'Ctrl+clic',
   'Toggle the non-destructive canvas grid guide': 'Activa o desactiva la cuadrícula guía del lienzo',

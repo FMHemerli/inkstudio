@@ -252,6 +252,9 @@ pub struct CpuSelectionOverlay {
     last_ants_key: Option<AntsDrawKey>,
 
     last_ants_render_ms: f64,
+    /// Marching ants of the committed selection; a live selection stroke is always outlined.
+    outline_visible: bool,
+    ants_drawn: bool,
 }
 
 impl Default for CpuSelectionOverlay {
@@ -272,6 +275,8 @@ impl CpuSelectionOverlay {
             last_floating_key: None,
             last_ants_key: None,
             last_ants_render_ms: -1e9,
+            outline_visible: true,
+            ants_drawn: false,
         }
     }
 
@@ -288,6 +293,12 @@ impl CpuSelectionOverlay {
         self.last_ants_key = None;
     }
 
+    /// Shows or hides the marching ants of the committed selection from the next frame on.
+    #[inline]
+    pub fn set_outline_visible(&mut self, visible: bool) {
+        self.outline_visible = visible;
+    }
+
     #[inline]
     pub fn is_active(&self) -> bool {
         self.active
@@ -297,6 +308,7 @@ impl CpuSelectionOverlay {
     #[inline]
     pub fn should_redraw_ants_idle(&self, now_ms: f64) -> bool {
         self.active
+            && self.ants_drawn
             && !self.edges.is_empty()
             && (now_ms - self.last_ants_render_ms) >= GpuSelectionOverlay::ANTS_IDLE_INTERVAL_MS
     }
@@ -419,6 +431,12 @@ impl CpuSelectionOverlay {
             }
         } else if self.last_floating_key.take().is_some() || prev_floating_rect.is_some() {
             dirty = PxRect::union_opt(dirty, prev_floating_rect);
+        }
+
+        self.ants_drawn = self.outline_visible || active_live.is_some();
+        if !self.ants_drawn {
+            self.last_ants_key = None;
+            return PxRect::union_opt(dirty, prev_ants_rect);
         }
 
         // 2. Project selection mask (+ live Select Pen / Select Eraser stroke) -> cached viewport
@@ -1019,6 +1037,39 @@ mod tests {
                 "deselect must restore underlying pixel at x={x}"
             );
         }
+    }
+
+    #[test]
+    fn hidden_outline_restores_pixels_and_stops_idle_ticks() {
+        let (mut mgr, doc_id, _layer_id) = make_doc_with_layer(256, 256, [128, 128, 128, 255]);
+        let target = SurfaceTarget::Headless { width: 256, height: 256 };
+        let mut backend = CpuBackend::new(&target, 256, 256, "test");
+        let params = centered_params(256, 256, 1.0, 0.0, false);
+        backend.render_frame(mgr.get_document(&doc_id), None, &params, None, 0.0);
+        let clean = backend.viewport.canvas.clone();
+
+        select_rect(
+            mgr.get_document_mut(&doc_id).unwrap(),
+            RectI32::new(60, 60, 80, 80),
+            SelectionCombineMode::Replace,
+        );
+        backend.render_frame(mgr.get_document(&doc_id), None, &params, None, 0.0);
+        let outlined = backend.viewport.canvas.clone();
+        assert!(outlined != clean);
+
+        backend.selection.set_outline_visible(false);
+        let (_, dirty) = backend.render_frame(mgr.get_document(&doc_id), None, &params, None, 0.0);
+        let d = dirty.expect("hiding must report the rect of the old outline");
+        assert!(d.x0 <= 60 && d.y0 <= 60 && d.x1 >= 140 && d.y1 >= 140);
+        assert!(backend.viewport.canvas == clean);
+        assert!(backend.selection.is_active());
+        assert!(!backend.should_redraw_marching_ants_idle(1e9));
+
+        backend.selection.set_outline_visible(true);
+        let (_, dirty) = backend.render_frame(mgr.get_document(&doc_id), None, &params, None, 0.0);
+        assert!(dirty.is_some());
+        assert!(backend.viewport.canvas == outlined);
+        assert!(backend.should_redraw_marching_ants_idle(1e9));
     }
 
     #[test]

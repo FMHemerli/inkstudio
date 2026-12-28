@@ -337,6 +337,20 @@ fn test_phase6_selection_mask_ops_and_gpu_marching_ants() {
             diff_pixels > 20,
             "GPU marching ants border should animate over time (diff={diff_pixels})"
         );
+
+        // Hidden outline: same frame as without a selection, and no idle redraws.
+        let hidden = CompositorDisplayConfig {
+            show_selection_outline: false,
+            ..display.clone()
+        };
+        render_doc(&mut renderer, &doc, &hidden, &vp, &cam);
+        assert!(!renderer.should_redraw_marching_ants_idle(1e12));
+        let (_, _, frame_hidden) = renderer.readback_headless_rgba8().unwrap();
+        doc.selection = None;
+        render_doc(&mut renderer, &doc, &display, &vp, &cam);
+        let (_, _, frame_none) = renderer.readback_headless_rgba8().unwrap();
+        assert!(frame_hidden == frame_none, "hidden outline must leave no ants");
+        assert!(frame_hidden != frame_b);
     }
 }
 
