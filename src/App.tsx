@@ -79,6 +79,7 @@ import {
   getLockToastMessage,
   isLayerEffectivelyLocked,
   isBackgroundLayerId,
+  resolveUnlockedAncestorEscape,
   useLayerManager,
 } from './hooks/useLayerManager';
 import { useTextLayerFonts } from './hooks/usePrivateFonts';
@@ -569,9 +570,12 @@ export function App() {
       let nextLayers: LayerItem[];
 
       if (isDuplicate && sourceLayer) {
+        // The engine puts a copy from inside a locked group above that group
+        const escape = resolveUnlockedAncestorEscape(beforeLayers, sourceLayer.id);
         const clonedLayer: LayerItem = {
           ...sourceLayer,
           id: newLayerId,
+          parentId: escape ? escape.parentId : sourceLayer.parentId,
           name: t('{name} Copy', { name: sourceLayer.name }),
           vectorStrokes: sourceLayer.vectorStrokes
             ? JSON.parse(JSON.stringify(sourceLayer.vectorStrokes))
@@ -586,7 +590,7 @@ export function App() {
           styles: sourceLayer.styles ? JSON.parse(JSON.stringify(sourceLayer.styles)) : undefined,
         };
         nextLayers = [...beforeLayers];
-        nextLayers.splice(sourceIdx, 0, clonedLayer);
+        nextLayers.splice(escape ? escape.insertIndex : sourceIdx, 0, clonedLayer);
         if (activeDocumentId) {
           const defaultRustCopyName = `${sourceLayer.name} Copy`;
           void duplicateNativeLayer(activeDocumentId, sourceLayer.id, newLayerId, true).then(() => {
@@ -594,7 +598,7 @@ export function App() {
               void updateNativeLayer(activeDocumentId, newLayerId, {
                 name: clonedLayer.name,
                 recordHistory: false,
-              });
+              }).catch(() => {});
             }
             layerMgr.updateLayerThumbnail(newLayerId, true);
           });

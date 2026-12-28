@@ -22,7 +22,7 @@ import {
   nativeSelectionPaste,
   requestNativeThumbnails,
 } from '../../utils/nativeEngineBridge';
-import { createLayerTreeSnapshotDelta } from './layerTreeOps';
+import { createLayerTreeSnapshotDelta, resolveUnlockedInsertionTarget } from './layerTreeOps';
 import { LayerManagerContext } from './types';
 import { useLiveLayers } from './useLiveLayers';
 import { t } from '../../i18n';
@@ -100,15 +100,12 @@ export function useLayerClipboard(ctx: LayerManagerContext) {
           insertIdx = targetIdx;
         }
       } else {
-        const activeIdx = prev.findIndex((l) => l.id === activeLayerIdRef.current);
-        const activeItem = activeIdx >= 0 ? prev[activeIdx] : undefined;
-        if (activeItem && isFolderLikeLayer(activeItem)) {
-          resolvedParentId = activeItem.id;
-          insertIdx = activeIdx + 1;
-          if (activeItem.collapsed) expandFolderId = activeItem.id;
-        } else {
-          resolvedParentId = activeItem?.parentId || null;
-          insertIdx = activeIdx >= 0 ? activeIdx : 0;
+        const resolved = resolveUnlockedInsertionTarget(prev, activeLayerIdRef.current);
+        resolvedParentId = resolved.parentId;
+        insertIdx = resolved.insertIndex;
+        const activeItem = prev.find((l) => l.id === activeLayerIdRef.current);
+        if (activeItem?.collapsed && activeItem.id === resolvedParentId) {
+          expandFolderId = activeItem.id;
         }
       }
 

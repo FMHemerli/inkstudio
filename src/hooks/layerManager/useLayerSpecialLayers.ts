@@ -24,7 +24,7 @@ import {
   createLayerTreeSnapshotDelta,
   getFolderDescendantIds,
   isLayerEffectivelyLocked,
-  resolveUnlockedInsertionTarget,
+  resolveUnlockedAncestorEscape,
 } from './layerTreeOps';
 import { LayerManagerContext } from './types';
 import { useLiveLayers } from './useLiveLayers';
@@ -218,7 +218,10 @@ export function useLayerSpecialLayers(
       const beforeActiveLayerId = activeLayerIdRef.current;
       const activeIdx = beforeLayers.findIndex((l) => l.id === beforeActiveLayerId);
       const currentActiveLayer = activeIdx >= 0 ? beforeLayers[activeIdx] : undefined;
-      const { insertIndex } = resolveUnlockedInsertionTarget(beforeLayers, beforeActiveLayerId);
+      // The folder goes to the top level, so it must never land between a folder and its layers
+      const insertIndex =
+        resolveUnlockedAncestorEscape(beforeLayers, beforeActiveLayerId)?.insertIndex ??
+        Math.max(activeIdx, 0);
       const insertBeforeLayerId = beforeLayers[insertIndex]?.id ?? null;
 
       const folderId = `frame-folder-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
