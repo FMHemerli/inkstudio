@@ -76,6 +76,8 @@ import { useCanvasNavigation } from './hooks/useCanvasNavigation';
 import {
   createLayerTreeSnapshotDelta,
   getEffectiveLockReason,
+  getLockToastMessage,
+  isLayerEffectivelyLocked,
   isBackgroundLayerId,
   useLayerManager,
 } from './hooks/useLayerManager';
@@ -1080,7 +1082,7 @@ export function App() {
     activeLayerId: layerMgr.activeLayerId,
     activeSessionId: activeDocumentId,
     activeLayerLocked:
-      (layerMgr.activeLayer?.locked ?? false) ||
+      isLayerEffectivelyLocked(layerMgr.layers, layerMgr.activeLayerId) ||
       ((collab.isConnected || collab.isReconnecting) && !collab.canEditActiveLayer),
     activeLayerVisible: layerMgr.activeLayer
       ? layerMgr.isLayerEffectivelyVisible(layerMgr.activeLayer)
@@ -1252,6 +1254,7 @@ export function App() {
   const gradientTools = useGradientTool({
     dimensions,
     colorMode,
+    layers: layerMgr.layers,
     activeLayer: layerMgr.activeLayer,
     activeLayerId: layerMgr.activeLayerId,
     selection: selectionTools.selection,
@@ -1285,6 +1288,7 @@ export function App() {
   const penTools = usePenTool({
     dimensions,
     colorMode,
+    layers: layerMgr.layers,
     activeLayer: layerMgr.activeLayer,
     activeLayerId: layerMgr.activeLayerId,
     selection: selectionTools.selection,
@@ -1380,6 +1384,11 @@ export function App() {
 
   const handleToggleReferenceLayer = useCallback(
     (layerId: string) => {
+      const lockReason = getEffectiveLockReason(layerMgr.layersRef.current, layerId);
+      if (lockReason) {
+        showToast(getLockToastMessage(lockReason));
+        return;
+      }
       if (collab.isConnected || collab.isReconnecting) {
         if (collab.myRole === 'viewer') {
           showToast(t('Viewers have read-only access'));
@@ -1759,10 +1768,15 @@ export function App() {
 
   const handleGuardedToggleAlphaLock = useCallback(
     (id: string) => {
+      const lockReason = getEffectiveLockReason(layerMgr.layersRef.current, id);
+      if (lockReason) {
+        showToast(getLockToastMessage(lockReason));
+        return;
+      }
       if (!checkCollabLayerEdit(id)) return;
       layerMgr.toggleAlphaLock(id);
     },
-    [checkCollabLayerEdit, layerMgr.toggleAlphaLock]
+    [checkCollabLayerEdit, layerMgr.layersRef, layerMgr.toggleAlphaLock, showToast]
   );
 
   const handleGuardedMoveLayer = useCallback(
@@ -1822,12 +1836,22 @@ export function App() {
       if (!layer) return;
       const id = layer.id;
       if (prop === 'clipping') {
+        const lockReason = getEffectiveLockReason(layerMgr.layersRef.current, id);
+        if (lockReason) {
+          showToast(getLockToastMessage(lockReason));
+          return;
+        }
         if (!checkCollabLayerEdit(id)) return;
         layerMgr.toggleClipping(id);
         autoActionStoreActions.recordStep('toggle-clipping', t('Toggle Clipping Mask'));
         showToast(layer.clipped ? t('Clipping: OFF') : t('Clipping: ON'));
       } else if (prop === 'alphaLock') {
         if (isFolderLikeLayer(layer)) return;
+        const lockReason = getEffectiveLockReason(layerMgr.layersRef.current, id);
+        if (lockReason) {
+          showToast(getLockToastMessage(lockReason));
+          return;
+        }
         if (!checkCollabLayerEdit(id)) return;
         layerMgr.toggleAlphaLock(id);
         showToast(
@@ -2069,17 +2093,22 @@ export function App() {
 
   const handleGuardedAddLayerMask = useCallback(
     (...args: Parameters<typeof layerMgr.addLayerMask>) => {
+      const lockReason = getEffectiveLockReason(layerMgr.layers, args[0]);
+      if (lockReason) {
+        showToast(getLockToastMessage(lockReason));
+        return;
+      }
       if (!checkCollabLayerEdit(args[0])) return;
       layerMgr.addLayerMask(...args);
     },
-    [checkCollabLayerEdit, layerMgr.addLayerMask]
+    [checkCollabLayerEdit, layerMgr.layers, layerMgr.addLayerMask, showToast]
   );
 
   const handleGuardedRemoveLayerMask = useCallback(
     (...args: Parameters<typeof layerMgr.removeLayerMask>) => {
       const lockReason = getEffectiveLockReason(layerMgr.layers, args[0]);
       if (lockReason) {
-        showToast(lockReason === 'group' ? t('Group is locked') : t('Layer is locked'));
+        showToast(getLockToastMessage(lockReason));
         return;
       }
       if (!checkCollabLayerEdit(args[0])) return;
@@ -2090,18 +2119,28 @@ export function App() {
 
   const handleGuardedToggleLayerMask = useCallback(
     (layerId: string) => {
+      const lockReason = getEffectiveLockReason(layerMgr.layers, layerId);
+      if (lockReason) {
+        showToast(getLockToastMessage(lockReason));
+        return;
+      }
       if (!checkCollabLayerEdit(layerId)) return;
       layerMgr.toggleLayerMask(layerId);
     },
-    [checkCollabLayerEdit, layerMgr.toggleLayerMask]
+    [checkCollabLayerEdit, layerMgr.layers, layerMgr.toggleLayerMask, showToast]
   );
 
   const handleGuardedToggleMaskLinked = useCallback(
     (layerId: string) => {
+      const lockReason = getEffectiveLockReason(layerMgr.layers, layerId);
+      if (lockReason) {
+        showToast(getLockToastMessage(lockReason));
+        return;
+      }
       if (!checkCollabLayerEdit(layerId)) return;
       layerMgr.toggleMaskLinked(layerId);
     },
-    [checkCollabLayerEdit, layerMgr.toggleMaskLinked]
+    [checkCollabLayerEdit, layerMgr.layers, layerMgr.toggleMaskLinked, showToast]
   );
 
   const handleRecordedApplyFilter = useCallback(
@@ -2232,7 +2271,9 @@ export function App() {
           if (activeDocumentId) {
             const layer = layerMgr.layersRef.current.find((l) => l.id === id);
             // Rust refuses to clear a locked layer, so its strokes stay
-            const strokes = layer?.locked ? undefined : layer?.vectorStrokes;
+            const strokes = isLayerEffectivelyLocked(layerMgr.layersRef.current, id)
+              ? undefined
+              : layer?.vectorStrokes;
             if (layer && strokes) layer.vectorStrokes = [];
             void clearNativeLayer(activeDocumentId, id, true)
               .then(() => layerMgr.updateLayerThumbnail(id, true))
@@ -2499,7 +2540,7 @@ export function App() {
           if (
             !activeLayerObj ||
             isHiddenOtherCel ||
-            activeLayerObj.locked ||
+            isLayerEffectivelyLocked(layerMgr.layersRef.current, activeId) ||
             activeLayerObj.type === 'folder' ||
             isBackgroundLayerId(activeId)
           ) {
@@ -2510,6 +2551,12 @@ export function App() {
 
       if (tool === 'brush' || tool === 'decoration' || tool === 'eraser') {
         const curLayer = layerMgr.activeLayer;
+        const brushLockReason = getEffectiveLockReason(layerMgr.layersRef.current, curLayer?.id);
+        if (brushLockReason) {
+          activePointerToolRef.current = null;
+          showToast(getLockToastMessage(brushLockReason));
+          return;
+        }
         if (curLayer?.type === 'text') {
           activePointerToolRef.current = null;
           showToast(t('Use Text/Object tool to edit, or Rasterize Layer to paint directly'));
@@ -2733,10 +2780,10 @@ export function App() {
     handleFillScreentone: tonalActions.handleFillScreentone,
     toggleTone: handleToggleTone,
     handleOpenAdjustmentModal: tonalActions.handleOpenAdjustmentModal,
-    addLayerMask: layerMgr.addLayerMask,
+    addLayerMask: handleGuardedAddLayerMask,
     removeLayerMask: handleGuardedRemoveLayerMask,
-    toggleLayerMask: layerMgr.toggleLayerMask,
-    toggleMaskLinked: layerMgr.toggleMaskLinked,
+    toggleLayerMask: handleGuardedToggleLayerMask,
+    toggleMaskLinked: handleGuardedToggleMaskLinked,
     duplicateLayer: handleRecordedDuplicateLayer,
     handleMergeDown,
     handleMergeFolder,

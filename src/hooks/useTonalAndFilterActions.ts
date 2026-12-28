@@ -42,6 +42,7 @@ import type { ToneLayerSettings } from '../types/editor';
 import { SimpleToneSettings } from '../components/SimpleToneModal';
 import { documentStoreActions, useUiStore, uiStoreActions } from '../stores';
 import { t, tc, td } from '../i18n';
+import { getEffectiveLockReason, getLockToastMessage } from './layerManager/layerTreeOps';
 import { PushHistoryStepFn } from './drawing';
 
 export type AnyFilterParams =
@@ -208,11 +209,15 @@ export function useTonalAndFilterActions({
   /** Tells the user what is wrong and returns false when `type` can't run on the active layer. */
   const canFilterActiveLayer = useCallback(
     (type: FilterType): boolean => {
+      const lockReason = getEffectiveLockReason(layers, activeLayerId);
+      if (lockReason) {
+        showToast(getLockToastMessage(lockReason));
+        return false;
+      }
       if (
         !hasOpenDocument ||
         !activeLayer ||
-        activeLayer.type !== 'raster' ||
-        activeLayer.locked
+        activeLayer.type !== 'raster'
       ) {
         showToast(t('Select an unlocked raster layer to apply filter'));
         return false;
@@ -303,10 +308,14 @@ export function useTonalAndFilterActions({
 
   const handleOpenTonalModal = useCallback(
     (type: TonalCorrectionType) => {
+      const lockReason = getEffectiveLockReason(layers, activeLayerId);
+      if (lockReason) {
+        showToast(getLockToastMessage(lockReason));
+        return;
+      }
       if (
         !hasOpenDocument ||
         !activeLayer ||
-        activeLayer.locked ||
         activeLayer.type !== 'raster'
       ) {
         return;
@@ -432,10 +441,14 @@ export function useTonalAndFilterActions({
   }, []);
 
   const handleApplyReverseGradient = useCallback(() => {
+    const lockReason = getEffectiveLockReason(layers, activeLayerId);
+    if (lockReason) {
+      showToast(getLockToastMessage(lockReason));
+      return;
+    }
     if (
       !hasOpenDocument ||
       !activeLayer ||
-      activeLayer.locked ||
       activeLayer.type !== 'raster'
     ) {
       return;

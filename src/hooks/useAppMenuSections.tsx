@@ -79,6 +79,7 @@ import {
 import {
   areDeleteTargetsBlockedByLock,
   isLayerEffectivelyLocked,
+  isLayerProtectedFromDelete,
 } from './layerManager/layerTreeOps';
 
 export interface UseAppMenuSectionsParams {
@@ -270,8 +271,9 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
   } = params;
 
   const { t, tc, td } = useI18n();
+  const activeLayerEffectivelyLocked = isLayerEffectivelyLocked(layers, activeLayer?.id);
   const isFilterDisabled =
-    !hasOpenDocument || !activeLayer || activeLayer.type !== 'raster' || activeLayer.locked;
+    !hasOpenDocument || !activeLayer || activeLayer.type !== 'raster' || activeLayerEffectivelyLocked;
   const activePreset = useWorkspaceStore((s) => s.activePreset);
   const activeSavedWorkspaceId = useWorkspaceStore((s) => s.activeSavedWorkspaceId);
   const savedWorkspaces = useWorkspaceStore((s) => s.savedWorkspaces);
@@ -602,7 +604,10 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
             id: 'edit-rotate-flip-submenu',
             label: t('Rotate / Flip Layer'),
             disabled:
-              !hasOpenDocument || !handleQuickTransformLayer || !activeLayer || Boolean(activeLayer.locked),
+              !hasOpenDocument ||
+              !handleQuickTransformLayer ||
+              !activeLayer ||
+              activeLayerEffectivelyLocked,
             submenu: [
               {
                 id: 'edit-flip-layer-h',
@@ -648,14 +653,17 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
             label: selection ? t('Fill Selection') : t('Fill Layer'),
             shortcut: sc('edit.fill'),
             disabled:
-              !hasOpenDocument || !activeLayer || activeLayer.type !== 'raster' || Boolean(activeLayer.locked),
+              !hasOpenDocument ||
+              !activeLayer ||
+              activeLayer.type !== 'raster' ||
+              activeLayerEffectivelyLocked,
             onClick: handleFillSelectionColor,
           },
           {
             id: 'edit-tonal-correction',
             label: t('Tonal Correction'),
             disabled:
-              !hasOpenDocument || !activeLayer || activeLayer.locked || activeLayer.type !== 'raster',
+              !hasOpenDocument || !activeLayer || activeLayerEffectivelyLocked || activeLayer.type !== 'raster',
             submenu: [
               {
                 id: 'edit-tonal-brightness-contrast',
@@ -663,7 +671,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
                 disabled:
                   !hasOpenDocument ||
                   !activeLayer ||
-                  activeLayer.locked ||
+                  activeLayerEffectivelyLocked ||
                   activeLayer.type !== 'raster',
                 onClick: () => handleOpenTonalModal('brightness-contrast'),
               },
@@ -674,7 +682,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
                 disabled:
                   !hasOpenDocument ||
                   !activeLayer ||
-                  activeLayer.locked ||
+                  activeLayerEffectivelyLocked ||
                   activeLayer.type !== 'raster',
                 onClick: () => handleOpenTonalModal('hue-saturation'),
               },
@@ -684,7 +692,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
                 disabled:
                   !hasOpenDocument ||
                   !activeLayer ||
-                  activeLayer.locked ||
+                  activeLayerEffectivelyLocked ||
                   activeLayer.type !== 'raster',
                 onClick: () => handleOpenTonalModal('posterization'),
               },
@@ -695,7 +703,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
                 disabled:
                   !hasOpenDocument ||
                   !activeLayer ||
-                  activeLayer.locked ||
+                  activeLayerEffectivelyLocked ||
                   activeLayer.type !== 'raster',
                 onClick: handleApplyReverseGradient,
               },
@@ -705,7 +713,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
                 disabled:
                   !hasOpenDocument ||
                   !activeLayer ||
-                  activeLayer.locked ||
+                  activeLayerEffectivelyLocked ||
                   activeLayer.type !== 'raster',
                 onClick: () => handleOpenTonalModal('level-correction'),
               },
@@ -715,7 +723,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
                 disabled:
                   !hasOpenDocument ||
                   !activeLayer ||
-                  activeLayer.locked ||
+                  activeLayerEffectivelyLocked ||
                   activeLayer.type !== 'raster',
                 onClick: () => handleOpenTonalModal('binarization'),
               },
@@ -943,13 +951,17 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
                   : selection
                     ? t('Add Layer Mask from Selection')
                     : t('Add Layer Mask (Reveal All)'),
-                disabled: Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas),
+                disabled:
+                  Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas) ||
+                  activeLayerEffectivelyLocked,
                 onClick: () => addLayerMask(activeLayerId),
               },
               {
                 id: 'layer-mask-add-inverted',
                 label: t('Add Inverted Layer Mask'),
-                disabled: Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas),
+                disabled:
+                  Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas) ||
+                  activeLayerEffectivelyLocked,
                 onClick: () => addLayerMask(activeLayerId, { invert: true }),
               },
               {
@@ -958,14 +970,16 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
                 danger: true,
                 disabled:
                   !Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas) ||
-                  isLayerEffectivelyLocked(layers, activeLayer?.id),
+                  activeLayerEffectivelyLocked,
                 onClick: () => removeLayerMask(activeLayerId),
               },
               {
                 id: 'layer-mask-toggle',
                 label:
                   activeLayer?.maskEnabled === false ? t('Enable Layer Mask') : t('Disable Layer Mask'),
-                disabled: !Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas),
+                disabled:
+                  !Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas) ||
+                  activeLayerEffectivelyLocked,
                 onClick: () => toggleLayerMask(activeLayerId),
               },
               {
@@ -974,7 +988,9 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
                   activeLayer?.maskLinked === false
                     ? t('Link Mask to Layer')
                     : t('Unlink Mask from Layer'),
-                disabled: !Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas),
+                disabled:
+                  !Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas) ||
+                  activeLayerEffectivelyLocked,
                 onClick: () => toggleMaskLinked(activeLayerId),
               },
             ],
@@ -991,6 +1007,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
             disabled:
               !hasOpenDocument ||
               !activeLayer ||
+              activeLayerEffectivelyLocked ||
               (activeLayer.type !== 'text' && activeLayer.type !== 'vector'),
             onClick: () => activeLayer && handleRasterizeLayer?.(activeLayer.id),
           },
@@ -1025,7 +1042,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
               !hasOpenDocument ||
               !activeLayer ||
               !isFolderLikeLayer(activeLayer) ||
-              activeLayer.locked ||
+              isLayerProtectedFromDelete(layers, activeLayer.id) ||
               !handleMergeFolder,
             onClick: () => activeLayer && handleMergeFolder?.(activeLayer.id),
           },
@@ -1036,6 +1053,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
             disabled:
               !hasOpenDocument ||
               !activeLayer ||
+              activeLayerEffectivelyLocked ||
               isFolderLikeLayer(activeLayer) ||
               activeLayer.type === 'adjustment',
             onClick: () => handleOpenLayerStylesModal(activeLayerId),
@@ -1045,7 +1063,12 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
             label: activeLayer?.toneEnabled
               ? t('Disable Screentone')
               : t('Enable Screentone'),
-            disabled: !hasOpenDocument || !activeLayer || isFolderLikeLayer(activeLayer) || !toggleTone,
+            disabled:
+              !hasOpenDocument ||
+              !activeLayer ||
+              activeLayerEffectivelyLocked ||
+              isFolderLikeLayer(activeLayer) ||
+              !toggleTone,
             onClick: () => toggleTone?.(activeLayerId),
           },
           {
