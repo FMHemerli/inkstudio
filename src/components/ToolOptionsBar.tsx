@@ -34,7 +34,7 @@ import {
   Underline,
   Waves,
   X,
-} from 'lucide-react';
+} from '../icons';
 import {
   BrushCategory,
   BrushSettings,

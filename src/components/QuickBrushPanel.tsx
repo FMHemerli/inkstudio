@@ -14,7 +14,7 @@ import {
   Trash2,
   Unlock,
   X,
-} from 'lucide-react';
+} from '../icons';
 import { BrushPresetId, CspBrush, isBrushLikeTool } from '../types/editor';
 import { QuickBrushTileSize } from '../types/workspace';
 import { migrateLegacyPresetId } from '../utils/brushPresetManager';

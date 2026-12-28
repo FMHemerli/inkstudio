@@ -1,5 +1,5 @@
 import React from 'react';
-import { Info, RotateCcw, ShieldAlert, SlidersHorizontal } from 'lucide-react';
+import { Info, RotateCcw, ShieldAlert, SlidersHorizontal } from '../icons';
 import type { ToolType } from '../types/editor';
 import {
   DEFAULT_TOUCH_GESTURE_SETTINGS,

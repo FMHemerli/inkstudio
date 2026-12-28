@@ -21,7 +21,7 @@ import {
   PersonStanding,
   Smile,
   Library,
-} from 'lucide-react';
+} from '../icons';
 import {
   Gizmo3DMode,
   TOOL_3D_BEHAVIOR_RULES,

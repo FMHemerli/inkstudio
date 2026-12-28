@@ -20,7 +20,7 @@ import {
   RotateCw,
   Scale,
   Upload,
-} from 'lucide-react';
+} from '../../icons';
 import { createSafeWebGLRenderer } from '../../services/bake3DService';
 import {
   createNormalDepthOverrideMaterial,

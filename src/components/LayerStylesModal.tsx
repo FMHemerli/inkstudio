@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { X } from 'lucide-react';
+import { X } from '../icons';
 import {
   LayerStyles,
   LayerStyleStroke,
@@ -266,6 +266,7 @@ export const LayerStylesModal: React.FC<LayerStylesModalProps> = ({
         {/* Header / Title Bar */}
         <div
           {...handleProps}
+          data-title-bar="true"
           className="h-10 flex items-center justify-between px-4 bg-ui-header border-b border-ui-subtle cursor-move text-xs font-medium"
         >
           <span id="layer-styles-modal-title" className="text-ui-primary">

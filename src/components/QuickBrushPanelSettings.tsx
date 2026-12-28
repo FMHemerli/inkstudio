@@ -19,7 +19,7 @@ import {
   Trash2,
   Unlock,
   X,
-} from 'lucide-react';
+} from '../icons';
 import { BrushPresetId, CspBrush } from '../types/editor';
 import {
   QuickBrushPanelOrientation,
@@ -230,7 +230,7 @@ export const QuickBrushPanelSettings: React.FC<QuickBrushPanelSettingsProps> = R
         className="rounded-ui-lg bg-ui-elevated border border-ui-default shadow-ui-popover text-ui-primary text-[11px] flex flex-col max-h-[calc(100vh-56px)] select-none overflow-hidden"
       >
         {/* Header */}
-        <div className="h-8 px-2.5 flex items-center justify-between bg-ui-header border-b border-ui-subtle shrink-0">
+        <div data-title-bar="true" className="h-8 px-2.5 flex items-center justify-between bg-ui-header border-b border-ui-subtle shrink-0">
           <div className="flex items-center gap-1.5 font-medium text-ui-primary">
             <SlidersHorizontal className="w-3.5 h-3.5 text-ui-accent" />
             <span>{t('Quick Brush Panel')}</span>

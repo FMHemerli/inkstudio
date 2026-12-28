@@ -37,7 +37,8 @@ import {
   Ban,
   ArrowUpToLine,
   ArrowDownToLine,
-} from 'lucide-react';
+} from '../icons';
+import { packIcon } from '../icons/PackIcon';
 import {
   AdjustmentType,
   HistoryItemMeta,
@@ -264,7 +265,7 @@ export interface RightSidebarProps {
   } | null;
 }
 
-const ClipToLayerIcon: React.FC<{ className?: string }> = ({ className = 'w-3 h-3' }) => (
+const ClipToLayerLine: React.FC<{ className?: string }> = ({ className }) => (
   <svg viewBox="0 0 16 16" fill="currentColor" className={className}>
     <path d="M3 2v6a2 2 0 0 0 2 2h4.5v2.5L14 9l-4.5-3.5V8H5V2H3z" />
   </svg>
@@ -282,14 +283,14 @@ const ClipConnectorIcon: React.FC<{ className?: string }> = ({ className = 'w-3 
   </svg>
 );
 
-const LayerMaskIcon: React.FC<{ className?: string }> = ({ className = 'w-3 h-3' }) => (
+const LayerMaskLine: React.FC<{ className?: string }> = ({ className }) => (
   <svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
     <rect x="2" y="2.5" width="12" height="11" rx="1.75" stroke="currentColor" strokeWidth="1.35" />
     <circle cx="8" cy="8" r="2.75" fill="currentColor" />
   </svg>
 );
 
-const AlphaLockIcon: React.FC<{ className?: string }> = ({ className = 'w-3 h-3' }) => (
+const AlphaLockLine: React.FC<{ className?: string }> = ({ className }) => (
   <svg viewBox="0 0 16 16" className={className} fill="none">
     <rect x="1.5" y="1.5" width="13" height="13" rx="1.5" stroke="currentColor" strokeWidth="1.2" />
     <rect x="2.5" y="2.5" width="5.5" height="5.5" fill="currentColor" opacity="0.35" />
@@ -297,6 +298,20 @@ const AlphaLockIcon: React.FC<{ className?: string }> = ({ className = 'w-3 h-3'
     <rect x="5.5" y="7.5" width="5" height="4.5" rx="1" fill="currentColor" />
     <path d="M6.5 7.5V6a1.5 1.5 0 0 1 3 0v1.5" stroke="currentColor" strokeWidth="1.2" />
   </svg>
+);
+
+const ClipToLayerPacked = packIcon('ClipLayer', ClipToLayerLine);
+const LayerMaskPacked = packIcon('LayerMask', LayerMaskLine);
+const AlphaLockPacked = packIcon('AlphaLock', AlphaLockLine);
+
+const ClipToLayerIcon: React.FC<{ className?: string }> = ({ className = 'w-3 h-3' }) => (
+  <ClipToLayerPacked className={className} />
+);
+const LayerMaskIcon: React.FC<{ className?: string }> = ({ className = 'w-3 h-3' }) => (
+  <LayerMaskPacked className={className} />
+);
+const AlphaLockIcon: React.FC<{ className?: string }> = ({ className = 'w-3 h-3' }) => (
+  <AlphaLockPacked className={className} />
 );
 
 const BLEND_MODE_LABELS = new Map<BlendMode, string>(

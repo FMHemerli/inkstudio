@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Keyboard, Search, X } from 'lucide-react';
+import { Keyboard, Search, X } from '../icons';
 import { CspBrush, MenuSection } from '../types/editor';
 import {
   DEFAULT_COMMANDS,

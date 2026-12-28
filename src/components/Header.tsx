@@ -12,7 +12,7 @@ import {
   Maximize2,
   Minimize2,
   Search,
-} from 'lucide-react';
+} from '../icons';
 import {
   CanvasDimensions,
   MenuSection,

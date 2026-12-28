@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { FolderPlus } from 'lucide-react';
+import { FolderPlus } from '../icons';
 import { usePrivateFonts, useTextFont } from '../hooks/usePrivateFonts';
 import { useI18n } from '../i18n';
 import { interactiveToolBridge } from '../stores/useToolStore';

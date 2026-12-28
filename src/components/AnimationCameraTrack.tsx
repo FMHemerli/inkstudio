@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Eye, EyeOff, Maximize, Video } from 'lucide-react';
+import { Eye, EyeOff, Maximize, Video } from '../icons';
 import { useI18n } from '../i18n';
 import type { AnimationCamera } from '../types/editor';
 import { useAnimationCameraStore } from '../stores/useAnimationCameraStore';

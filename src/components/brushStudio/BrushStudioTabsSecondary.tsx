@@ -1,5 +1,5 @@
 import React, { useState, useRef } from 'react';
-import { Droplets, Download, Upload, RotateCcw, Copy, Save } from 'lucide-react';
+import { Droplets, Download, Upload, RotateCcw, Copy, Save } from '../../icons';
 import type {
   BrushCategory,
   BrushDynamics,

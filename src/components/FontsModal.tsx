@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { FolderPlus, Trash2, Type, X } from 'lucide-react';
+import { FolderPlus, Trash2, Type, X } from '../icons';
 import { usePrivateFonts } from '../hooks/usePrivateFonts';
 import { isImeComposing, t, useI18n } from '../i18n';
 import { uiStoreActions } from '../stores/useUiStore';
@@ -97,7 +97,7 @@ export const FontsModal: React.FC<{ onClose: () => void }> = ({ onClose }) => {
         onClick={(e) => e.stopPropagation()}
         className="bg-ui-panel rounded-ui-lg shadow-ui-popover w-full max-w-md max-h-[85vh] flex flex-col overflow-hidden text-xs text-ui-primary border border-ui-default"
       >
-        <div className="h-10 px-4 flex items-center justify-between bg-ui-header border-b border-ui-subtle shrink-0">
+        <div data-title-bar="true" className="h-10 px-4 flex items-center justify-between bg-ui-header border-b border-ui-subtle shrink-0">
           <div className="flex items-center gap-2">
             <Type className="w-3.5 h-3.5 text-ui-accent" />
             <span id="fonts-modal-title" className="text-xs font-medium text-ui-primary">

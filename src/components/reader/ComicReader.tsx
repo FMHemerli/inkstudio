@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { BookOpen, ScrollText, X } from 'lucide-react';
+import { BookOpen, ScrollText, X } from '../../icons';
 import { useTextFont } from '../../hooks/usePrivateFonts';
 import { useI18n } from '../../i18n';
 import { useDocumentStore, useUiStore } from '../../stores';

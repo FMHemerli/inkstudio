@@ -42,7 +42,7 @@ import {
 } from '../utils/inkbBrushFormat';
 import { getCachedCustomBrushes } from '../utils/brushStorage';
 import { DEFAULT_BRUSH_PRESET_ID } from '../utils/brushPresetManager';
-import { Bug } from 'lucide-react';
+import { Bug } from '../icons';
 import { COMMUNITY_LINKS } from '../components/SocialIcons';
 import { GITHUB_ISSUES_URL, openExternalUrl } from '../utils/externalLinks';
 import { TonalCorrectionType } from '../utils/toolConfigs';

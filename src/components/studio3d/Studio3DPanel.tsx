@@ -16,7 +16,7 @@ import {
   Undo2,
   Upload,
   X,
-} from 'lucide-react';
+} from '../../icons';
 import { CanvasColorMode, CanvasDimensions, LayerItem } from '../../types/editor';
 import {
   BUILTIN_STUDIO_3D_MODELS,

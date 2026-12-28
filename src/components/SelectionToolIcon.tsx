@@ -1,5 +1,5 @@
 import React from 'react';
-import { BoxSelect, Eraser, Lasso, PenTool, Wand2 } from 'lucide-react';
+import { BoxSelect, Eraser, Lasso, PenTool, Wand2 } from '../icons';
 import type { SelectionToolType } from '../types/editor';
 
 const ICONS: Record<SelectionToolType, React.ComponentType<{ className?: string }>> = {

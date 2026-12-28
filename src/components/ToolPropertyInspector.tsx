@@ -22,7 +22,7 @@ import {
   AlignCenter,
   AlignRight,
   Pipette,
-} from 'lucide-react';
+} from '../icons';
 import {
   BrushSettings,
   BrushPresetId,

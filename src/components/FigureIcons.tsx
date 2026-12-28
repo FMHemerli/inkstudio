@@ -1,21 +1,34 @@
 import React from 'react';
+import { useIconPack } from '../icons/iconPack';
+import { PALETTE } from '../icons/oldArt';
 
 type IconProps = { className?: string };
 
-const Icon: React.FC<IconProps & { children: React.ReactNode }> = ({ className = 'w-4 h-4', children }) => (
-  <svg
-    viewBox="0 0 24 24"
-    className={className}
-    fill="none"
-    stroke="currentColor"
-    strokeWidth={1.75}
-    strokeLinecap="round"
-    strokeLinejoin="round"
-    aria-hidden="true"
-  >
-    {children}
-  </svg>
-);
+/** `closed` marks an outline that the old icon packs can fill. The rest gets a tile behind it. */
+const Icon: React.FC<IconProps & { closed?: boolean; children: React.ReactNode }> = ({
+  className = 'w-4 h-4',
+  closed = false,
+  children,
+}) => {
+  const pack = useIconPack();
+  const isOld = pack !== 'line';
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className={isOld ? `ui-old-icon ${className}` : className}
+      data-icon-pack={pack}
+      fill={isOld && closed ? PALETTE.s : 'none'}
+      stroke={isOld ? PALETTE.k : 'currentColor'}
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {isOld && !closed && <rect x={1} y={1} width={22} height={22} rx={4} fill={PALETTE.s} strokeWidth={1.25} />}
+      {children}
+    </svg>
+  );
+};
 
 const HEAD = 'M12 3c-4 0-6.5 2.9-6.5 7 0 5 3 11 6.5 11s6.5-6 6.5-11c0-4.1-2.5-7-6.5-7z';
 
@@ -83,14 +96,14 @@ const FACE_SHAPES: Record<string, string> = {
 };
 
 export const FaceShapeIcon: React.FC<IconProps & { shape: string }> = ({ shape, className }) => (
-  <Icon className={className}>
+  <Icon className={className} closed>
     <path d={FACE_SHAPES[shape]} />
   </Icon>
 );
 
 /** A face with the half that changes filled in, as it is seen from the front */
 export const FaceSideIcon: React.FC<IconProps & { half: 'left' | 'right' | 'both' }> = ({ half, className }) => (
-  <Icon className={className}>
+  <Icon className={className} closed>
     <path d={HEAD} />
     {half !== 'right' && (
       <path d="M12 3c-4 0-6.5 2.9-6.5 7 0 5 3 11 6.5 11z" fill="currentColor" stroke="none" />

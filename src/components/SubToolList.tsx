@@ -42,7 +42,7 @@ import {
   RotateCcw,
   GripVertical,
   Eraser,
-} from 'lucide-react';
+} from '../icons';
 import {
   BrushCategory,
   BrushPresetId,

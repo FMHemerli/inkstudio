@@ -36,7 +36,7 @@ import {
   Save,
   Trash2,
   Hand,
-} from 'lucide-react';
+} from '../icons';
 import {
   AppLanguage,
   ResolvedLanguage,
@@ -70,10 +70,11 @@ import {
   PICKER_LOOK_PRESET_IDS,
   BuiltInLookPresetId,
   DEFAULT_APPEARANCE_CONFIG,
-  createAppearanceFromPreset,
+  switchLookPreset,
 } from '../types/appearance';
 import { uiStoreActions } from '../stores';
 import { LookPresetCard } from './AppearanceStudioDrawer';
+import { DesignPicker } from './DesignPicker';
 import { CanvasColorMode, CspBrush } from '../types/editor';
 import { DPI_PRESETS } from './NewCanvasModal';
 import { MAX_CANVAS_DIM } from '../utils/canvasResizeCrop';
@@ -711,19 +712,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const handleSelectLookPreset = (presetId: BuiltInLookPresetId) => {
     const cur = localSettings.appearance ?? DEFAULT_APPEARANCE_CONFIG;
-    const nextAppearance = createAppearanceFromPreset(presetId, {
-      accent: cur.accent,
-      customAccentHex: cur.customAccentHex,
-      cornerRadius: cur.cornerRadius,
-      chromeStyle: cur.chromeStyle,
-      floatingOpacity: cur.floatingOpacity,
-      density: cur.density,
-      fontProfile: cur.fontProfile,
-      iconStrokeWidth: cur.iconStrokeWidth,
-      sliderStyle: cur.sliderStyle,
-      brushListStyle: cur.brushListStyle,
-      layerThumbSize: cur.layerThumbSize,
-    });
+    const nextAppearance = switchLookPreset(cur, presetId);
     handleChange('appearance', nextAppearance);
   };
 
@@ -774,7 +763,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         }`}
       >
         {/* Header */}
-        <div className="h-10 px-4 flex items-center justify-between bg-ui-header border-b border-ui-subtle shrink-0">
+        <div data-title-bar="true" className="h-10 px-4 flex items-center justify-between bg-ui-header border-b border-ui-subtle shrink-0">
           <span className="text-xs font-medium text-ui-primary">{t('Preferences')}</span>
           <button
             type="button"
@@ -906,6 +895,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <button
                     type="button"
                     data-testid="settings-open-appearance-studio-btn"
+                    data-raised="true"
                     onClick={handleOpenLiveAppearanceStudio}
                     className="h-7 px-3 rounded-ui-sm bg-ui-control-active hover:bg-ui-control-hover border border-ui-accent-border text-xs font-medium text-ui-primary flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
                   >
@@ -913,6 +903,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <span>{t('Open Live Appearance Studio')}</span>
                   </button>
                 </section>
+
+                <DesignPicker
+                  appearance={localSettings.appearance ?? DEFAULT_APPEARANCE_CONFIG}
+                  onReplace={(next) => handleChange('appearance', next)}
+                  testIdPrefix="settings"
+                />
 
                 <section className="space-y-2.5" data-testid="settings-look-presets-section">
                   <div className="flex items-center justify-between">

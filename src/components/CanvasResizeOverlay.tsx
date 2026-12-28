@@ -8,7 +8,7 @@ import {
   ArrowLeftRight,
   SlidersHorizontal,
   Lock,
-} from 'lucide-react';
+} from '../icons';
 import { CanvasDimensions } from '../types/editor';
 import { ResizeCanvasOptions } from '../types/settings';
 import { CanvasNavigationHandle, CameraTransformState } from '../hooks/useCanvasNavigation';

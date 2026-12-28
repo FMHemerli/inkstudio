@@ -1,5 +1,5 @@
 import React, { useMemo, useRef } from 'react';
-import { Upload, Trash2, Plus } from 'lucide-react';
+import { Upload, Trash2, Plus } from '../../icons';
 import type {
   BristleProfilePreset,
   BristleSettings,

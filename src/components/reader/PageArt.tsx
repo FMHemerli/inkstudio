@@ -1,5 +1,5 @@
 import React, { useContext } from 'react';
-import { FileWarning } from 'lucide-react';
+import { FileWarning } from '../../icons';
 import { useI18n } from '../../i18n';
 import type { ComicProject } from '../../types/project';
 import type { PageBox } from '../../utils/comicReader';

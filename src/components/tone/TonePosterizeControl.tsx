@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { X } from 'lucide-react';
+import { X } from '../../icons';
 import type { TonePosterizeStep } from '../../types/editor';
 import { MAX_TONE_POSTERIZE_STEPS, sanitizeTonePosterize } from '../../utils/toneCatalog';
 import { useI18n } from '../../i18n';

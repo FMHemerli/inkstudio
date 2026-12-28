@@ -12,7 +12,7 @@ import {
   EyeOff,
   Compass,
   Library,
-} from 'lucide-react';
+} from '../icons';
 import {
   Camera3DPreset,
   Gizmo3DMode,

@@ -18,7 +18,7 @@ import {
   Undo2,
   Upload,
   X,
-} from 'lucide-react';
+} from '../icons';
 import {
   ACCENT_PIGMENTS,
   APPEARANCE_LIMITS,
@@ -41,6 +41,7 @@ import {
   ScrollbarSize,
   SliderStyle,
   createAppearanceFromPreset,
+  switchLookPreset,
   isValidHex6,
   isValidOverrideColorValue,
   normalizeHex6,
@@ -84,6 +85,7 @@ import {
   SectionDisclosure,
   SegmentedControl,
 } from './ui';
+import { DesignPicker } from './DesignPicker';
 import { WorkspaceAndBarsTab } from './WorkspaceAndBarsTab';
 import { isImeComposing, useI18n } from '../i18n';
 
@@ -101,6 +103,8 @@ const LOOK_PRESET_SHORT_LABELS: Record<BuiltInLookPresetId, string> = {
   'warm-paper-light': 'Warm Paper Light',
   'daylight-crisp': 'Daylight Crisp',
   'sumi-sepia': 'Sumi Sepia',
+  'old-beige': 'Old Beige',
+  'old-silver': 'Old Silver',
 };
 
 type ColorGroupId = 'surfaces' | 'text' | 'accent' | 'status';
@@ -189,6 +193,7 @@ const FONT_PROFILE_OPTIONS: ReadonlyArray<{ value: FontProfile; label: string }>
   { value: 'system', label: 'System' },
   { value: 'humanist', label: 'Humanist' },
   { value: 'technical', label: 'Technical' },
+  { value: 'old', label: 'Old' },
 ];
 
 const ICON_WEIGHT_OPTIONS: ReadonlyArray<{ value: '1.25' | '1.5' | '1.85'; label: string }> = [
@@ -633,20 +638,7 @@ const AppearanceStudioPanel: React.FC<AppearanceStudioDrawerProps> = ({ showToas
   const handleSelectLookPreset = useCallback(
     (presetId: BuiltInLookPresetId) => {
       const cur = latestAppearanceRef.current;
-      const next = createAppearanceFromPreset(presetId, {
-        accent: cur.accent,
-        customAccentHex: cur.customAccentHex,
-        cornerRadius: cur.cornerRadius,
-        chromeStyle: cur.chromeStyle,
-        floatingOpacity: cur.floatingOpacity,
-        density: cur.density,
-        fontProfile: cur.fontProfile,
-        iconStrokeWidth: cur.iconStrokeWidth,
-        sliderStyle: cur.sliderStyle,
-        brushListStyle: cur.brushListStyle,
-        layerThumbSize: cur.layerThumbSize,
-        scrollbarSize: cur.scrollbarSize,
-      });
+      const next = switchLookPreset(cur, presetId);
       setTokenDrafts({});
       commitAppearanceReplace(next);
     },
@@ -1172,6 +1164,7 @@ const AppearanceStudioPanel: React.FC<AppearanceStudioDrawerProps> = ({ showToas
             ? t('Drag to float Appearance Studio over canvas')
             : t('Drag to move · Double-click to re-dock right')
         }
+        data-title-bar="true"
         className="h-8 px-2 flex items-center justify-between gap-1.5 shrink-0 bg-ui-header border-b border-ui-subtle cursor-grab active:cursor-grabbing"
       >
         <div className="flex items-center gap-1.5 min-w-0">
@@ -1250,6 +1243,14 @@ const AppearanceStudioPanel: React.FC<AppearanceStudioDrawerProps> = ({ showToas
       {/* TIER 1 — INSTANT LOOK BAR (Always pinned at top, 1 click)         */}
       {/* ================================================================= */}
       <div className="p-2 bg-ui-panel border-b border-ui-subtle shrink-0 space-y-2">
+        <DesignPicker
+          appearance={appearance}
+          onReplace={(next) => {
+            setTokenDrafts({});
+            commitAppearanceReplace(next);
+          }}
+          testIdPrefix="appearance"
+        />
         <div
           className="grid grid-cols-3 gap-1.5"
           data-testid="appearance-look-presets-grid"
@@ -1393,6 +1394,7 @@ const AppearanceStudioPanel: React.FC<AppearanceStudioDrawerProps> = ({ showToas
                 data-testid="appearance-save-look-confirm"
                 disabled={!normalizeSavedLookName(saveLookName)}
                 onClick={handleConfirmSaveLook}
+                data-raised="true"
                 className="h-6 px-2 rounded-ui-xs bg-ui-control-active hover:bg-ui-control-hover border border-ui-accent-border text-[10px] font-medium text-ui-primary cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed shrink-0"
               >
                 {t('Save')}
@@ -2321,6 +2323,7 @@ const AppearanceStudioPanel: React.FC<AppearanceStudioDrawerProps> = ({ showToas
                     type="button"
                     data-testid="appearance-apply-code-btn"
                     onClick={handleApplyPastedCode}
+                    data-raised="true"
                     className="h-6 px-2 rounded-ui-xs bg-ui-control-active hover:bg-ui-control-hover border border-ui-accent-border text-[10px] font-medium text-ui-primary cursor-pointer shrink-0"
                   >
                     {t('Apply')}

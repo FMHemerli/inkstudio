@@ -9,7 +9,7 @@ import {
   Smartphone,
   Check,
   AlertTriangle,
-} from 'lucide-react';
+} from '../icons';
 import {
   CanvasColorMode,
   CanvasTextureSettings,
@@ -715,7 +715,7 @@ export const NewCanvasModal: React.FC<NewCanvasModalProps> = ({
         className="bg-ui-panel rounded-ui-lg shadow-ui-popover border border-ui-default w-full max-w-[780px] max-h-[88vh] flex flex-col overflow-hidden text-xs text-ui-primary"
       >
         {/* Header */}
-        <div className="h-10 px-4 flex items-center justify-between bg-ui-header border-b border-ui-subtle shrink-0">
+        <div data-title-bar="true" className="h-10 px-4 flex items-center justify-between bg-ui-header border-b border-ui-subtle shrink-0">
           <div className="flex items-center gap-2">
             <FilePlus className="w-3.5 h-3.5 text-ui-accent" />
             <h2 id={titleId} className="text-xs font-medium text-ui-primary">

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Minus, Plus, Square, SquaresIntersect } from 'lucide-react';
+import { Minus, Plus, Square, SquaresIntersect } from '../icons';
 import type { SelectionCombineMode } from '../types/editor';
 import { SELECTION_MODE_OPTIONS } from '../utils/toolParams';
 import { useI18n } from '../i18n';

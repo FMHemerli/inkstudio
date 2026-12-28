@@ -10,7 +10,7 @@ import {
   Pipette,
   Scaling,
   Shapes,
-} from 'lucide-react';
+} from '../../icons';
 import { ToolType, isSelectionTool } from '../../types/editor';
 import { FocusHudPoint } from '../../types/workspace';
 import { toolStoreActions, useToolStore } from '../../stores';

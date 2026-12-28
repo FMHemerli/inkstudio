@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Check, ChevronLeft, ChevronRight, Plus, RotateCcw, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Plus, RotateCcw, X } from '../../icons';
 import { COMMAND_CATALOG, CommandActionId, FocusHudPoint } from '../../types/workspace';
 import { useToolStore, useWorkspaceStore, workspaceStoreActions } from '../../stores';
 import {

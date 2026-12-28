@@ -35,7 +35,7 @@ import {
   BookOpen,
   PersonStanding,
   Boxes,
-} from 'lucide-react';
+} from '../icons';
 import { CanvasColorMode, CspBrush, MenuSection } from '../types/editor';
 import { ThemePreset } from '../types/settings';
 import {
@@ -660,6 +660,7 @@ const DockCellPanel: React.FC<DockCellPanelProps> = React.memo(({
                 onDragEnd={onEndDragPanel}
                 onClick={() => workspaceStoreActions.setGroupActivePanel(colId, rowId, pid, cell.id)}
                 data-testid={`dock-tab-${pid}`}
+                data-open={isActive}
                 title={
                   lockMove
                     ? t('{title} (Position locked)', { title: td(meta.title) })

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { ChevronDown, ChevronRight, FlipHorizontal2, RotateCcw } from 'lucide-react';
+import { ChevronDown, ChevronRight, FlipHorizontal2, RotateCcw } from '../icons';
 import { scene3DBridge, store3DActions, use3DStore } from '../stores';
 import {
   FACE_GROUPS,

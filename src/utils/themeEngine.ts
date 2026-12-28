@@ -24,7 +24,9 @@ import {
   VALID_CHROME_STYLES,
   VALID_CORNER_RADIUS_PRESETS,
   VALID_DENSITY_PRESETS,
+  VALID_DESIGNS,
   VALID_FONT_PROFILES,
+  VALID_ICON_PACKS,
   VALID_ICON_STROKE_WIDTHS,
   VALID_LAYER_THUMB_SIZES,
   VALID_LOOK_PRESETS,
@@ -35,6 +37,7 @@ import {
   normalizeHex6,
   sanitizeAppearanceConfig,
 } from '../types/appearance';
+import { setIconPack } from '../icons/iconPack';
 import { t } from '../i18n';
 
 export interface RgbColor {
@@ -487,6 +490,11 @@ const FONT_STACKS: Record<FontProfile, { sans: string; mono: string }> = {
     sans: '"IBM Plex Sans", "DIN Alternate", "Bahnschrift", "Segoe UI", -apple-system, "BIZ UDPGothic", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", "Noto Sans JP", "Noto Sans", "Ubuntu", "Cantarell", "Noto Sans CJK JP", "Liberation Sans", sans-serif',
     mono: '"JetBrains Mono", "IBM Plex Mono", "Fira Code", Consolas, "BIZ UDGothic", "Yu Gothic", "Meiryo", "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono CJK JP", ui-monospace, monospace',
   },
+  // Tahoma has no Japanese glyphs, those come from the fonts after it
+  old: {
+    sans: 'Tahoma, "MS UI Gothic", "Segoe UI", "Lucida Grande", Geneva, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", "Noto Sans JP", "DejaVu Sans", Verdana, "Noto Sans", "Noto Sans CJK JP", "Liberation Sans", sans-serif',
+    mono: 'Tahoma, "MS UI Gothic", "Segoe UI", "Lucida Grande", Geneva, "Hiragino Sans", "Yu Gothic UI", "Meiryo", "Noto Sans JP", "DejaVu Sans", Verdana, "Noto Sans", "Noto Sans CJK JP", "Liberation Sans", sans-serif',
+  },
 };
 
 const SCROLLBAR_SIZE_SCALES: Record<ScrollbarSize, string> = {
@@ -635,7 +643,9 @@ function computeResolvedAppearanceTokens(config: AppearanceConfig): ResolvedAppe
     case 'linked':
     default: {
       const matteL = clamp(anchor.canvasMatteL + brightnessOffset, 0.04, 0.92);
-      canvasMatteHex = rgbToHex(makeSurfaceRgb(matteL));
+      canvasMatteHex = anchor.neutralMatte
+        ? oklchToHex(matteL, 0, 0)
+        : rgbToHex(makeSurfaceRgb(matteL));
       break;
     }
   }
@@ -1121,6 +1131,10 @@ export function applyAppearanceTokens(
 
   const { tokens, colorScheme, config: sanitized } = resolved;
 
+  if (typeof document !== 'undefined' && root === document.documentElement) {
+    setIconPack(sanitized.iconPack);
+  }
+
   // Apply all semantic `--ui-*` CSS custom properties
   for (const [key, value] of Object.entries(tokens)) {
     setStylePropCached(root, propCache, key, value);
@@ -1159,6 +1173,7 @@ export function applyAppearanceTokens(
   if (typeof root.setAttribute === 'function') {
     setAttrCached(root, attrCache, 'data-color-scheme', colorScheme);
     setAttrCached(root, attrCache, 'data-look-preset', sanitized.lookPreset);
+    setAttrCached(root, attrCache, 'data-design', sanitized.design);
     setAttrCached(root, attrCache, 'data-chrome-style', sanitized.chromeStyle);
     setAttrCached(root, attrCache, 'data-density', sanitized.density);
     setAttrCached(root, attrCache, 'data-radius', sanitized.cornerRadius);
@@ -1311,6 +1326,17 @@ export function parseThemePreset(rawJson: string): ParseThemePresetResult {
       ok: false,
       error: t('Invalid baseLookPreset "{value}".', { value: String(app.baseLookPreset) }),
     };
+  }
+
+  if (app.design !== undefined && !VALID_DESIGNS.has(app.design as AppearanceConfig['design'])) {
+    return { ok: false, error: t('Invalid design "{value}".', { value: String(app.design) }) };
+  }
+
+  if (
+    app.iconPack !== undefined &&
+    !VALID_ICON_PACKS.has(app.iconPack as AppearanceConfig['iconPack'])
+  ) {
+    return { ok: false, error: t('Invalid iconPack "{value}".', { value: String(app.iconPack) }) };
   }
 
   const numericChecks: Array<{

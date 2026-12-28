@@ -1,5 +1,5 @@
 import React, { useCallback } from 'react';
-import { CheckCircle2, Loader2 } from 'lucide-react';
+import { CheckCircle2, Loader2 } from '../icons';
 import {
   AdjustmentType,
   AdjustmentLayerData,

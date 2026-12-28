@@ -9,7 +9,7 @@ import {
   SlidersHorizontal,
   Unlock,
   X,
-} from 'lucide-react';
+} from '../icons';
 import {
   CAMERA_CHANGE_EVENT,
   CameraTransformState,

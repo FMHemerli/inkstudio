@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { X } from 'lucide-react';
+import { X } from '../icons';
 import { HalftoneDotShape } from '../utils/screentoneEngine';
 import { isImeComposing, useI18n } from '../i18n';
 import type { ToneLayerSettings } from '../types/editor';
@@ -131,7 +131,7 @@ export const SimpleToneModal: React.FC<SimpleToneModalProps> = ({
         className="bg-ui-panel border border-ui-default rounded-ui-lg shadow-ui-popover w-[440px] max-w-[95vw] max-h-[92vh] flex flex-col overflow-hidden text-ui-primary"
       >
         {/* Header */}
-        <div className="h-10 px-4 bg-ui-header border-b border-ui-subtle flex items-center justify-between">
+        <div data-title-bar="true" className="h-10 px-4 bg-ui-header border-b border-ui-subtle flex items-center justify-between">
           <h2 id="simple-tone-modal-title" className="text-xs font-medium text-ui-primary">
             {t('Simple Tone Settings')}
           </h2>

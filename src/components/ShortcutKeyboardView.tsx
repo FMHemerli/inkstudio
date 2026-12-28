@@ -48,7 +48,7 @@ import {
   X,
   ZoomIn,
   ZoomOut,
-} from 'lucide-react';
+} from '../icons';
 import { LiquifyIcon } from './LiquifyIcon';
 import {
   CommandDefinition,

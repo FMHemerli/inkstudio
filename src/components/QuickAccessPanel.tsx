@@ -47,7 +47,7 @@ import {
   BookOpen,
   PersonStanding,
   Boxes,
-} from 'lucide-react';
+} from '../icons';
 import { CspBrush, MenuItem, MenuSection, ToolType, isBrushLikeTool } from '../types/editor';
 import { ThemePreset } from '../types/settings';
 import {

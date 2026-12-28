@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { X, Trash2 } from 'lucide-react';
+import { X, Trash2 } from '../icons';
 import {
   AdjustmentLayerData,
   AdjustmentType,

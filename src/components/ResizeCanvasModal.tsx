@@ -22,7 +22,7 @@ import {
   ArrowDownLeft,
   ArrowDown,
   ArrowDownRight,
-} from 'lucide-react';
+} from '../icons';
 import { CanvasDimensions } from '../types/editor';
 import { AnchorPosition, ResizeCanvasOptions } from '../types/settings';
 import { uiStoreActions, useUiStore } from '../stores';
@@ -512,6 +512,7 @@ export const ResizeCanvasModal: React.FC<ResizeCanvasModalProps> = ({
           onPointerUp={handleWindowDragEnd}
           onPointerCancel={handleWindowDragEnd}
           onDoubleClick={() => setPos({ x: 0, y: 0 })}
+          data-title-bar="true"
           className="h-9 px-3 bg-ui-header border-b border-ui-subtle flex items-center justify-between shrink-0 cursor-move"
           title={t('Drag to move panel · Double-click to reset position')}
         >

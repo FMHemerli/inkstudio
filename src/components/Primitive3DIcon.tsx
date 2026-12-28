@@ -1,5 +1,15 @@
 import React from 'react';
+import { OldIcon } from '../icons/PackIcon';
+import { useIconPack } from '../icons/iconPack';
 import { Primitive3DType } from '../utils/primitives3D';
+
+const OLD_ART_NAMES: Record<Primitive3DType, string> = {
+  cube: 'PrimitiveCube',
+  sphere: 'PrimitiveSphere',
+  capsule: 'PrimitiveCapsule',
+  cylinder: 'PrimitiveCylinder',
+  pyramid: 'PrimitivePyramid',
+};
 
 interface Primitive3DIconProps {
   type: Primitive3DType;
@@ -10,6 +20,9 @@ export const Primitive3DIcon: React.FC<Primitive3DIconProps> = ({
   type,
   className = 'w-3.5 h-3.5',
 }) => {
+  const pack = useIconPack();
+  if (pack !== 'line') return <OldIcon art={OLD_ART_NAMES[type]} pack={pack} className={className} />;
+
   switch (type) {
     case 'cube':
       return (

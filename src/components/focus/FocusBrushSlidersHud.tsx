@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Eraser, Paintbrush, Redo2, Undo2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, Eraser, Paintbrush, Redo2, Undo2 } from '../../icons';
 import { isPaintTool, usesFillBrush } from '../../types/editor';
 import { FocusHudPoint } from '../../types/workspace';
 import { ALL_BUILTIN_BRUSHES } from '../../utils/presetBrushes';

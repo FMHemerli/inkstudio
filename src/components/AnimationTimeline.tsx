@@ -18,7 +18,7 @@ import {
   Music,
   Video,
   X,
-} from 'lucide-react';
+} from '../icons';
 import {
   AnimationAudioClip,
   AnimationCamera,

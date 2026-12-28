@@ -7,7 +7,7 @@ import {
   PanelBottom,
   ChevronDown,
   Trash2,
-} from 'lucide-react';
+} from '../icons';
 import { ColorWheel } from './ColorWheel';
 import { ColorSlider } from './ColorSlider';
 import type { SpherePickerSharedState } from './SphereColorPicker';

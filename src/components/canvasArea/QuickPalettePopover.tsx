@@ -7,7 +7,7 @@ import {
   SlidersHorizontal,
   Trash2,
   X,
-} from 'lucide-react';
+} from '../../icons';
 import { BrushSettings } from '../../types/editor';
 import {
   DEFAULT_QUICK_PALETTE_CONFIG,

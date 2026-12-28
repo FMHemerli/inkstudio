@@ -19,7 +19,7 @@ import {
   Feather,
   Box,
   Sparkles,
-} from 'lucide-react';
+} from '../icons';
 import { ToolType, isSelectionTool } from '../types/editor';
 import { FINGER_ASSIGNABLE_TOOLS } from '../types/touch';
 import { LiquifyIcon } from './LiquifyIcon';

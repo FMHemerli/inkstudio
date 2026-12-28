@@ -8,7 +8,7 @@ import {
   Eraser,
   Sparkles,
   RotateCcw,
-} from 'lucide-react';
+} from '../icons';
 import { ToolType } from '../types/editor';
 import { ThemePreset } from '../types/settings';
 import { BRUSH_SIZE_PRESETS } from '../utils/brushPresetManager';

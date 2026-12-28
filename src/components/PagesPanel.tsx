@@ -17,7 +17,7 @@ import {
   X,
   ZoomIn,
   ZoomOut,
-} from 'lucide-react';
+} from '../icons';
 import { useI18n } from '../i18n';
 import { projectManager } from '../services/projectManager';
 import { shallowEqual, uiStoreActions, useDocumentStore } from '../stores';

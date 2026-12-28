@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { AlertTriangle, HelpCircle, Paintbrush, Trash2, X } from 'lucide-react';
+import { AlertTriangle, HelpCircle, Paintbrush, Trash2, X } from '../icons';
 import { uiStoreActions, useUiStore } from '../stores';
 import { isImeComposing, useI18n } from '../i18n';
 
@@ -48,7 +48,7 @@ export const ConfirmDialogModal: React.FC = React.memo(() => {
         className="bg-ui-panel rounded-ui-lg shadow-ui-popover w-full max-w-[420px] overflow-hidden text-xs text-ui-primary border border-ui-default"
       >
         {/* Title Bar */}
-        <div className="h-10 px-4 flex items-center justify-between bg-ui-header border-b border-ui-subtle">
+        <div data-title-bar="true" className="h-10 px-4 flex items-center justify-between bg-ui-header border-b border-ui-subtle">
           <div className="flex items-center gap-2 min-w-0">
             {isDanger ? (
               <Trash2 className="w-3.5 h-3.5 text-ui-danger shrink-0" />

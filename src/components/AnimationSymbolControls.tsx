@@ -1,5 +1,5 @@
 import React from 'react';
-import { CopyPlus, Pencil, Plus, Shapes, Trash2 } from 'lucide-react';
+import { CopyPlus, Pencil, Plus, Shapes, Trash2 } from '../icons';
 import { useI18n } from '../i18n';
 import type { LayerSymbol } from '../types/editor';
 import { removeKey } from '../utils/animationKeys';

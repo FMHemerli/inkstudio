@@ -14,7 +14,7 @@ import {
   User,
   Venus,
   Weight,
-} from 'lucide-react';
+} from '../icons';
 import {
   BodyShape,
   createDefaultMannequinState,

@@ -10,7 +10,7 @@ import {
   Compass,
   Contrast,
   Columns2,
-} from 'lucide-react';
+} from '../icons';
 import { CanvasDimensions, LayerItem } from '../types/editor';
 import { ThemePreset } from '../types/settings';
 import { NavigatorPreviewMode } from '../types/workspace';

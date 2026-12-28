@@ -7,7 +7,7 @@ import {
   Info,
   RefreshCw,
   X,
-} from 'lucide-react';
+} from '../icons';
 import { version as APP_VERSION } from '../../package.json';
 import { isTauriEnvironment } from '../hooks/useMultiplayer';
 import { updaterService } from '../services/updaterService';
@@ -124,7 +124,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({
         className="bg-ui-panel rounded-ui-lg shadow-ui-popover w-full max-w-lg max-h-[85vh] flex flex-col overflow-hidden text-xs text-ui-primary border border-ui-default"
       >
         {/* Header */}
-        <div className="h-10 px-4 flex items-center justify-between bg-ui-header border-b border-ui-subtle shrink-0">
+        <div data-title-bar="true" className="h-10 px-4 flex items-center justify-between bg-ui-header border-b border-ui-subtle shrink-0">
           <div className="flex items-center gap-2">
             <Info className="w-3.5 h-3.5 text-ui-accent" />
             <span id="about-modal-title" className="text-xs font-medium text-ui-primary">

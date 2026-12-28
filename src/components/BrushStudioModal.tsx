@@ -12,7 +12,7 @@ import {
   Info,
   RotateCcw,
   Stamp,
-} from 'lucide-react';
+} from '../icons';
 import type { BrushCategory, BrushSettings, CspBrush } from '../types/editor';
 import {
   selectActiveSubToolPresetId,
@@ -338,7 +338,7 @@ export const BrushStudioModal: React.FC<BrushStudioModalProps> = ({
     >
       <div className="w-full max-w-[1080px] h-[min(86vh,740px)] bg-ui-panel border border-ui-default rounded-ui-lg shadow-ui-popover flex flex-col overflow-hidden text-ui-primary">
         {/* Instrument Header */}
-        <div className="h-11 px-4 bg-ui-header border-b border-ui-subtle flex items-center justify-between gap-3 shrink-0">
+        <div data-title-bar="true" className="h-11 px-4 bg-ui-header border-b border-ui-subtle flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-6 h-6 rounded-ui-xs bg-ui-panel border border-ui-subtle flex items-center justify-center text-ui-accent shrink-0">
               <Paintbrush className="w-3.5 h-3.5" />
