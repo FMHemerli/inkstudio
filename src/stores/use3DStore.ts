@@ -10,6 +10,7 @@ import {
   Tool3DMode,
 } from '../utils/tool3DRules';
 import type { BodyShape, HandSide, MannequinState } from '../utils/mannequinBody';
+import type { TrackedHand } from '../utils/handTracking';
 import type { Preset3DChoice, Preset3DData } from '../utils/presets3D';
 import type { Primitive3DType } from '../utils/primitives3D';
 import { LTConversionSettings } from '../types/editor';
@@ -69,6 +70,10 @@ export interface Scene3DStoreState {
   poseMode: PoseMode;
   activeIKHandle: string | null;
   showIKHandles: boolean;
+  /** The window that poses a hand with the camera */
+  isHandScannerOpen: boolean;
+  /** Hands it poses, as picked on the Hands tab */
+  handScannerSide: HandSide | 'both';
   isBaking: boolean;
   canUndo3D: boolean;
   canRedo3D: boolean;
@@ -115,6 +120,8 @@ const createInitial3DState = (): Scene3DStoreState => ({
   poseMode: 'limbs',
   activeIKHandle: null,
   showIKHandles: true,
+  isHandScannerOpen: false,
+  handScannerSide: 'right',
   isBaking: false,
   canUndo3D: false,
   canRedo3D: false,
@@ -222,6 +229,14 @@ export const store3DActions = {
     use3DStore.setState({ showIKHandles });
   },
 
+  openHandScanner(handScannerSide: HandSide | 'both'): void {
+    use3DStore.setState({ isHandScannerOpen: true, handScannerSide });
+  },
+
+  closeHandScanner(): void {
+    use3DStore.setState({ isHandScannerOpen: false });
+  },
+
   setIsBaking(isBaking: boolean): void {
     use3DStore.setState({ isBaking });
   },
@@ -316,6 +331,7 @@ export const store3DActions = {
       mannequinHasFace: false,
       hasLimbHandles: false,
       activeIKHandle: null,
+      isHandScannerOpen: false,
       isBaking: false,
       canUndo3D: false,
       canRedo3D: false,
@@ -366,6 +382,10 @@ export interface Scene3DCommandBridge {
   applyPerspectiveDollyZoom?: (factor: number) => void;
   resetPose?: (scope: 'joint' | 'all') => void;
   mirrorPose?: () => void;
+  /** Starts posing hands of the selected model with the camera. A scan that is still running is undone. */
+  startHandScan?: (sides: HandSide[]) => boolean;
+  poseScannedHands?: (hands: Array<[HandSide, TrackedHand]>) => void;
+  finishHandScan?: (keep: boolean) => void;
   selectIKTarget?: (targetName: string | null) => void;
   syncPerspectiveRulerNow?: () => void;
   bakeTo2D?: (closeAfter?: boolean) => Promise<void>;

@@ -4,6 +4,8 @@ import tailwindcss from "@tailwindcss/vite";
 import process from "node:process";
 // @ts-expect-error type error without @types/node package
 import { fileURLToPath } from "node:url";
+// @ts-expect-error type error without @types/node package
+import { readFileSync } from "node:fs";
 
 const host = process.env.TAURI_DEV_HOST;
 
@@ -64,9 +66,47 @@ function reloadWhenStoresChange(): Plugin {
   };
 }
 
+// MediaPipe, which finds the hand for the hand scanner, reports its usage to Google and has no switch
+// for that. Ink Studio promises no telemetry, so the function that sends the reports is emptied. The
+// build stops if a new version of the package looks different.
+function mediapipeWithoutReports(): Plugin {
+  const SEND = "async send(t,e,r){";
+  const ADDRESS = "https://odml.pa.googleapis.com/v1/log";
+  return {
+    name: "ink-studio-mediapipe-without-reports",
+    transform(code, id) {
+      if (!/@mediapipe\/tasks-vision\/vision_bundle\.mjs/.test(id.replaceAll("\\", "/"))) return;
+      if (code.split(SEND).length !== 2 || code.split(ADDRESS).length !== 2) {
+        this.error("The usage reports of @mediapipe/tasks-vision have moved. Find and disable them first.");
+      }
+      return { code: code.replace(SEND, `${SEND}return e?.();`).replace(ADDRESS, ""), map: null };
+    },
+    generateBundle(_options, bundle) {
+      for (const file of Object.values(bundle)) {
+        // Workers come as finished files
+        if (!file.fileName.endsWith(".js")) continue;
+        const code =
+          file.type === "chunk"
+            ? file.code
+            : typeof file.source === "string"
+              ? file.source
+              : new TextDecoder().decode(file.source);
+        if (code.includes(ADDRESS)) {
+          this.error(`${file.fileName} still sends usage reports of MediaPipe`);
+        }
+      }
+      // Its license asks for both texts to come with the app
+      for (const name of ["LICENSE", "NOTICE"]) {
+        const file = new URL(`./node_modules/@mediapipe/tasks-vision/${name}`, import.meta.url);
+        this.emitFile({ type: "asset", fileName: `licenses/mediapipe/${name}.txt`, source: readFileSync(file) });
+      }
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig(() => ({
-  plugins: [noCacheDevAssets(), reloadWhenStoresChange(), react(), tailwindcss()],
+  plugins: [noCacheDevAssets(), reloadWhenStoresChange(), mediapipeWithoutReports(), react(), tailwindcss()],
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //
@@ -89,6 +129,9 @@ export default defineConfig(() => ({
       ignored: ["**/src-tauri/**", "**/crates/**", "**/target/**"],
     },
   },
+  worker: { plugins: () => [mediapipeWithoutReports()] },
+  // Prebundled packages skip the plugins above
+  optimizeDeps: { exclude: ["@mediapipe/tasks-vision"] },
   build: {
     chunkSizeWarningLimit: 1000,
     rolldownOptions: {

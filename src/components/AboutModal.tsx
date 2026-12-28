@@ -228,6 +228,17 @@ export const AboutModal: React.FC<AboutModalProps> = ({
               </button>
             </div>
 
+            <div className="px-3 py-2 flex items-start justify-between gap-2">
+              <span className="text-ui-muted shrink-0">{t('Hand Scanner')}</span>
+              <button
+                type="button"
+                onClick={() => void openExternalUrl('https://github.com/google-ai-edge/mediapipe')}
+                className="text-right text-ui-primary hover:text-ui-accent transition-colors cursor-pointer"
+              >
+                MediaPipe by Google, Apache License 2.0 ({t('modified')})
+              </button>
+            </div>
+
             <div className="px-3 py-2 flex items-center justify-between gap-2">
               <span className="text-ui-muted">{t('Stack')}</span>
               <span className="font-ui-mono text-ui-secondary">

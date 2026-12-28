@@ -14,6 +14,10 @@ All data created or managed by Ink Studio stays on your computer, including:
 
 No user account or registration is required to use Ink Studio.
 
+## Camera
+
+The hand scanner of the 3D tool uses your camera to pose a 3D hand. It asks before the first use, and the camera is on only while its window is open. The picture is processed on your computer and is never saved or sent. The scanner is built with Google's MediaPipe, whose own usage reports are removed from Ink Studio.
+
 ## Network Access
 
 Ink Studio operates offline by default and only initiates network connections in the following cases:

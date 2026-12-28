@@ -6,6 +6,8 @@ export const ES_COMMON: TranslationDictionary = {
   'Ok': 'OK',
   'Cancel': 'Cancelar',
   'Close': 'Cerrar',
+  'Start': 'Iniciar',
+  'Try Again': 'Reintentar',
   'Apply': 'Aplicar',
   'Save': 'Guardar',
   'Save As': 'Guardar como',

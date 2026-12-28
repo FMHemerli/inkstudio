@@ -1,3 +1,4 @@
+mod camera_permission;
 mod clip_writer;
 pub mod clip_parser;
 mod csp_fonts;
@@ -3725,6 +3726,7 @@ pub fn run() {
                                 use windows_core::Interface;
                                 unsafe {
                                     if let Ok(core) = webview.controller().CoreWebView2() {
+                                        camera_permission::allow_camera(&core);
                                         if let Ok(settings) = core.Settings() {
                                             if let Ok(settings3) =
                                                 settings.cast::<ICoreWebView2Settings3>()

@@ -1815,6 +1815,7 @@ mod win_host {
 
             unsafe {
                 if let Ok(core) = controller.CoreWebView2() {
+                    crate::camera_permission::allow_camera(&core);
                     if let Ok(settings) = core.Settings() {
                         if let Ok(settings3) = settings.cast::<ICoreWebView2Settings3>() {
                             let _ = settings3.SetAreBrowserAcceleratorKeysEnabled(false);

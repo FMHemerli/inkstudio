@@ -6,6 +6,8 @@ export const JA_COMMON: TranslationDictionary = {
   'Ok': 'OK',
   'Cancel': 'キャンセル',
   'Close': '閉じる',
+  'Start': '開始',
+  'Try Again': '再試行',
   'Apply': '適用',
   'Save': '保存',
   'Save As': '別名で保存',

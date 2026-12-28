@@ -1,6 +1,6 @@
 # Ink Studio
 
-Painting, comics and animation software for Windows, macOS and Linux. Free, open source, works offline. No account, no AI features.
+Painting, comics and animation software for Windows, macOS and Linux. Free, open source, works offline. No account, no generative AI.
 
 [Website](https://praisesora.github.io/inkstudio/) · [Download](https://github.com/praisesora/inkstudio/releases/latest) · [Changelog](./CHANGELOG.md) · [Discord](https://discord.gg/37dYhgBePe) · [X](https://x.com/inkstudio_app) · [Issues](https://github.com/praisesora/inkstudio/issues)
 
@@ -44,7 +44,7 @@ xattr -cr "/Applications/Ink Studio.app"
 | **Color** | Pigment mixing, impasto, color wheel, 3D color sphere, color sets |
 | **Editing** | Vector and adjustment layers, filters with live preview, Liquify, Puppet Warp, Mesh and Cage transforms, gap-closing fill |
 | **Comics** | Multi-page projects, spreads, print guides, page numbers, panels, vertical text, screentones, perspective rulers |
-| **3D** | Poseable figures, hands and heads, face and body sliders, skeleton view, custom models, lighting studio |
+| **3D** | Poseable figures, hands and heads, face and body sliders, skeleton view, hand scanner for your camera, custom models, lighting studio |
 | **Animation** | Tracks, onion skin, motion keys, symbols, camera, sound, motion blur |
 | **Collaboration** | Shared canvas by room code, live strokes, chat, roles, layer locking |
 | **Clip Studio** | Import of brushes, fonts, `.clip` files and `.cmc` projects, saving raster layers back to `.clip` |
@@ -105,3 +105,7 @@ sudo apt-get install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf pk
 
 - Mannequin, hands and heads: [MakeHuman](https://github.com/makehumancommunity/makehuman) base mesh and targets, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
 - Skeleton: [BodyParts3D](https://dbarchive.biosciencedbc.jp/en/bodyparts3d/desc.html), © The Database Center for Life Science licensed under [CC Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/). Changes: simplified, reshaped to fit the mannequin and attached to its joints.
+
+Hand scanner:
+
+- [MediaPipe](https://github.com/google-ai-edge/mediapipe) and its Hand Landmarker model by Google, [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). Changes: the usage reports to Google are removed. It finds the points of your hand in the camera picture, on your computer, and generates nothing. The license texts come with the app in `licenses/mediapipe`.

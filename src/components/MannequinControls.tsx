@@ -3,6 +3,7 @@ import {
   Baby,
   BicepsFlexed,
   Bone,
+  Camera,
   Feather,
   FlipHorizontal2,
   Hand,
@@ -221,6 +222,16 @@ const HandControls: React.FC<{ mannequin: MannequinState; handSides: HandSide[] 
           ))}
         </div>
       )}
+      <button
+        type="button"
+        data-testid="hand-scanner-open"
+        title={t('Pose the hand with your camera')}
+        onClick={() => store3DActions.openHandScanner(hand)}
+        className={`${BUTTON} ${IDLE} w-full flex items-center justify-center gap-1`}
+      >
+        <Camera className="w-3 h-3 shrink-0" />
+        {t('Hand Scanner')}
+      </button>
       <FeatureSlider
         id="finger-all"
         label={t('All Fingers')}

@@ -35,6 +35,7 @@ import {
   MannequinBody,
   mannequinHandleBones,
   mannequinJointBones,
+  type HandSide,
   MannequinState,
   resetMannequinPose,
   setupMannequinBody,
@@ -100,9 +101,12 @@ import {
   uiStoreActions,
   use3DStore,
 } from '../stores';
+import { applyHandPose, HandPoseSmoother, solveHandPose, type TrackedHand } from '../utils/handTracking';
 import { Csp3DToolbar } from './Csp3DToolbar';
 import { LTExtractionModal, LTPreviewBuffers } from './LTExtractionModal';
 import { isImeComposing, useI18n } from '../i18n';
+
+const LazyHandScanner = React.lazy(() => import('./HandScanner').then((m) => ({ default: m.HandScanner })));
 
 export type ShadingMode = Shading3DMode;
 export type GizmoMode = 'none' | 'rotate' | 'translate' | 'scale';
@@ -214,6 +218,7 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
   const snapEnabled = use3DStore((s) => s.snapEnabled);
   const isReferenceVisible = use3DStore((s) => s.isReferenceVisible);
   const loadedModelName = use3DStore((s) => s.loadedModelName);
+  const isHandScannerOpen = use3DStore((s) => s.isHandScannerOpen);
   const isBaking = use3DStore((s) => s.isBaking);
   const showIKHandles = use3DStore((s) => s.showIKHandles);
   const poseMode = use3DStore((s) => s.poseMode);
@@ -2116,6 +2121,74 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
     commitHistoryNow();
   }, [commitHistoryNow, requestRender, setActiveMannequin]);
 
+  // Hand scanner: poses hands live, and history gets only the pose that is kept
+  const handScanRef = useRef<{
+    obj: StageObject;
+    hands: Map<HandSide, { before: Preset3DData; smoother: HandPoseSmoother; lastTime: number }>;
+  } | null>(null);
+
+  const showScannedHand = useCallback(
+    (obj: StageObject) => {
+      if (obj === activeObjectRef.current && obj.mannequin) setActiveMannequin(obj.mannequin);
+      syncIKHandlesToBones(obj.bones, obj.ikHandles);
+      requestRender();
+    },
+    [requestRender, setActiveMannequin]
+  );
+
+  const finishHandScan = useCallback(
+    (keep: boolean) => {
+      const scan = handScanRef.current;
+      if (!scan) return;
+      handScanRef.current = null;
+      if (keep) {
+        commitHistoryNow();
+        return;
+      }
+      for (const [side, { before }] of scan.hands) applyPreset(scan.obj, before, side);
+      showScannedHand(scan.obj);
+    },
+    [commitHistoryNow, showScannedHand]
+  );
+
+  const startHandScan = useCallback(
+    (sides: HandSide[]): boolean => {
+      finishHandScan(false);
+      const obj = activeObjectRef.current;
+      if (!obj?.body) return false;
+      const hands: NonNullable<typeof handScanRef.current>['hands'] = new Map();
+      for (const side of sides) {
+        const before = obj.body.hands.includes(side) ? capturePreset(obj, { kind: 'hand', side }) : null;
+        if (before) hands.set(side, { before, smoother: new HandPoseSmoother(), lastTime: performance.now() });
+      }
+      if (!hands.size) return false;
+      handScanRef.current = { obj, hands };
+      return true;
+    },
+    [finishHandScan]
+  );
+
+  const poseScannedHands = useCallback(
+    (seen: Array<[HandSide, TrackedHand]>) => {
+      const scan = handScanRef.current;
+      const body = scan?.obj.body;
+      if (!scan || !body) return;
+      const now = performance.now();
+      for (const [side, hand] of seen) {
+        const target = scan.hands.get(side);
+        const solved = target && solveHandPose(body, side, hand);
+        const mannequin = scan.obj.mannequin;
+        if (!target || !solved || !mannequin) continue;
+        const pose = target.smoother.next(solved, now - target.lastTime);
+        target.lastTime = now;
+        applyHandPose(body, pose);
+        scan.obj.mannequin = { ...mannequin, hands: { ...mannequin.hands, [side]: pose.curls } };
+      }
+      showScannedHand(scan.obj);
+    },
+    [showScannedHand]
+  );
+
   // Load initialFile if supplied when opening 3D stage
   useEffect(() => {
     if (initialFile && isOpen && sceneRef.current) {
@@ -2336,6 +2409,9 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
     scene3DBridge.applyPerspectiveDollyZoom = applyPerspectiveDollyZoom;
     scene3DBridge.resetPose = handleResetPose;
     scene3DBridge.mirrorPose = handleMirrorPose;
+    scene3DBridge.startHandScan = startHandScan;
+    scene3DBridge.poseScannedHands = poseScannedHands;
+    scene3DBridge.finishHandScan = finishHandScan;
     scene3DBridge.selectIKTarget = selectIKTarget;
     scene3DBridge.syncPerspectiveRulerNow = () => schedulePerspectiveRulerSync(true);
     scene3DBridge.bakeTo2D = handleBakeTo2D;
@@ -2375,6 +2451,9 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
       scene3DBridge.applyPerspectiveDollyZoom = undefined;
       scene3DBridge.resetPose = undefined;
       scene3DBridge.mirrorPose = undefined;
+      scene3DBridge.startHandScan = undefined;
+      scene3DBridge.poseScannedHands = undefined;
+      scene3DBridge.finishHandScan = undefined;
       scene3DBridge.selectIKTarget = undefined;
       scene3DBridge.syncPerspectiveRulerNow = undefined;
       scene3DBridge.bakeTo2D = undefined;
@@ -2406,6 +2485,9 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
     applyPerspectiveDollyZoom,
     handleResetPose,
     handleMirrorPose,
+    startHandScan,
+    poseScannedHands,
+    finishHandScan,
     selectIKTarget,
     schedulePerspectiveRulerSync,
     handleBakeTo2D,
@@ -2839,6 +2921,11 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
             }}
             onClose={onClose}
           />
+          {isHandScannerOpen && (
+            <React.Suspense fallback={null}>
+              <LazyHandScanner />
+            </React.Suspense>
+          )}
           <LTExtractionModal
             isOpen={isLTModalOpen}
             modelName={loadedModelName || '3D Model'}

@@ -291,6 +291,7 @@ pub fn configure_webview(webview: &webkit2gtk::WebView) {
         disabled_damage = disable_damage_compositing(&settings);
     }
     let pinch_zoom_off = disable_pinch_zoom(webview);
+    crate::camera_permission::allow_camera(webview);
     let version_str = match runtime_webkit_version() {
         Some((maj, min, mic)) => format!("{maj}.{min}.{mic}"),
         None => "unknown".to_string(),
