@@ -7,7 +7,7 @@
 //! until the selection mask, floating shift, camera, or viewport size changes.
 
 use super::stroke::CpuStroke;
-use super::viewport::{CpuViewParams, PxRect, SampleQuality, ViewMapping};
+use super::viewport::{sharpen_fraction, CpuViewParams, PxRect, SampleQuality, ViewMapping};
 use crate::document::Document;
 use crate::selection::{FloatingSelection, GpuSelectionOverlay, SparseSelectionMask};
 use crate::tiles::{TileCoord, TileStorage, TILE_SIZE};
@@ -782,6 +782,7 @@ impl CpuSelectionOverlay {
         let fl_hf = fl.height as f32;
         let rgba = &fl.rgba;
         let smooth = quality == SampleQuality::Smooth;
+        let sharp = mapping.pixels_per_texel(0);
         let x0 = rect.x0 as usize;
         let x1 = rect.x1 as usize;
 
@@ -799,7 +800,7 @@ impl CpuSelectionOverlay {
                     let v = dy - fl_y;
                     if u >= 0.0 && v >= 0.0 && u < fl_wf && v < fl_hf {
                         let (sr, sg, sb, sa) = if smooth {
-                            sample_rgba_bilinear(rgba, fl_w, fl_h, u, v)
+                            sample_rgba_bilinear(rgba, fl_w, fl_h, u, v, sharp)
                         } else {
                             let ix = (u as i32).clamp(0, fl_w - 1) as usize;
                             let iy = (v as i32).clamp(0, fl_h - 1) as usize;
@@ -836,16 +837,17 @@ impl CpuSelectionOverlay {
 }
 
 /// Premultiplied-alpha bilinear sample of a straight RGBA8 buffer, returning straight `(r, g, b, a)`.
+/// `sharp` as in the canvas under it, see [`sharpen_fraction`].
 #[inline]
-fn sample_rgba_bilinear(rgba: &[u8], w: i32, h: i32, u: f32, v: f32) -> (u32, u32, u32, u32) {
+fn sample_rgba_bilinear(rgba: &[u8], w: i32, h: i32, u: f32, v: f32, sharp: f32) -> (u32, u32, u32, u32) {
     let uu = (u - 0.5).clamp(0.0, (w - 1).max(0) as f32);
     let vv = (v - 0.5).clamp(0.0, (h - 1).max(0) as f32);
     let x0 = uu.floor() as i32;
     let y0 = vv.floor() as i32;
     let x1 = (x0 + 1).min(w - 1);
     let y1 = (y0 + 1).min(h - 1);
-    let fx = ((uu - x0 as f32) * 256.0) as u32;
-    let fy = ((vv - y0 as f32) * 256.0) as u32;
+    let fx = (sharpen_fraction(uu - x0 as f32, sharp) * 256.0) as u32;
+    let fy = (sharpen_fraction(vv - y0 as f32, sharp) * 256.0) as u32;
     let w00 = ((256 - fx) * (256 - fy)) >> 8;
     let w10 = (fx * (256 - fy)) >> 8;
     let w01 = ((256 - fx) * fy) >> 8;

@@ -112,8 +112,8 @@ impl PxRect {
     }
 }
 
-/// Resampling quality: `Fast` (nearest texel) while the camera is moving, `Smooth` (bilinear)
-/// once it settles.
+/// Resampling quality: `Fast` (nearest texel) while the camera is moving, `Smooth` (bilinear,
+/// sharp when zoomed in, see [`ViewMapping::pixels_per_texel`]) once it settles.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SampleQuality {
     Fast,
@@ -208,6 +208,11 @@ impl ViewMapping {
             self.origin.0 + px * self.dx.0 + py * self.dy.0,
             self.origin.1 + px * self.dx.1 + py * self.dy.1,
         )
+    }
+
+    /// Viewport pixels per texel of LOD `lod`, for [`sharpen_fraction`].
+    pub(super) fn pixels_per_texel(&self, lod: u8) -> f32 {
+        (1u32 << lod) as f32 / self.dx.0.hypot(self.dx.1).max(1e-6)
     }
 
     /// Viewport-pixel AABB of a document rect.
@@ -1238,6 +1243,14 @@ fn over_bg(c: u32, bg: u32) -> u32 {
     0xFF00_0000 | ((c & 0x00FF_FFFF) + bg_scaled)
 }
 
+/// Narrows the blend between two texels to one viewport pixel. Plain bilinear spreads it over the
+/// whole texel, so a zoomed-in canvas turned blurry each time the camera stopped. At 100% and
+/// below this is plain bilinear.
+#[inline(always)]
+pub(super) fn sharpen_fraction(f: f32, pixels_per_texel: f32) -> f32 {
+    ((f - 0.5) * pixels_per_texel.max(1.0) + 0.5).clamp(0.0, 1.0)
+}
+
 #[inline(always)]
 fn bilerp(p00: u32, p10: u32, p01: u32, p11: u32, fx: u32, fy: u32) -> u32 {
     if p00 == p10 && p00 == p01 && p00 == p11 {
@@ -1278,6 +1291,7 @@ fn render_rect(
     let matte = pack_opaque(params.matte_rgb);
     let inv_scale = 1.0 / (1u32 << grid.lod) as f32;
     let smooth = params.quality == SampleQuality::Smooth;
+    let sharp = m.pixels_per_texel(grid.lod);
     let checker = params.show_checkerboard;
     let doc_wf = doc_w as f32;
     let doc_hf = doc_h as f32;
@@ -1311,8 +1325,8 @@ fn render_rect(
                         let vv = v - 0.5;
                         let ix = (uu + 1.0) as i32 - 1;
                         let iy = (vv + 1.0) as i32 - 1;
-                        let fx = ((uu - ix as f32) * 256.0) as u32;
-                        let fy = ((vv - iy as f32) * 256.0) as u32;
+                        let fx = (sharpen_fraction(uu - ix as f32, sharp) * 256.0) as u32;
+                        let fy = (sharpen_fraction(vv - iy as f32, sharp) * 256.0) as u32;
                         bilerp(
                             grid.texel(ix, iy),
                             grid.texel(ix + 1, iy),
@@ -1533,6 +1547,43 @@ mod tests {
             let (bx, by) = m.doc_to_phys(dx, dy);
             assert!((bx - px).abs() < 1e-2 && (by - py).abs() < 1e-2);
         }
+    }
+
+    /// A zoomed-in canvas must not turn blurry when the camera stops.
+    #[test]
+    fn zoomed_in_edges_stay_sharp_once_the_camera_settles() {
+        let (mut mgr, id) = make_doc(256, 256);
+        let layer_id = fill_layer_solid(&mut mgr, &id, [255, 255, 255, 255]);
+        {
+            // One pixel wide black and white stripes: the worst case for a soft filter.
+            let layer = mgr.get_document_mut(&id).unwrap().layer_mut(&layer_id).unwrap();
+            let mut px = vec![255u8; BYTES_32BIT];
+            for (i, p) in px.chunks_exact_mut(4).enumerate() {
+                if i % 2 == 0 {
+                    p[..3].fill(0);
+                }
+            }
+            layer.grid.set_tile(
+                TileCoord::new(0, 0),
+                Arc::new(TileData::from_raw(TileFormat::Color32Bit, TileKind::Raster, px)),
+            );
+        }
+        let gray_share = |zoom: f32, rotation: f32| {
+            let cam = CameraState { pan_x: 128.3, pan_y: 127.6, zoom, rotation, flip_x: false, flip_y: false };
+            let mut r = CpuViewportRenderer::new();
+            r.render(mgr.get_document(&id), None, &params(256, 256, cam, SampleQuality::Smooth));
+            let gray = r.canvas.iter().filter(|&&c| (8..=247).contains(&(c & 0xFF))).count();
+            gray as f32 / r.canvas.len() as f32
+        };
+        // At most one blended viewport pixel per edge, so 1 / zoom of them.
+        for zoom in [1.98f32, 3.0, 8.0] {
+            let share = gray_share(zoom, 0.0);
+            assert!(share <= 1.0 / zoom + 0.02, "zoom {zoom}: {share} of the pixels are blended");
+        }
+        assert!(gray_share(4.0, 30.0) < 0.4, "a rotated canvas is sharp too");
+        // Zoomed out the filter stays soft, thin lines would break up otherwise.
+        assert_eq!(sharpen_fraction(0.3, 0.6), 0.3);
+        assert_eq!(sharpen_fraction(0.3, 1.0), 0.3);
     }
 
     #[test]
