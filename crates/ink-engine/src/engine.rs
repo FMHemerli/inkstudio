@@ -547,10 +547,20 @@ impl EngineHandle {
         multi_layer: bool,
         layer_ids: Option<Vec<String>>,
     ) -> Result<Vec<String>, String> {
+        self.liquify_begin_with_target(multi_layer, layer_ids, false)
+    }
+
+    pub fn liquify_begin_with_target(
+        &self,
+        multi_layer: bool,
+        layer_ids: Option<Vec<String>>,
+        target_mask: bool,
+    ) -> Result<Vec<String>, String> {
         let (tx, rx) = crossbeam_channel::bounded(1);
         self.send_command(EngineCommand::LiquifyBegin {
             multi_layer,
             layer_ids,
+            target_mask,
             reply: tx,
         });
         rx.recv_timeout(Duration::from_secs(10))
@@ -588,11 +598,22 @@ impl EngineHandle {
         layer_ids: Option<Vec<String>>,
         ignore_selection: bool,
     ) -> Result<crate::tools::TransformSessionSnapshot, String> {
+        self.transform_begin_full(mode, layer_ids, ignore_selection, false)
+    }
+
+    pub fn transform_begin_full(
+        &self,
+        mode: crate::tools::TransformMode,
+        layer_ids: Option<Vec<String>>,
+        ignore_selection: bool,
+        target_mask: bool,
+    ) -> Result<crate::tools::TransformSessionSnapshot, String> {
         let (tx, rx) = crossbeam_channel::bounded(1);
         self.send_command(EngineCommand::TransformBegin {
             mode,
             layer_ids,
             ignore_selection,
+            target_mask,
             reply: tx,
         });
         rx.recv_timeout(Duration::from_secs(15))
@@ -4611,15 +4632,17 @@ impl EngineThreadState {
                 EngineCommand::LiquifyBegin {
                     multi_layer,
                     layer_ids,
+                    target_mask,
                     reply,
                 } => {
                     let res = {
                         let mgr = self.documents.read();
                         match mgr.active_document() {
-                            Some(doc) => self.renderer.liquify_begin(
+                            Some(doc) => self.renderer.liquify_begin_with_target(
                                 doc,
                                 multi_layer,
                                 layer_ids.as_deref(),
+                                target_mask,
                             ),
                             None => Err("No active document".to_string()),
                         }
@@ -4669,6 +4692,7 @@ impl EngineThreadState {
                     mode,
                     layer_ids,
                     ignore_selection,
+                    target_mask,
                     reply,
                 } => {
                     let res = {
@@ -4676,11 +4700,12 @@ impl EngineThreadState {
                         let scratch = Arc::clone(mgr.scratch_backend());
                         match mgr.active_document_mut() {
                             Some(doc) => {
-                                let r = self.renderer.transform_begin_with_options(
+                                let r = self.renderer.transform_begin_full(
                                     doc,
                                     mode,
                                     layer_ids.as_deref(),
                                     ignore_selection,
+                                    target_mask,
                                     Some(scratch.as_ref()),
                                 );
                                 if r.is_ok() {

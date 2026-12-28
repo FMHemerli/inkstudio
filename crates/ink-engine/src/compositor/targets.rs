@@ -260,6 +260,8 @@ pub struct DocMaskSig {
     pub mask_default: u8,
     pub mask_tile_count: usize,
     pub force_nearest: bool,
+    /// `0` = static mask, non-zero = live Liquify revision, `u64::MAX` = live Transform preview (always rebuild).
+    pub dynamic_rev: u64,
 }
 
 impl DocMaskSig {
@@ -284,6 +286,7 @@ impl DocMaskSig {
             mask_default: layer.grid.mask_default_value,
             mask_tile_count: layer.grid.mask_tiles.len(),
             force_nearest,
+            dynamic_rev: 0,
         }
     }
 }
@@ -332,6 +335,9 @@ impl DocMaskCache {
 
     #[inline]
     pub fn needs_update(&self, doc_id: &str, layer_id: &str, sig: DocMaskSig) -> bool {
+        if sig.dynamic_rev == u64::MAX {
+            return true;
+        }
         self.entries
             .get(doc_id)
             .and_then(|m| m.get(layer_id))

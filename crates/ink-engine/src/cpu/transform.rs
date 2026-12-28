@@ -13,10 +13,10 @@ use crate::document::{Document, LayerId};
 use crate::memory::ScratchBackend;
 use crate::tiles::{
     CowTileDelta, RectI32, TileCoord, TileData, TileFormat, TileKind, TileStorage, BYTES_32BIT,
-    TILE_SIZE, TILE_SIZE_I32,
+    BYTES_8BIT, TILE_SIZE, TILE_SIZE_I32,
 };
 use crate::tools::transform::{
-    eval_affine_point, invert_3x3, resolve_transform_target_ids, solve_homography_from_unit_square,
+    eval_affine_point, invert_3x3, resolve_transform_targets, solve_homography_from_unit_square,
 };
 use crate::tools::{
     AffineState, CageState, MeshState, Point2D, PuppetState, TransformCommitResult, TransformMode,
@@ -113,6 +113,111 @@ fn tile_rgba8<'a>(tile: &'a TileData, scratch: Option<&dyn ScratchBackend>) -> O
         return None;
     }
     tile.to_rgba8(scratch, false).ok().map(Cow::Owned)
+}
+
+/// Grayscale 8-bit pixels of a mask tile; `None` = uniform `default_v`.
+fn tile_mask8<'a>(
+    tile: &'a TileData,
+    default_v: u8,
+    scratch: Option<&dyn ScratchBackend>,
+) -> Option<Cow<'a, [u8]>> {
+    if tile.format == TileFormat::Grayscale8Bit {
+        if let TileStorage::Raw(v) = &tile.storage {
+            if v.len() == BYTES_8BIT {
+                return Some(Cow::Borrowed(v.as_slice()));
+            }
+        }
+    }
+    if let TileStorage::SolidColor { rgba8, .. } = tile.storage {
+        if rgba8[0] == default_v {
+            return None;
+        }
+        return Some(Cow::Owned(vec![rgba8[0]; BYTES_8BIT]));
+    }
+    tile.materialize_raw(scratch).ok().map(Cow::Owned)
+}
+
+/// Source mask tiles one output tile can reach, resolved once per output tile.
+struct MaskSourceWindow<'a> {
+    tx0: i32,
+    ty0: i32,
+    cols: i32,
+    rows: i32,
+    tiles: Vec<Option<Cow<'a, [u8]>>>,
+    bounds: RectI32,
+    default_v: f32,
+}
+
+impl<'a> MaskSourceWindow<'a> {
+    fn new(
+        source: &'a HashMap<TileCoord, Arc<TileData>>,
+        bounds: RectI32,
+        reach: RectI32,
+        default_v: u8,
+        scratch: Option<&dyn ScratchBackend>,
+    ) -> Self {
+        let reach = reach.intersect(bounds);
+        let mut w = Self {
+            tx0: 0,
+            ty0: 0,
+            cols: 0,
+            rows: 0,
+            tiles: Vec::new(),
+            bounds,
+            default_v: default_v as f32,
+        };
+        if reach.is_empty() {
+            return w;
+        }
+        w.tx0 = reach.x.div_euclid(TILE_SIZE_I32);
+        w.ty0 = reach.y.div_euclid(TILE_SIZE_I32);
+        w.cols = (reach.right() - 1).div_euclid(TILE_SIZE_I32) - w.tx0 + 1;
+        w.rows = (reach.bottom() - 1).div_euclid(TILE_SIZE_I32) - w.ty0 + 1;
+        w.tiles = (0..w.rows)
+            .flat_map(|r| (0..w.cols).map(move |c| (c, r)))
+            .map(|(c, r)| {
+                source
+                    .get(&TileCoord::new(w.tx0 + c, w.ty0 + r))
+                    .and_then(|t| tile_mask8(t, default_v, scratch))
+            })
+            .collect();
+        w
+    }
+
+    #[inline]
+    fn texel(&self, x: i32, y: i32) -> f32 {
+        let b = self.bounds;
+        if x < b.x || y < b.y || x >= b.right() || y >= b.bottom() {
+            return self.default_v;
+        }
+        let c = x.div_euclid(TILE_SIZE_I32) - self.tx0;
+        let r = y.div_euclid(TILE_SIZE_I32) - self.ty0;
+        if c < 0 || r < 0 || c >= self.cols || r >= self.rows {
+            return self.default_v;
+        }
+        let Some(px) = &self.tiles[(r * self.cols + c) as usize] else {
+            return self.default_v;
+        };
+        let o = (y.rem_euclid(TILE_SIZE_I32) as usize) * TILE_SIZE
+            + x.rem_euclid(TILE_SIZE_I32) as usize;
+        px[o] as f32
+    }
+
+    #[inline]
+    fn sample(&self, x: f64, y: f64) -> f32 {
+        let fx0 = x.floor();
+        let fy0 = y.floor();
+        let (x0, y0) = (fx0 as i32, fy0 as i32);
+        let fx = (x - fx0) as f32;
+        let fy = (y - fy0) as f32;
+        let t00 = self.texel(x0, y0);
+        let t10 = self.texel(x0 + 1, y0);
+        let t01 = self.texel(x0, y0 + 1);
+        let t11 = self.texel(x0 + 1, y0 + 1);
+        let top = t00 + (t10 - t00) * fx;
+        let bot = t01 + (t11 - t01) * fx;
+        top + (bot - top) * fy
+    }
 }
 
 fn tile_rect(c: TileCoord) -> RectI32 {
@@ -225,8 +330,19 @@ impl<'a> SourceWindow<'a> {
     }
 }
 
+struct CpuMaskSource {
+    before: HashMap<TileCoord, Arc<TileData>>,
+    source: HashMap<TileCoord, Arc<TileData>>,
+    remainder: HashMap<TileCoord, Option<Arc<TileData>>>,
+    lift_sel: HashMap<TileCoord, Arc<TileData>>,
+    default_v: u8,
+    bounds: RectI32,
+    deformed: RectI32,
+}
+
 struct SourceLayer {
     layer_id: LayerId,
+    transform_raster: bool,
     /// Layer tiles before the session (undo diff and cancel).
     before: HashMap<TileCoord, Arc<TileData>>,
     /// Pixels that move: the whole layer, or the lifted selection.
@@ -235,13 +351,15 @@ struct SourceLayer {
     /// (`None` = transparent). Other tiles keep `before`.
     remainder: HashMap<TileCoord, Option<Arc<TileData>>>,
     mono_t: u8,
+    mask: Option<CpuMaskSource>,
 }
 
-/// One baked output tile: full 256×256 straight RGBA8.
+/// One baked output tile: optional 256×256 straight RGBA8 and/or 256×256 8-bit grayscale mask.
 struct BakedTile {
     layer_idx: usize,
     coord: TileCoord,
-    rgba: Vec<u8>,
+    rgba: Option<Vec<u8>>,
+    mask: Option<Vec<u8>>,
 }
 
 pub struct CpuTransformSession {
@@ -359,101 +477,229 @@ impl CpuTransformSession {
         ignore_selection: bool,
         scratch: Option<&dyn ScratchBackend>,
     ) -> Result<Self, String> {
+        Self::begin_full(doc, mode, explicit_layer_ids, ignore_selection, false, scratch)
+    }
+
+    /// Starts a CPU transform session supporting linked masks and direct mask editing (`target_mask`).
+    pub fn begin_full(
+        doc: &Document,
+        mode: TransformMode,
+        explicit_layer_ids: Option<&[String]>,
+        ignore_selection: bool,
+        target_mask: bool,
+        scratch: Option<&dyn ScratchBackend>,
+    ) -> Result<Self, String> {
         if !cpu_supports_transform_mode(mode) {
             return Err(CPU_TRANSFORM_UNSUPPORTED_MODE.to_string());
         }
-        let target_ids = resolve_transform_target_ids(doc, explicit_layer_ids)?;
         let doc_rect = RectI32::new(0, 0, doc.dimensions.width, doc.dimensions.height);
         let selection = if ignore_selection {
             None
         } else {
             doc.selection.as_ref().filter(|s| !s.is_empty())
         };
+        let from_selection = selection.is_some();
+        let specs = resolve_transform_targets(doc, explicit_layer_ids, target_mask, from_selection)?;
 
         let bounds = match selection {
             Some(sel) => sel.bounds.intersect(doc_rect),
-            None => target_ids
-                .iter()
-                .filter_map(|id| doc.layer(id))
-                .filter_map(|l| opaque_bounds(&l.grid.tiles, None, scratch))
-                .reduce(|a, b| a.union(b))
-                .ok_or_else(|| "Selected layer(s) have no opaque pixels to transform".to_string())?,
+            None => {
+                let raster_bounds = specs
+                    .iter()
+                    .filter(|s| s.transform_raster)
+                    .filter_map(|s| doc.layer(&s.layer_id))
+                    .filter_map(|l| opaque_bounds(&l.grid.tiles, None, scratch))
+                    .reduce(|a, b| a.union(b));
+                match raster_bounds {
+                    Some(b) => b,
+                    None => specs
+                        .iter()
+                        .filter(|s| s.transform_mask)
+                        .filter_map(|s| doc.layer(&s.layer_id))
+                        .filter_map(|l| l.grid.mask_content_bounds(scratch))
+                        .reduce(|a, b| a.union(b))
+                        .ok_or_else(|| {
+                            if target_mask {
+                                "Layer mask has no painted pixels to transform".to_string()
+                            } else {
+                                "Selected layer(s) have no opaque pixels to transform".to_string()
+                            }
+                        })?,
+                }
+            }
         };
         if bounds.is_empty() {
             return Err("Empty transform bounds".to_string());
         }
 
-        let mut layers = Vec::with_capacity(target_ids.len());
-        for id in &target_ids {
-            let Some(layer) = doc.layer(id) else {
+        let hold_ids: Vec<LayerId> = specs.iter().map(|s| s.layer_id.clone()).collect();
+        let mut layers = Vec::with_capacity(specs.len());
+        for spec in &specs {
+            let Some(layer) = doc.layer(&spec.layer_id) else {
                 continue;
             };
-            let before = layer.grid.snapshot_all_cow(TileKind::Raster);
-            let mut source = HashMap::new();
-            let mut remainder = HashMap::new();
-            match selection {
-                None => source = before.clone(),
-                Some(sel) => {
-                    let lifted: Vec<(TileCoord, Option<TileData>, Option<TileData>)> = tiles_of(bounds)
-                        .collect::<Vec<_>>()
-                        .into_par_iter()
-                        .map(|coord| {
-                            let Some(px) = before.get(&coord).and_then(|t| tile_rgba8(t, scratch)) else {
-                                return (coord, None, None);
-                            };
-                            let mask = sel.read_rect(tile_rect(coord));
-                            let mut moved = vec![0u8; BYTES_32BIT];
-                            let mut stays = px.to_vec();
-                            let (mut any_moved, mut any_stays) = (false, false);
-                            for (i, &m) in mask.iter().enumerate() {
-                                let a = px[i * 4 + 3] as u32;
-                                if a == 0 {
-                                    continue;
-                                }
-                                let ma = ((a * m as u32 + 127) / 255) as u8;
-                                let sa = ((a * (255 - m as u32) + 127) / 255) as u8;
-                                if ma > 0 {
-                                    moved[i * 4..i * 4 + 3].copy_from_slice(&px[i * 4..i * 4 + 3]);
-                                    moved[i * 4 + 3] = ma;
-                                    any_moved = true;
-                                }
-                                stays[i * 4 + 3] = sa;
-                                any_stays |= sa > 0;
+            let (before, source, remainder) = if spec.transform_raster {
+                let before = layer.grid.snapshot_all_cow(TileKind::Raster);
+                let mut source = HashMap::new();
+                let mut remainder = HashMap::new();
+                match selection {
+                    None => source = before.clone(),
+                    Some(sel) => {
+                        let lifted: Vec<(TileCoord, Option<TileData>, Option<TileData>)> =
+                            tiles_of(bounds)
+                                .collect::<Vec<_>>()
+                                .into_par_iter()
+                                .map(|coord| {
+                                    let Some(px) =
+                                        before.get(&coord).and_then(|t| tile_rgba8(t, scratch))
+                                    else {
+                                        return (coord, None, None);
+                                    };
+                                    let mask = sel.read_rect(tile_rect(coord));
+                                    let mut moved = vec![0u8; BYTES_32BIT];
+                                    let mut stays = px.to_vec();
+                                    let (mut any_moved, mut any_stays) = (false, false);
+                                    for (i, &m) in mask.iter().enumerate() {
+                                        let a = px[i * 4 + 3] as u32;
+                                        if a == 0 {
+                                            continue;
+                                        }
+                                        let ma = ((a * m as u32 + 127) / 255) as u8;
+                                        let sa = ((a * (255 - m as u32) + 127) / 255) as u8;
+                                        if ma > 0 {
+                                            moved[i * 4..i * 4 + 3]
+                                                .copy_from_slice(&px[i * 4..i * 4 + 3]);
+                                            moved[i * 4 + 3] = ma;
+                                            any_moved = true;
+                                        }
+                                        stays[i * 4 + 3] = sa;
+                                        any_stays |= sa > 0;
+                                    }
+                                    let to_tile = |raw: Vec<u8>| {
+                                        TileData::from_raw_auto_compact(
+                                            TileFormat::Color32Bit,
+                                            TileKind::Raster,
+                                            raw,
+                                        )
+                                    };
+                                    (
+                                        coord,
+                                        any_moved.then(|| to_tile(moved)),
+                                        any_stays.then(|| to_tile(stays)),
+                                    )
+                                })
+                                .collect();
+                        for (coord, moved, stays) in lifted {
+                            if let Some(t) = moved {
+                                source.insert(coord, Arc::new(t));
                             }
-                            let to_tile = |raw: Vec<u8>| {
-                                TileData::from_raw_auto_compact(TileFormat::Color32Bit, TileKind::Raster, raw)
-                            };
-                            (
-                                coord,
-                                any_moved.then(|| to_tile(moved)),
-                                any_stays.then(|| to_tile(stays)),
-                            )
-                        })
-                        .collect();
-                    for (coord, moved, stays) in lifted {
-                        if let Some(t) = moved {
-                            source.insert(coord, Arc::new(t));
+                            remainder.insert(coord, stays.map(Arc::new));
                         }
-                        remainder.insert(coord, stays.map(Arc::new));
                     }
                 }
-            }
+                (before, source, remainder)
+            } else {
+                (HashMap::new(), HashMap::new(), HashMap::new())
+            };
+
+            let mask = if spec.transform_mask && layer.grid.has_mask {
+                let default_v = layer.grid.mask_default_value;
+                let mb = if from_selection {
+                    Some(bounds)
+                } else {
+                    layer.grid.mask_content_bounds(scratch)
+                };
+                mb.map(|mask_bounds| {
+                    let before_m = layer.grid.snapshot_all_cow(TileKind::Mask);
+                    let mut source_m = HashMap::new();
+                    let mut remainder_m = HashMap::new();
+                    let mut lift_sel = HashMap::new();
+                    if let Some(sel) = selection {
+                        for coord in tiles_of(bounds) {
+                            let sm = sel.read_rect(tile_rect(coord));
+                            let orig = before_m
+                                .get(&coord)
+                                .and_then(|t| tile_mask8(t, default_v, scratch));
+                            let mut moved = vec![default_v; BYTES_8BIT];
+                            let mut stays = vec![default_v; BYTES_8BIT];
+                            let (mut any_moved, mut any_stays, mut any_sel) = (false, false, false);
+                            for (i, &m) in sm.iter().enumerate() {
+                                let o = orig.as_ref().map_or(default_v, |v| v[i]) as u32;
+                                let d = default_v as u32;
+                                let mv = ((o * m as u32 + d * (255 - m as u32) + 127) / 255) as u8;
+                                let st = ((o * (255 - m as u32) + d * m as u32 + 127) / 255) as u8;
+                                moved[i] = mv;
+                                stays[i] = st;
+                                any_moved |= mv != default_v;
+                                any_stays |= st != default_v;
+                                any_sel |= m > 0;
+                            }
+                            if any_moved {
+                                source_m.insert(
+                                    coord,
+                                    Arc::new(TileData::from_raw_auto_compact(
+                                        TileFormat::Grayscale8Bit,
+                                        TileKind::Mask,
+                                        moved,
+                                    )),
+                                );
+                            }
+                            remainder_m.insert(
+                                coord,
+                                any_stays.then(|| {
+                                    Arc::new(TileData::from_raw_auto_compact(
+                                        TileFormat::Grayscale8Bit,
+                                        TileKind::Mask,
+                                        stays,
+                                    ))
+                                }),
+                            );
+                            if any_sel {
+                                lift_sel.insert(
+                                    coord,
+                                    Arc::new(TileData::from_raw_auto_compact(
+                                        TileFormat::Grayscale8Bit,
+                                        TileKind::Mask,
+                                        sm,
+                                    )),
+                                );
+                            }
+                        }
+                    } else {
+                        source_m = before_m.clone();
+                    }
+                    CpuMaskSource {
+                        before: before_m,
+                        source: source_m,
+                        remainder: remainder_m,
+                        lift_sel,
+                        default_v,
+                        bounds: mask_bounds,
+                        deformed: mask_bounds,
+                    }
+                })
+            } else {
+                None
+            };
+
             layers.push(SourceLayer {
-                layer_id: id.clone(),
+                layer_id: spec.layer_id.clone(),
+                transform_raster: spec.transform_raster,
                 before,
                 source,
                 remainder,
                 mono_t: layer.meta.mono_threshold.unwrap_or(128),
+                mask,
             });
         }
 
         Ok(Self {
-            _hold: crate::collab::LayerHold::new(&doc.id, target_ids),
+            _hold: crate::collab::LayerHold::new(&doc.id, hold_ids),
             doc_id: doc.id.clone(),
             doc_w: doc.dimensions.width.max(1),
             doc_h: doc.dimensions.height.max(1),
             mode,
-            from_selection: selection.is_some(),
+            from_selection,
             source_bounds: bounds,
             affine: rest_affine(bounds),
             corners: rest_corners(bounds),
@@ -550,6 +796,59 @@ impl CpuTransformSession {
         RectI32::new(cx0, cy0, (cx1 - cx0) as u32, (cy1 - cy0) as u32)
     }
 
+    fn compute_deformed_rect(&self, src_rect: RectI32) -> RectI32 {
+        let sb = self.source_bounds;
+        let (sbw, sbh) = (sb.width.max(1) as f64, sb.height.max(1) as f64);
+        let hom = if self.mode == TransformMode::Perspective {
+            solve_homography_from_unit_square(&self.corners)
+        } else {
+            None
+        };
+        let corners = [
+            (src_rect.x as f64, src_rect.y as f64),
+            (src_rect.right() as f64, src_rect.y as f64),
+            (src_rect.right() as f64, src_rect.bottom() as f64),
+            (src_rect.x as f64, src_rect.bottom() as f64),
+        ];
+        let (mut x0, mut y0, mut x1, mut y1) = (f64::MAX, f64::MAX, f64::MIN, f64::MIN);
+        for (dx, dy) in corners {
+            let u = (dx - sb.x as f64) / sbw;
+            let v = (dy - sb.y as f64) / sbh;
+            let p = match self.mode {
+                TransformMode::Perspective => hom
+                    .as_ref()
+                    .and_then(|h| {
+                        let w = h[6] * u + h[7] * v + h[8];
+                        (w.abs() >= 1e-12).then_some(Point2D {
+                            x: (h[0] * u + h[1] * v + h[2]) / w,
+                            y: (h[3] * u + h[4] * v + h[5]) / w,
+                        })
+                    })
+                    .unwrap_or(Point2D { x: dx, y: dy }),
+                _ => eval_affine_point(&self.affine, u, v),
+            };
+            if !(p.x.is_finite() && p.y.is_finite()) {
+                return RectI32::empty();
+            }
+            x0 = x0.min(p.x);
+            y0 = y0.min(p.y);
+            x1 = x1.max(p.x);
+            y1 = y1.max(p.y);
+        }
+        let clamp = |v: f64| v.clamp(-1.0e9, 1.0e9);
+        let (ix0, iy0) = (clamp(x0).floor() as i64 - 2, clamp(y0).floor() as i64 - 2);
+        let (ix1, iy1) = (clamp(x1).ceil() as i64 + 2, clamp(y1).ceil() as i64 + 2);
+        let allowed = self.allowed_output_bounds();
+        let cx0 = ix0.max(allowed.x as i64) as i32;
+        let cy0 = iy0.max(allowed.y as i64) as i32;
+        let cx1 = ix1.min(allowed.right() as i64) as i32;
+        let cy1 = iy1.min(allowed.bottom() as i64) as i32;
+        if cx1 <= cx0 || cy1 <= cy0 {
+            return RectI32::empty();
+        }
+        RectI32::new(cx0, cy0, (cx1 - cx0) as u32, (cy1 - cy0) as u32)
+    }
+
     fn mark_stale(&mut self, rect: RectI32) {
         self.stale
             .extend(tiles_of(rect.intersect(self.allowed_output_bounds())));
@@ -572,6 +871,22 @@ impl CpuTransformSession {
         self.mark_stale(old);
         self.mark_stale(new_bounds);
         self.deformed = new_bounds;
+
+        let mut extra_stale = Vec::new();
+        for idx in 0..self.layers.len() {
+            if let Some(ref ms) = self.layers[idx].mask {
+                let old_m = ms.deformed;
+                let new_m = self.compute_deformed_rect(ms.bounds);
+                extra_stale.push(old_m);
+                extra_stale.push(new_m);
+                if let Some(ref mut ms_mut) = self.layers[idx].mask {
+                    ms_mut.deformed = new_m;
+                }
+            }
+        }
+        for r in extra_stale {
+            self.mark_stale(r);
+        }
         Ok(self.snapshot())
     }
 
@@ -676,6 +991,110 @@ impl CpuTransformSession {
         out
     }
 
+    fn base_mask_tile<'a>(&'a self, ms: &'a CpuMaskSource, coord: TileCoord) -> Option<&'a Arc<TileData>> {
+        if !self.from_selection {
+            return None;
+        }
+        match ms.remainder.get(&coord) {
+            Some(r) => r.as_ref(),
+            None => ms.before.get(&coord),
+        }
+    }
+
+    /// Bakes one output 256×256 grayscale mask tile.
+    fn bake_mask_tile(
+        &self,
+        ms: &CpuMaskSource,
+        coord: TileCoord,
+        map: Option<InverseMap>,
+        with_base: bool,
+        scratch: Option<&dyn ScratchBackend>,
+    ) -> Vec<u8> {
+        let tr = tile_rect(coord);
+        let mut out = match self.base_mask_tile(ms, coord).filter(|_| with_base) {
+            Some(t) => tile_mask8(t, ms.default_v, scratch)
+                .map(Cow::into_owned)
+                .unwrap_or_else(|| vec![ms.default_v; BYTES_8BIT]),
+            None => vec![ms.default_v; BYTES_8BIT],
+        };
+        let region = tr.intersect(ms.deformed);
+        let Some(map) = map else {
+            return out;
+        };
+        if region.is_empty() {
+            return out;
+        }
+
+        let sb = self.source_bounds;
+        let (sw, sh) = (sb.width.max(1) as f64, sb.height.max(1) as f64);
+        let to_src = |x: f64, y: f64| -> Option<(f64, f64)> {
+            map.uv(x, y).map(|(u, v)| (sb.x as f64 + u * sw, sb.y as f64 + v * sh))
+        };
+        let corners = [
+            (region.x as f64, region.y as f64),
+            (region.right() as f64, region.y as f64),
+            (region.x as f64, region.bottom() as f64),
+            (region.right() as f64, region.bottom() as f64),
+        ];
+        let mut reach: Option<(f64, f64, f64, f64)> = None;
+        for (x, y) in corners {
+            if let Some((sx, sy)) = to_src(x, y) {
+                reach = Some(match reach {
+                    None => (sx, sy, sx, sy),
+                    Some((a, b, c, d)) => (a.min(sx), b.min(sy), c.max(sx), d.max(sy)),
+                });
+            }
+        }
+        let reach_rect = match reach {
+            Some((x0, y0, x1, y1)) if corners.iter().all(|&(x, y)| to_src(x, y).is_some()) => {
+                let c = |v: f64| v.clamp(-1.0e9, 1.0e9);
+                let rx0 = c(x0).floor() as i32 - 2;
+                let ry0 = c(y0).floor() as i32 - 2;
+                let rx1 = c(x1).ceil() as i32 + 2;
+                let ry1 = c(y1).ceil() as i32 + 2;
+                RectI32::new(rx0, ry0, (rx1 - rx0).max(0) as u32, (ry1 - ry0).max(0) as u32)
+            }
+            _ => ms.bounds,
+        };
+        let window = MaskSourceWindow::new(&ms.source, ms.bounds, reach_rect, ms.default_v, scratch);
+        let sel_window = if self.from_selection && !ms.lift_sel.is_empty() {
+            Some(MaskSourceWindow::new(&ms.lift_sel, sb, reach_rect, 0, scratch))
+        } else {
+            None
+        };
+
+        let clamp_uv = self.from_selection;
+        let margin_u = 1.5 / sw;
+        let margin_v = 1.5 / sh;
+        for y in region.y..region.bottom() {
+            let ly = (y - tr.y) as usize;
+            for x in region.x..region.right() {
+                let Some((u, v)) = map.uv(x as f64 + 0.5, y as f64 + 0.5) else {
+                    continue;
+                };
+                if clamp_uv
+                    && (u < -margin_u || v < -margin_v || u > 1.0 + margin_u || v > 1.0 + margin_v)
+                {
+                    continue;
+                }
+                let sx = sb.x as f64 + u * sw - 0.5;
+                let sy = sb.y as f64 + v * sh - 0.5;
+                let sampled = window.sample(sx, sy);
+                let o = ly * TILE_SIZE + (x - tr.x) as usize;
+                if let Some(ref swin) = sel_window {
+                    let a = (swin.sample(sx, sy) / 255.0).clamp(0.0, 1.0);
+                    if a > 1.0 / 512.0 {
+                        let dst = out[o] as f32;
+                        out[o] = (sampled * a + dst * (1.0 - a)).round().clamp(0.0, 255.0) as u8;
+                    }
+                } else {
+                    out[o] = sampled.round().clamp(0.0, 255.0) as u8;
+                }
+            }
+        }
+        out
+    }
+
     /// Re-bakes stale tiles inside `only` (all of them when `None`) until `deadline`.
     /// Returns `true` while stale tiles remain inside `only`.
     pub fn bake(
@@ -713,10 +1132,21 @@ impl CpuTransformSession {
                 .collect();
             let baked: Vec<BakedTile> = jobs
                 .into_par_iter()
-                .map(|(layer_idx, coord)| BakedTile {
-                    layer_idx,
-                    coord,
-                    rgba: self.bake_tile(&self.layers[layer_idx], coord, map, true, scratch),
+                .map(|(layer_idx, coord)| {
+                    let ls = &self.layers[layer_idx];
+                    let rgba = ls
+                        .transform_raster
+                        .then(|| self.bake_tile(ls, coord, map, true, scratch));
+                    let mask = ls
+                        .mask
+                        .as_ref()
+                        .map(|ms| self.bake_mask_tile(ms, coord, map, true, scratch));
+                    BakedTile {
+                        layer_idx,
+                        coord,
+                        rgba,
+                        mask,
+                    }
                 })
                 .collect();
             for t in baked {
@@ -733,21 +1163,42 @@ impl CpuTransformSession {
                 if clipped.is_empty() {
                     continue;
                 }
-                let buf: Cow<[u8]> = if clipped == tr {
-                    Cow::Borrowed(&t.rgba)
-                } else {
-                    let w = clipped.width as usize;
-                    let sx = (clipped.x - tr.x) as usize;
-                    let sy = (clipped.y - tr.y) as usize;
-                    let mut sub = Vec::with_capacity(w * clipped.height as usize * 4);
-                    for row in 0..clipped.height as usize {
-                        let o = ((sy + row) * TILE_SIZE + sx) * 4;
-                        sub.extend_from_slice(&t.rgba[o..o + w * 4]);
+                if let Some(ref rgba) = t.rgba {
+                    let buf: Cow<[u8]> = if clipped == tr {
+                        Cow::Borrowed(rgba)
+                    } else {
+                        let w = clipped.width as usize;
+                        let sx = (clipped.x - tr.x) as usize;
+                        let sy = (clipped.y - tr.y) as usize;
+                        let mut sub = Vec::with_capacity(w * clipped.height as usize * 4);
+                        for row in 0..clipped.height as usize {
+                            let o = ((sy + row) * TILE_SIZE + sx) * 4;
+                            sub.extend_from_slice(&rgba[o..o + w * 4]);
+                        }
+                        Cow::Owned(sub)
+                    };
+                    if layer.grid.write_rgba8_rect(&buf, clipped, ls.mono_t, scratch).is_ok() {
+                        wrote = true;
                     }
-                    Cow::Owned(sub)
-                };
-                if layer.grid.write_rgba8_rect(&buf, clipped, ls.mono_t, scratch).is_ok() {
-                    wrote = true;
+                }
+                if let Some(ref mask) = t.mask {
+                    let mbuf: Cow<[u8]> = if clipped == tr {
+                        Cow::Borrowed(mask)
+                    } else {
+                        let w = clipped.width as usize;
+                        let sx = (clipped.x - tr.x) as usize;
+                        let sy = (clipped.y - tr.y) as usize;
+                        let mut sub = Vec::with_capacity(w * clipped.height as usize);
+                        for row in 0..clipped.height as usize {
+                            let o = (sy + row) * TILE_SIZE + sx;
+                            sub.extend_from_slice(&mask[o..o + w]);
+                        }
+                        Cow::Owned(sub)
+                    };
+                    if layer.grid.write_mask8_rect(&mbuf, clipped, scratch).is_ok() {
+                        layer.meta.mask_version = Some(layer.grid.mask_version);
+                        wrote = true;
+                    }
                 }
             }
             for c in batch {
@@ -772,17 +1223,54 @@ impl CpuTransformSession {
         let bounds = self.deformed;
         let coords: Vec<TileCoord> = tiles_of(bounds).collect();
         for li in 0..self.layers.len() {
-            let layer = &self.layers[li];
-            let new_source: HashMap<TileCoord, Arc<TileData>> = coords
-                .par_iter()
-                .filter_map(|&c| {
-                    let px = self.bake_tile(layer, c, map, false, scratch);
-                    px.chunks_exact(4).any(|p| p[3] > 0).then(|| {
-                        (c, Arc::new(TileData::from_raw_auto_compact(TileFormat::Color32Bit, TileKind::Raster, px)))
+            if self.layers[li].transform_raster {
+                let layer = &self.layers[li];
+                let new_source: HashMap<TileCoord, Arc<TileData>> = coords
+                    .par_iter()
+                    .filter_map(|&c| {
+                        let px = self.bake_tile(layer, c, map, false, scratch);
+                        px.chunks_exact(4).any(|p| p[3] > 0).then(|| {
+                            (
+                                c,
+                                Arc::new(TileData::from_raw_auto_compact(
+                                    TileFormat::Color32Bit,
+                                    TileKind::Raster,
+                                    px,
+                                )),
+                            )
+                        })
                     })
-                })
-                .collect();
-            self.layers[li].source = new_source;
+                    .collect();
+                self.layers[li].source = new_source;
+            }
+            if let Some(ref ms) = self.layers[li].mask {
+                let mbounds = ms.deformed;
+                let mcoords: Vec<TileCoord> = tiles_of(mbounds).collect();
+                let default_v = ms.default_v;
+                let new_msrc: HashMap<TileCoord, Arc<TileData>> = mcoords
+                    .par_iter()
+                    .filter_map(|&c| {
+                        let px = self.bake_mask_tile(ms, c, map, false, scratch);
+                        px.iter().any(|&v| v != default_v).then(|| {
+                            (
+                                c,
+                                Arc::new(TileData::from_raw_auto_compact(
+                                    TileFormat::Grayscale8Bit,
+                                    TileKind::Mask,
+                                    px,
+                                )),
+                            )
+                        })
+                    })
+                    .collect();
+                if let Some(ref mut ms_mut) = self.layers[li].mask {
+                    ms_mut.source = new_msrc;
+                    if !mbounds.is_empty() {
+                        ms_mut.bounds = mbounds;
+                    }
+                    ms_mut.deformed = ms_mut.bounds;
+                }
+            }
         }
         if !bounds.is_empty() {
             self.source_bounds = bounds;
@@ -821,37 +1309,66 @@ impl CpuTransformSession {
                 modified: false,
                 layer_ids: Vec::new(),
                 dirty_rect: RectI32::empty(),
+                modified_mask_tiles: Vec::new(),
             });
         }
         self.bake(doc, scratch, None, None);
 
         let mut deltas: Vec<CowTileDelta> = Vec::new();
         let mut modified: Vec<LayerId> = Vec::new();
+        let mut modified_mask_tiles: Vec<(LayerId, TileCoord)> = Vec::new();
         for ls in &self.layers {
             let Some(layer) = doc.layer(&ls.layer_id) else {
                 continue;
             };
-            let mut coords: HashSet<TileCoord> = ls.before.keys().copied().collect();
-            coords.extend(layer.grid.tiles.keys().copied());
             let mut changed = false;
-            for coord in coords {
-                let before = ls.before.get(&coord).cloned();
-                let after = layer.grid.tiles.get(&coord).cloned();
-                let same = match (&before, &after) {
-                    (None, None) => true,
-                    (Some(a), Some(b)) => Arc::ptr_eq(a, b) || a.version == b.version,
-                    _ => false,
-                };
-                if !same {
-                    changed = true;
-                    deltas.push(CowTileDelta {
-                        layer_id: ls.layer_id.clone(),
-                        coord,
-                        kind: TileKind::Raster,
-                        before,
-                        after,
-                        remote_epoch: layer.grid.remote_epochs.get(&coord).copied().unwrap_or(0),
-                    });
+            if ls.transform_raster {
+                let mut coords: HashSet<TileCoord> = ls.before.keys().copied().collect();
+                coords.extend(layer.grid.tiles.keys().copied());
+                for coord in coords {
+                    let before = ls.before.get(&coord).cloned();
+                    let after = layer.grid.tiles.get(&coord).cloned();
+                    let same = match (&before, &after) {
+                        (None, None) => true,
+                        (Some(a), Some(b)) => Arc::ptr_eq(a, b) || a.version == b.version,
+                        _ => false,
+                    };
+                    if !same {
+                        changed = true;
+                        deltas.push(CowTileDelta {
+                            layer_id: ls.layer_id.clone(),
+                            coord,
+                            kind: TileKind::Raster,
+                            before,
+                            after,
+                            remote_epoch: layer.grid.remote_epochs.get(&coord).copied().unwrap_or(0),
+                        });
+                    }
+                }
+            }
+            if let Some(ref ms) = ls.mask {
+                let mut mcoords: HashSet<TileCoord> = ms.before.keys().copied().collect();
+                mcoords.extend(layer.grid.mask_tiles.keys().copied());
+                for coord in mcoords {
+                    let before = ms.before.get(&coord).cloned();
+                    let after = layer.grid.mask_tiles.get(&coord).cloned();
+                    let same = match (&before, &after) {
+                        (None, None) => true,
+                        (Some(a), Some(b)) => Arc::ptr_eq(a, b) || a.version == b.version,
+                        _ => false,
+                    };
+                    if !same {
+                        changed = true;
+                        modified_mask_tiles.push((ls.layer_id.clone(), coord));
+                        deltas.push(CowTileDelta {
+                            layer_id: ls.layer_id.clone(),
+                            coord,
+                            kind: TileKind::Mask,
+                            before,
+                            after,
+                            remote_epoch: layer.grid.remote_epochs.get(&coord).copied().unwrap_or(0),
+                        });
+                    }
                 }
             }
             if changed {
@@ -873,12 +1390,19 @@ impl CpuTransformSession {
             };
             doc.record_stroke_deltas(&primary, "transform", label, deltas, None, None);
             doc.dirty_for_render = true;
-            self.source_bounds.union(self.deformed).intersect(self.doc_rect())
+            let mut u = self.source_bounds.union(self.deformed);
+            for ls in &self.layers {
+                if let Some(ref ms) = ls.mask {
+                    u = u.union(ms.bounds).union(ms.deformed);
+                }
+            }
+            u.intersect(self.doc_rect())
         };
         Ok(TransformCommitResult {
             modified: !modified.is_empty(),
             layer_ids: modified,
             dirty_rect,
+            modified_mask_tiles,
         })
     }
 
@@ -889,9 +1413,17 @@ impl CpuTransformSession {
         };
         for ls in self.layers {
             if let Some(layer) = doc.layer_mut(&ls.layer_id) {
-                layer.grid.tiles = ls.before;
-                layer.grid.mark_all_lods_dirty();
-                layer.grid.bump_version();
+                if ls.transform_raster {
+                    layer.grid.tiles = ls.before;
+                    layer.grid.mark_all_lods_dirty();
+                    layer.grid.bump_version();
+                }
+                if let Some(ms) = ls.mask {
+                    layer.grid.mask_tiles = ms.before;
+                    layer.grid.bump_mask_version();
+                    layer.grid.bump_version();
+                    layer.meta.mask_version = Some(layer.grid.mask_version);
+                }
             }
         }
         doc.dirty_for_render = true;
@@ -1399,5 +1931,164 @@ mod tests {
         assert_px(doc, &lid, 20, 20, BLUE);
         assert_px(doc, &lid, 980, 980, BLUE);
         assert_px(doc, &lid, 500, 500, RED);
+    }
+
+    fn mask_px(doc: &Document, layer_id: &str, x: i32, y: i32) -> u8 {
+        doc.layer(layer_id)
+            .unwrap()
+            .grid
+            .read_mask8_rect(RectI32::new(x, y, 1, 1), None)
+            .unwrap()[0]
+    }
+
+    #[test]
+    fn linked_mask_inherits_cpu_transform_and_unlinked_mask_stays_fixed() {
+        let (mut mgr, lid) = make_doc(512, 512);
+        let doc = mgr.get_document_mut("tr").unwrap();
+        paint_quadrants(doc, &lid);
+        doc.add_layer_mask(&lid, 255, false).unwrap();
+        // Paint a black cutout inside the mask at (220..260, 200..240)
+        doc.layer_mut(&lid)
+            .unwrap()
+            .grid
+            .write_mask8_rect(&vec![0u8; 40 * 40], RectI32::new(220, 200, 40, 40), None)
+            .unwrap();
+
+        // 1. Linked (default): moving layer by (+60, +40) moves BOTH raster and mask!
+        let mut s = CpuTransformSession::begin_full(
+            doc,
+            TransformMode::Affine,
+            Some(&[lid.clone()]),
+            false,
+            false,
+            None,
+        )
+        .unwrap();
+        let mut a = s.snapshot().affine;
+        a.x += 60.0;
+        a.y += 40.0;
+        s.update(affine_payload(a)).unwrap();
+        s.commit(doc, None).unwrap();
+
+        assert_eq!(mask_px(doc, &lid, 230, 210), 255, "old cutout vacated to reveal-all default");
+        assert_eq!(mask_px(doc, &lid, 290, 250), 0, "linked mask cutout moved by (+60, +40)");
+        assert_px(doc, &lid, 270, 230, RED);
+
+        // Single Undo restores BOTH raster and mask atomically
+        doc.undo();
+        assert_eq!(mask_px(doc, &lid, 230, 210), 0, "undo restored original mask cutout");
+        assert_eq!(mask_px(doc, &lid, 290, 250), 255, "undo cleared moved mask cutout");
+        assert_px(doc, &lid, 210, 190, RED);
+
+        // 2. Unlinked: moving layer by (+60, +40) moves ONLY raster; mask stays put!
+        doc.layer_mut(&lid).unwrap().meta.mask_linked = Some(false);
+        let mut s2 = CpuTransformSession::begin_full(
+            doc,
+            TransformMode::Affine,
+            Some(&[lid.clone()]),
+            false,
+            false,
+            None,
+        )
+        .unwrap();
+        let mut a2 = s2.snapshot().affine;
+        a2.x += 60.0;
+        a2.y += 40.0;
+        s2.update(affine_payload(a2)).unwrap();
+        s2.commit(doc, None).unwrap();
+
+        assert_eq!(mask_px(doc, &lid, 230, 210), 0, "unlinked mask must remain at original pos");
+        assert_eq!(mask_px(doc, &lid, 290, 250), 255, "unlinked mask must not move");
+        assert_px(doc, &lid, 270, 230, RED);
+
+        // 3. Direct mask edit (`target_mask = true`) while unlinked: moves ONLY mask!
+        let mut s3 = CpuTransformSession::begin_full(
+            doc,
+            TransformMode::Affine,
+            Some(&[lid.clone()]),
+            false,
+            true,
+            None,
+        )
+        .unwrap();
+        let mut a3 = s3.snapshot().affine;
+        a3.x -= 50.0;
+        s3.update(affine_payload(a3)).unwrap();
+        s3.commit(doc, None).unwrap();
+
+        assert_eq!(mask_px(doc, &lid, 180, 210), 0, "direct mask transform moved cutout -50px");
+        assert_eq!(mask_px(doc, &lid, 230, 210), 255, "old mask position vacated");
+        assert_px(doc, &lid, 270, 230, RED);
+    }
+
+    #[test]
+    fn selection_transform_affects_linked_mask_and_skips_unlinked_mask_in_cpu_mode() {
+        let (mut mgr, lid) = make_doc(512, 512);
+        let doc = mgr.get_document_mut("tr").unwrap();
+        paint_quadrants(doc, &lid);
+        doc.add_layer_mask(&lid, 255, false).unwrap();
+        // Cutout 1 inside selection (210..240, 190..210) and Cutout 2 outside selection (280..310, 190..210)
+        doc.layer_mut(&lid)
+            .unwrap()
+            .grid
+            .write_mask8_rect(&vec![0u8; 30 * 20], RectI32::new(210, 190, 30, 20), None)
+            .unwrap();
+        doc.layer_mut(&lid)
+            .unwrap()
+            .grid
+            .write_mask8_rect(&vec![0u8; 30 * 20], RectI32::new(280, 190, 30, 20), None)
+            .unwrap();
+        let mut sel = SparseSelectionMask::new_empty(512, 512);
+        sel.combine_rect(
+            RectI32::new(200, 180, 60, 40),
+            &vec![255u8; 60 * 40],
+            SelectionCombineMode::Replace,
+        );
+        doc.selection = Some(sel);
+
+        // 1. Linked (default): selection transform moves BOTH layer and mask inside selection!
+        let mut s = CpuTransformSession::begin_full(
+            doc,
+            TransformMode::Affine,
+            Some(&[lid.clone()]),
+            false,
+            false,
+            None,
+        )
+        .unwrap();
+        let mut a = s.snapshot().affine;
+        a.x += 120.0;
+        s.update(affine_payload(a)).unwrap();
+        s.commit(doc, None).unwrap();
+
+        assert_eq!(mask_px(doc, &lid, 225, 200), 255, "lifted mask inside selection vacated");
+        assert_eq!(mask_px(doc, &lid, 345, 200), 0, "linked mask inside selection moved +120px");
+        assert_eq!(mask_px(doc, &lid, 295, 200), 0, "mask outside selection stayed fixed");
+        assert_px(doc, &lid, 330, 195, RED);
+
+        // Single Undo restores both raster and mask
+        doc.undo();
+        assert_eq!(mask_px(doc, &lid, 225, 200), 0);
+        assert_eq!(mask_px(doc, &lid, 345, 200), 255);
+
+        // 2. Unlinked: selection transform moves ONLY layer; mask inside selection stays fixed!
+        doc.layer_mut(&lid).unwrap().meta.mask_linked = Some(false);
+        let mut s2 = CpuTransformSession::begin_full(
+            doc,
+            TransformMode::Affine,
+            Some(&[lid.clone()]),
+            false,
+            false,
+            None,
+        )
+        .unwrap();
+        let mut a2 = s2.snapshot().affine;
+        a2.x += 120.0;
+        s2.update(affine_payload(a2)).unwrap();
+        s2.commit(doc, None).unwrap();
+
+        assert_eq!(mask_px(doc, &lid, 225, 200), 0, "unlinked mask inside selection must stay fixed");
+        assert_eq!(mask_px(doc, &lid, 345, 200), 255);
+        assert_px(doc, &lid, 330, 195, RED);
     }
 }

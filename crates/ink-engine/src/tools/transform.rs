@@ -143,6 +143,8 @@ pub struct TransformCommitResult {
     pub modified: bool,
     pub layer_ids: Vec<LayerId>,
     pub dirty_rect: RectI32,
+    #[serde(skip)]
+    pub modified_mask_tiles: Vec<(LayerId, TileCoord)>,
 }
 
 // ============================================================================
@@ -226,6 +228,64 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         discard;
     }
     return vec4<f32>(min(px.rgb * op, vec3<f32>(a)), a);
+}
+"#;
+
+/// Live GPU preview shader for transformed/warped `R8Unorm` layer masks.
+pub const TRANSFORM_MASK_MESH_WGSL: &str = r#"
+struct TransformMeshUniforms {
+    viewport_size_phys: vec2<f32>,
+    doc_size: vec2<f32>,
+    pan_css: vec2<f32>,
+    zoom: f32,
+    rotation_rad: f32,
+    flip: vec2<f32>,
+    dpr: f32,
+    opacity: f32,
+};
+
+@group(0) @binding(0) var<uniform> u: TransformMeshUniforms;
+@group(0) @binding(1) var src_tex: texture_2d<f32>;
+@group(0) @binding(2) var src_sampler: sampler;
+
+struct VertIn {
+    @location(0) pos_doc: vec2<f32>,
+    @location(1) uv: vec2<f32>,
+};
+
+struct VsOut {
+    @builtin(position) pos: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
+
+@vertex
+fn vs_main(v: VertIn) -> VsOut {
+    let centered = (v.pos_doc - u.doc_size * 0.5) * u.flip;
+    let c = cos(u.rotation_rad);
+    let s = sin(u.rotation_rad);
+    let rot = vec2<f32>(centered.x * c - centered.y * s, centered.x * s + centered.y * c);
+    let screen_phys = (u.pan_css + rot * u.zoom) * u.dpr;
+    let ndc = vec2<f32>(
+        (2.0 * screen_phys.x / max(1.0, u.viewport_size_phys.x)) - 1.0,
+        1.0 - (2.0 * screen_phys.y / max(1.0, u.viewport_size_phys.y)),
+    );
+    var out: VsOut;
+    out.pos = vec4<f32>(ndc, 0.0, 1.0);
+    out.uv = v.uv;
+    return out;
+}
+
+@fragment
+fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+    if (in.uv.x < 0.0 || in.uv.y < 0.0 || in.uv.x > 1.0 || in.uv.y > 1.0) {
+        discard;
+    }
+    let s = textureSampleLevel(src_tex, src_sampler, in.uv, 0.0);
+    let a = clamp(s.g, 0.0, 1.0);
+    if (a <= 0.001) {
+        discard;
+    }
+    return vec4<f32>(clamp(s.r, 0.0, 1.0), 0.0, 0.0, a);
 }
 "#;
 
@@ -321,6 +381,57 @@ fn sample_lanczos3_rgba8(src: &[u8], sw: usize, sh: usize, sx: f64, sy: f64) -> 
         ((acc[2] / a) * 255.0).round().clamp(0.0, 255.0) as u8,
         (a * 255.0).round().clamp(0.0, 255.0) as u8,
     ]
+}
+
+/// High-quality Anti-Ringing Lanczos-3 sampler on 8-bit grayscale mask buffers.
+/// Pixels outside `[0..sw, 0..sh]` sample `default_v` so reveal-all (`255`) and hide-all (`0`)
+/// mask edges anti-alias cleanly into their background value with zero dark/bright halos.
+fn sample_lanczos3_u8(src: &[u8], sw: usize, sh: usize, sx: f64, sy: f64, default_v: u8) -> u8 {
+    if sw == 0 || sh == 0 || sx < -3.0 || sy < -3.0 || sx >= sw as f64 + 3.0 || sy >= sh as f64 + 3.0 {
+        return default_v;
+    }
+    let ix = sx.floor() as i32;
+    let iy = sy.floor() as i32;
+    let fx = sx - ix as f64;
+    let fy = sy - iy as f64;
+
+    let mut wx = [0.0f64; 6];
+    let mut wy = [0.0f64; 6];
+    for k in 0..6 {
+        wx[k] = lanczos3(fx - (k as f64 - 2.0));
+        wy[k] = lanczos3(fy - (k as f64 - 2.0));
+    }
+
+    let def_f = default_v as f64;
+    let mut acc = 0.0f64;
+    let mut wsum = 0.0f64;
+    let mut min_v = f64::INFINITY;
+    let mut max_v = f64::NEG_INFINITY;
+
+    for j in -2..=3i32 {
+        let py = iy + j;
+        let wj = wy[(j + 2) as usize];
+        for i in -2..=3i32 {
+            let px = ix + i;
+            let w = wx[(i + 2) as usize] * wj;
+            let v = if px >= 0 && py >= 0 && (px as usize) < sw && (py as usize) < sh {
+                src[py as usize * sw + px as usize] as f64
+            } else {
+                def_f
+            };
+            acc += v * w;
+            wsum += w;
+            if (0..=1).contains(&i) && (0..=1).contains(&j) {
+                min_v = min_v.min(v);
+                max_v = max_v.max(v);
+            }
+        }
+    }
+
+    if wsum.abs() < 1e-9 {
+        return default_v;
+    }
+    (acc / wsum).clamp(min_v, max_v).round().clamp(0.0, 255.0) as u8
 }
 
 /// Evaluates forward Affine transform mapping local `[0..sw, 0..sh]` -> document `(x, y)`.
@@ -900,60 +1011,271 @@ fn rasterize_mesh_lanczos3(
     out
 }
 
-/// Editable raster layers a transform acts on: the explicit ids (or the active layer), with
-/// folders expanded to their unlocked raster descendants. Shared by the GPU and CPU paths.
-pub(crate) fn resolve_transform_target_ids(
+/// Rasterizes a deformed triangle mesh `(verts_doc, uvs, tris)` with Anti-Ringing Lanczos-3
+/// into a document-space 8-bit mask buffer inside `out_rect` (initialized to `default_v`).
+#[allow(clippy::too_many_arguments)]
+fn rasterize_mesh_lanczos3_u8(
+    src_mask: &[u8],
+    sw: usize,
+    sh: usize,
+    default_v: u8,
+    verts: &[Point2D],
+    uvs: &[[f64; 2]],
+    tris: &[[usize; 3]],
+    tri_depths: Option<&[f64]>,
+    out_rect: RectI32,
+) -> (Vec<u8>, Vec<u8>) {
+    let ow = out_rect.width as usize;
+    let oh = out_rect.height as usize;
+    let mut out = vec![default_v; ow * oh];
+    let mut cov = vec![0u8; ow * oh];
+    if ow == 0 || oh == 0 || tris.is_empty() {
+        return (out, cov);
+    }
+
+    let mut order: Vec<usize> = (0..tris.len()).collect();
+    if let Some(depths) = tri_depths {
+        order.sort_by(|&a, &b| depths[a].total_cmp(&depths[b]));
+    }
+
+    struct TriPre {
+        p0: Point2D,
+        p1: Point2D,
+        p2: Point2D,
+        uv0: [f64; 2],
+        uv1: [f64; 2],
+        uv2: [f64; 2],
+        inv_area: f64,
+        min_x: i32,
+        max_x: i32,
+        min_y: i32,
+        max_y: i32,
+    }
+
+    let ox = out_rect.x;
+    let oy = out_rect.y;
+    let mut pre: Vec<TriPre> = Vec::with_capacity(order.len());
+    for ti in order {
+        let [i0, i1, i2] = tris[ti];
+        let (p0, p1, p2) = (verts[i0], verts[i1], verts[i2]);
+        let area = (p1.x - p0.x) * (p2.y - p0.y) - (p2.x - p0.x) * (p1.y - p0.y);
+        if area.abs() < 1e-6 {
+            continue;
+        }
+        let min_x = (p0.x.min(p1.x).min(p2.x).floor() as i32 - ox).clamp(0, ow as i32 - 1);
+        let max_x = (p0.x.max(p1.x).max(p2.x).ceil() as i32 - ox).clamp(0, ow as i32 - 1);
+        let min_y = (p0.y.min(p1.y).min(p2.y).floor() as i32 - oy).clamp(0, oh as i32 - 1);
+        let max_y = (p0.y.max(p1.y).max(p2.y).ceil() as i32 - oy).clamp(0, oh as i32 - 1);
+        if min_x > max_x || min_y > max_y {
+            continue;
+        }
+        pre.push(TriPre {
+            p0,
+            p1,
+            p2,
+            uv0: uvs[i0],
+            uv1: uvs[i1],
+            uv2: uvs[i2],
+            inv_area: 1.0 / area,
+            min_x,
+            max_x,
+            min_y,
+            max_y,
+        });
+    }
+
+    out.par_chunks_mut(ow)
+        .zip(cov.par_chunks_mut(ow))
+        .enumerate()
+        .for_each(|(ry, (row, cov_row))| {
+            let py = oy as f64 + ry as f64 + 0.5;
+            let ry_i = ry as i32;
+            for t in &pre {
+                if ry_i < t.min_y || ry_i > t.max_y {
+                    continue;
+                }
+                for rx in t.min_x..=t.max_x {
+                    let px = ox as f64 + rx as f64 + 0.5;
+                    let w0 = ((t.p1.x - px) * (t.p2.y - py) - (t.p2.x - px) * (t.p1.y - py))
+                        * t.inv_area;
+                    let w1 = ((t.p2.x - px) * (t.p0.y - py) - (t.p0.x - px) * (t.p2.y - py))
+                        * t.inv_area;
+                    let w2 = 1.0 - w0 - w1;
+                    if w0 >= -1e-4 && w1 >= -1e-4 && w2 >= -1e-4 {
+                        let u = w0 * t.uv0[0] + w1 * t.uv1[0] + w2 * t.uv2[0];
+                        let v = w0 * t.uv0[1] + w1 * t.uv1[1] + w2 * t.uv2[1];
+                        let sx = u * sw as f64 - 0.5;
+                        let sy = v * sh as f64 - 0.5;
+                        row[rx as usize] = sample_lanczos3_u8(src_mask, sw, sh, sx, sy, default_v);
+                        cov_row[rx as usize] = 255;
+                    }
+                }
+            }
+        });
+    (out, cov)
+}
+
+/// Per-layer target specification for a Transform session: whether its raster pixels, its
+/// 8-bit layer mask, or both should inherit the transform.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct TransformTargetSpec {
+    pub layer_id: LayerId,
+    pub transform_raster: bool,
+    pub transform_mask: bool,
+}
+
+fn push_or_merge_target(
+    specs: &mut Vec<TransformTargetSpec>,
+    layer_id: LayerId,
+    transform_raster: bool,
+    transform_mask: bool,
+) {
+    if !transform_raster && !transform_mask {
+        return;
+    }
+    if let Some(existing) = specs.iter_mut().find(|s| s.layer_id == layer_id) {
+        existing.transform_raster |= transform_raster;
+        existing.transform_mask |= transform_mask;
+    } else {
+        specs.push(TransformTargetSpec {
+            layer_id,
+            transform_raster,
+            transform_mask,
+        });
+    }
+}
+
+fn collect_folder_transform_descendants(
+    doc: &Document,
+    folder_id: &str,
+    specs: &mut Vec<TransformTargetSpec>,
+) {
+    let mut stack = vec![folder_id.to_string()];
+    while let Some(pid) = stack.pop() {
+        for child in &doc.layers {
+            if child.meta.parent_id.as_deref() == Some(pid.as_str()) {
+                if child.meta.layer_type.is_folder_like() {
+                    if !child.meta.locked {
+                        if child.grid.has_mask && child.meta.mask_linked.unwrap_or(true) {
+                            push_or_merge_target(specs, child.meta.id.clone(), false, true);
+                        }
+                        stack.push(child.meta.id.clone());
+                    }
+                } else if child.meta.layer_type.has_tiles() && !child.meta.locked {
+                    let do_mask = child.grid.has_mask && child.meta.mask_linked.unwrap_or(true);
+                    push_or_merge_target(specs, child.meta.id.clone(), true, do_mask);
+                }
+            }
+        }
+    }
+}
+
+/// Resolves which layers (and whether their raster tiles, mask tiles, or both) participate in a
+/// Transform session. Shared by the GPU and CPU transform engines.
+pub(crate) fn resolve_transform_targets(
     doc: &Document,
     explicit_layer_ids: Option<&[String]>,
-) -> Result<Vec<LayerId>, String> {
-    let mut target_ids: Vec<LayerId> = Vec::new();
+    target_mask: bool,
+    _from_selection: bool,
+) -> Result<Vec<TransformTargetSpec>, String> {
+    let mut specs: Vec<TransformTargetSpec> = Vec::new();
     let seed_ids: Vec<String> = match explicit_layer_ids {
         Some(ids) if !ids.is_empty() => ids.to_vec(),
         _ => doc.active_layer_id.iter().cloned().collect(),
     };
-    for sid in seed_ids {
-        if let Some(l) = doc.layer(&sid) {
-            if l.meta.layer_type == crate::document::LayerType::Folder
-                || l.meta.layer_type == crate::document::LayerType::FrameFolder
-            {
-                // Collect all editable descendant raster layers
-                let mut stack = vec![sid.clone()];
-                while let Some(pid) = stack.pop() {
-                    for child in &doc.layers {
-                        if child.meta.parent_id.as_deref() == Some(pid.as_str()) {
-                            if child.meta.layer_type.has_tiles()
-                                && !child.meta.locked
-                                && !target_ids.contains(&child.meta.id)
-                            {
-                                target_ids.push(child.meta.id.clone());
-                            } else if child.meta.layer_type == crate::document::LayerType::Folder
-                                || child.meta.layer_type == crate::document::LayerType::FrameFolder
-                            {
-                                stack.push(child.meta.id.clone());
-                            }
-                        }
-                    }
+
+    if target_mask {
+        for sid in seed_ids {
+            let Some(l) = doc.layer(&sid) else {
+                continue;
+            };
+            if l.meta.locked || !l.grid.has_mask {
+                continue;
+            }
+            let linked = l.meta.mask_linked.unwrap_or(true);
+            if !linked {
+                push_or_merge_target(&mut specs, l.meta.id.clone(), false, true);
+            } else if l.meta.layer_type.is_folder_like() {
+                push_or_merge_target(&mut specs, l.meta.id.clone(), false, true);
+                collect_folder_transform_descendants(doc, &sid, &mut specs);
+            } else {
+                push_or_merge_target(
+                    &mut specs,
+                    l.meta.id.clone(),
+                    l.meta.layer_type.has_tiles(),
+                    true,
+                );
+            }
+        }
+    } else {
+        for sid in seed_ids {
+            let Some(l) = doc.layer(&sid) else {
+                continue;
+            };
+            if l.meta.layer_type.is_folder_like() {
+                if !l.meta.locked && l.grid.has_mask && l.meta.mask_linked.unwrap_or(true) {
+                    push_or_merge_target(&mut specs, l.meta.id.clone(), false, true);
                 }
-            } else if l.meta.layer_type.has_tiles()
-                && !l.meta.locked
-                && !target_ids.contains(&l.meta.id)
-            {
-                target_ids.push(l.meta.id.clone());
+                collect_folder_transform_descendants(doc, &sid, &mut specs);
+            } else if l.meta.layer_type.has_tiles() && !l.meta.locked {
+                let do_mask = l.grid.has_mask && l.meta.mask_linked.unwrap_or(true);
+                push_or_merge_target(&mut specs, l.meta.id.clone(), true, do_mask);
             }
         }
     }
-    if target_ids.is_empty() {
-        return Err("No editable raster layer available to transform".to_string());
+
+    if specs.is_empty() {
+        return Err(if target_mask {
+            "No editable layer mask available to transform".to_string()
+        } else {
+            "No editable raster layer available to transform".to_string()
+        });
     }
-    Ok(target_ids)
+    Ok(specs)
+}
+
+/// Editable raster layers a transform acts on: the explicit ids (or the active layer), with
+/// folders expanded to their unlocked raster descendants. Shared by the GPU and CPU paths.
+#[allow(dead_code)]
+pub(crate) fn resolve_transform_target_ids(
+    doc: &Document,
+    explicit_layer_ids: Option<&[String]>,
+) -> Result<Vec<LayerId>, String> {
+    let specs = resolve_transform_targets(doc, explicit_layer_ids, false, false)?;
+    Ok(specs.into_iter().map(|s| s.layer_id).collect())
 }
 
 // ============================================================================
 // Active Transform Session & GPU Preview Engine
 // ============================================================================
 
+struct MaskTransformSource {
+    /// Original immutable `mask_tiles` snapshot BEFORE lifting selection / transforming.
+    before_mask_tiles: HashMap<TileCoord, Arc<TileData>>,
+    mask_default_value: u8,
+    /// Full non-default mask bounds (for Affine/Perspective full-layer transforms) or `source_bounds` (for selection).
+    mask_bounds: RectI32,
+    /// 8-bit grayscale mask over `mask_bounds` (empty if mask is uniform `mask_default_value`).
+    src_mask: Vec<u8>,
+    /// 8-bit grayscale mask over `source_bounds` (used for Mesh/Cage/Puppet & mode switching).
+    src_mask_in_bounds: Vec<u8>,
+    /// Selection alpha over `source_bounds` when `from_selection && target_mask`.
+    lift_sel: Option<Vec<u8>>,
+    /// GPU `R8Unorm` texture over `mask_bounds` for live Affine/Perspective mask preview.
+    gpu_mask_tex: wgpu::Texture,
+    gpu_mask_view: wgpu::TextureView,
+    gpu_mask_bg: Option<wgpu::BindGroup>,
+    /// GPU `R8Unorm` texture over `source_bounds` for live Mesh/Cage/Puppet mask preview.
+    gpu_mask_in_bounds_tex: wgpu::Texture,
+    gpu_mask_in_bounds_view: wgpu::TextureView,
+    gpu_mask_in_bounds_bg: Option<wgpu::BindGroup>,
+    /// Vertex slice inside `GpuTransformEngine::cached_mask_gpu_verts` for Affine/Perspective mask preview.
+    mask_vert_range: std::ops::Range<u32>,
+}
+
 struct TransformLayerSource {
     layer_id: LayerId,
+    transform_raster: bool,
     /// Original immutable `SparseLayerGrid` snapshot BEFORE lifting selection / transforming (for CoW Undo & Cancel).
     before_tiles: HashMap<TileCoord, Arc<TileData>>,
     /// Cropped RGBA8 source buffer inside `source_bounds` (`sw × sh × 4`).
@@ -963,16 +1285,22 @@ struct TransformLayerSource {
     gpu_tex: wgpu::Texture,
     gpu_view: wgpu::TextureView,
     gpu_bg: Option<wgpu::BindGroup>,
+    /// Linked or directly targeted 8-bit layer mask source (when `transform_mask == true`).
+    mask: Option<MaskTransformSource>,
 }
 
 struct TransformGpu {
     bgl: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
+    mask_pipeline: wgpu::RenderPipeline,
     uniform_buf: wgpu::Buffer,
+    mask_uniform_buf: wgpu::Buffer,
     uniform_slot_align: u32,
     uniform_cap_slots: usize,
     vert_buf: wgpu::Buffer,
     vert_cap: usize,
+    mask_vert_buf: wgpu::Buffer,
+    mask_vert_cap: usize,
     sampler: wgpu::Sampler,
 }
 
@@ -989,6 +1317,7 @@ pub struct GpuTransformEngine {
     mode: TransformMode,
     source_bounds: RectI32,
     from_selection: bool,
+    target_mask: bool,
     affine: AffineState,
     corners: [Point2D; 4],
     mesh: MeshState,
@@ -999,6 +1328,7 @@ pub struct GpuTransformEngine {
     cage: CageState,
     layers: Vec<TransformLayerSource>,
     cached_gpu_verts: Vec<TransformVertex>,
+    cached_mask_gpu_verts: Vec<TransformVertex>,
 }
 
 impl GpuTransformEngine {
@@ -1014,6 +1344,7 @@ impl GpuTransformEngine {
             mode: TransformMode::Affine,
             source_bounds: RectI32::empty(),
             from_selection: false,
+            target_mask: false,
             affine: AffineState {
                 x: 0.0,
                 y: 0.0,
@@ -1042,6 +1373,7 @@ impl GpuTransformEngine {
             },
             layers: Vec::new(),
             cached_gpu_verts: Vec::new(),
+            cached_mask_gpu_verts: Vec::new(),
         }
     }
 
@@ -1110,7 +1442,7 @@ impl GpuTransformEngine {
             vertex: wgpu::VertexState {
                 module: &shader,
                 entry_point: Some("vs_main"),
-                buffers: &[Some(vlayout)],
+                buffers: &[Some(vlayout.clone())],
                 compilation_options: Default::default(),
             },
             fragment: Some(wgpu::FragmentState {
@@ -1129,6 +1461,35 @@ impl GpuTransformEngine {
             multiview_mask: None,
             cache: None,
         });
+        let mask_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("ink-transform-mask-mesh-shader"),
+            source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(TRANSFORM_MASK_MESH_WGSL)),
+        });
+        let mask_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("ink-transform-mask-mesh-pipeline"),
+            layout: Some(&pl),
+            vertex: wgpu::VertexState {
+                module: &mask_shader,
+                entry_point: Some("vs_main"),
+                buffers: &[Some(vlayout)],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &mask_shader,
+                entry_point: Some("fs_main"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::R8Unorm,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::RED,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
         let uniform_slot_align = device.limits().min_uniform_buffer_offset_alignment.max(256);
         let uniform_cap_slots = 16usize;
         let uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
@@ -1137,10 +1498,23 @@ impl GpuTransformEngine {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let mask_uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("ink-transform-mask-uniforms"),
+            size: (uniform_cap_slots as u64) * (uniform_slot_align as u64),
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
         let vert_cap = 4096usize;
         let vert_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("ink-transform-verts"),
             size: (vert_cap * std::mem::size_of::<TransformVertex>()) as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let mask_vert_cap = 1024usize;
+        let mask_vert_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("ink-transform-mask-verts"),
+            size: (mask_vert_cap * std::mem::size_of::<TransformVertex>()) as u64,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
@@ -1154,11 +1528,15 @@ impl GpuTransformEngine {
         TransformGpu {
             bgl,
             pipeline,
+            mask_pipeline,
             uniform_buf,
+            mask_uniform_buf,
             uniform_slot_align,
             uniform_cap_slots,
             vert_buf,
             vert_cap,
+            mask_vert_buf,
+            mask_vert_cap,
             sampler,
         }
     }
@@ -1198,9 +1576,12 @@ impl GpuTransformEngine {
         bytes
     }
 
-    /// Layers of the active session, including selection transforms.
+    /// Layers of the active session whose raster pixels are being transformed.
     pub(crate) fn session_layer_ids(&self) -> impl Iterator<Item = &str> {
-        self.layers.iter().filter(|_| self.active).map(|l| l.layer_id.as_str())
+        self.layers
+            .iter()
+            .filter(|l| self.active && l.transform_raster)
+            .map(|l| l.layer_id.as_str())
     }
 
     /// Set of layer IDs currently hidden from the base compositor because their transformed
@@ -1209,7 +1590,119 @@ impl GpuTransformEngine {
         if !self.active || self.from_selection {
             return HashSet::new();
         }
-        self.layers.iter().map(|l| l.layer_id.clone()).collect()
+        self.layers
+            .iter()
+            .filter(|l| l.transform_raster)
+            .map(|l| l.layer_id.clone())
+            .collect()
+    }
+
+    /// True if `layer_id` has a mask being transformed live in the active session.
+    pub fn has_transformed_mask(&self, layer_id: &str) -> bool {
+        self.active
+            && self
+                .layers
+                .iter()
+                .any(|l| l.layer_id == layer_id && l.mask.is_some())
+    }
+
+    /// True when the active session lifted a selection from a layer mask (either directly or via Link Mask).
+    pub fn is_selection_mask_transform(&self) -> bool {
+        self.active && self.from_selection && self.layers.iter().any(|l| l.mask.is_some())
+    }
+
+    /// Uploads an 8-bit grayscale mask buffer + optional selection alpha as an `Rg8Unorm` GPU
+    /// texture (`R` = mask value, `G` = selection coverage) for live preview.
+    fn upload_mask8_tex(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        w: u32,
+        h: u32,
+        mask8: &[u8],
+        sel_alpha: Option<&[u8]>,
+    ) -> (wgpu::Texture, wgpu::TextureView) {
+        let len = (w as usize) * (h as usize);
+        let mut rg = vec![255u8; len * 2];
+        if w > 0 && h > 0 && mask8.len() == len {
+            for i in 0..len {
+                rg[i * 2] = mask8[i];
+                rg[i * 2 + 1] = sel_alpha.and_then(|s| s.get(i).copied()).unwrap_or(255);
+            }
+        }
+        let max_dim = device.limits().max_texture_dimension_2d.max(1);
+        let (tw, th, data): (u32, u32, Vec<u8>) =
+            if w > 0 && h > 0 && (w > max_dim || h > max_dim) {
+                let scale = ((w as f64 / max_dim as f64).max(h as f64 / max_dim as f64)).ceil() as u32;
+                let s = scale.max(1);
+                let nw = w.div_ceil(s).max(1);
+                let nh = h.div_ceil(s).max(1);
+                let mut down = vec![0u8; (nw as usize) * (nh as usize) * 2];
+                for ny in 0..nh {
+                    for nx in 0..nw {
+                        let (mut sum_r, mut sum_g, mut cnt) = (0u32, 0u32, 0u32);
+                        for dy in 0..s {
+                            let sy = ny * s + dy;
+                            if sy >= h {
+                                break;
+                            }
+                            for dx in 0..s {
+                                let sx = nx * s + dx;
+                                if sx >= w {
+                                    break;
+                                }
+                                let o = ((sy * w + sx) as usize) * 2;
+                                sum_r += rg[o] as u32;
+                                sum_g += rg[o + 1] as u32;
+                                cnt += 1;
+                            }
+                        }
+                        let c = cnt.max(1);
+                        let dst = ((ny * nw + nx) as usize) * 2;
+                        down[dst] = (sum_r / c) as u8;
+                        down[dst + 1] = (sum_g / c) as u8;
+                    }
+                }
+                (nw, nh, down)
+            } else {
+                (w, h, rg)
+            };
+        let tex = device.create_engine_texture(&wgpu::TextureDescriptor {
+            label: Some("ink-transform-src-mask-rg8"),
+            size: wgpu::Extent3d {
+                width: tw.max(1),
+                height: th.max(1),
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rg8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+        if tw > 0 && th > 0 && data.len() == (tw as usize) * (th as usize) * 2 {
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &tex,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &data,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(tw * 2),
+                    rows_per_image: Some(th),
+                },
+                wgpu::Extent3d {
+                    width: tw,
+                    height: th,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
+        (tex, view)
     }
 
     fn upload_rgba8_tex(
@@ -1350,12 +1843,16 @@ impl GpuTransformEngine {
     /// Selection transforms stay clamped to the canvas, while full-layer transforms preserve
     /// off-canvas tiles (such as imported images larger than the canvas) up to a safe cap.
     fn allowed_output_bounds(&self) -> RectI32 {
+        self.allowed_output_bounds_for_rect(self.source_bounds)
+    }
+
+    fn allowed_output_bounds_for_rect(&self, src_rect: RectI32) -> RectI32 {
         let doc_rect = RectI32::new(0, 0, self.doc_width, self.doc_height);
         if self.from_selection {
             return doc_rect;
         }
         const MAX_EXTENT: i64 = 24_576;
-        let base = doc_rect.union(self.source_bounds);
+        let base = doc_rect.union(src_rect);
         let margin = (self.doc_width.max(self.doc_height) as i64).max(4096);
         let mut x0 = base.x as i64 - margin;
         let mut y0 = base.y as i64 - margin;
@@ -1413,10 +1910,34 @@ impl GpuTransformEngine {
         ignore_selection: bool,
         scratch: Option<&dyn ScratchBackend>,
     ) -> Result<TransformSessionSnapshot, String> {
+        self.begin_session_full(
+            device,
+            queue,
+            doc,
+            mode,
+            explicit_layer_ids,
+            ignore_selection,
+            false,
+            scratch,
+        )
+    }
+
+    /// Begins a new Transform/Warp session supporting linked masks and direct mask editing (`target_mask`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn begin_session_full(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        doc: &mut Document,
+        mode: TransformMode,
+        explicit_layer_ids: Option<&[String]>,
+        ignore_selection: bool,
+        target_mask: bool,
+        scratch: Option<&dyn ScratchBackend>,
+    ) -> Result<TransformSessionSnapshot, String> {
         if self.active {
             self.cancel_session(Some(doc));
         }
-        let target_ids = resolve_transform_target_ids(doc, explicit_layer_ids)?;
 
         let doc_rect = RectI32::new(0, 0, doc.dimensions.width, doc.dimensions.height);
         let active_sel = if ignore_selection {
@@ -1426,8 +1947,10 @@ impl GpuTransformEngine {
         };
         let from_selection = active_sel.is_some();
 
-        // Determine union opaque pixel bounding box across target layers (preserving off-canvas
-        // pixels on full-layer transforms, while selection transforms remain canvas-bounded).
+        let specs = resolve_transform_targets(doc, explicit_layer_ids, target_mask, from_selection)?;
+
+        // Determine union opaque pixel bounding box across raster targets (or non-default mask
+        // bounding box when transforming a mask directly or when raster is empty).
         let bounds = if let Some(ref sel) = active_sel {
             sel.bounds.intersect(doc_rect)
         } else {
@@ -1435,8 +1958,11 @@ impl GpuTransformEngine {
             let mut min_y = i32::MAX;
             let mut max_x = i32::MIN;
             let mut max_y = i32::MIN;
-            for lid in &target_ids {
-                if let Some(layer) = doc.layer(lid) {
+            for spec in &specs {
+                if !spec.transform_raster {
+                    continue;
+                }
+                if let Some(layer) = doc.layer(&spec.layer_id) {
                     for (coord, tile) in &layer.grid.tiles {
                         let tx0 = coord.tx * TILE_SIZE_I32;
                         let ty0 = coord.ty * TILE_SIZE_I32;
@@ -1467,14 +1993,39 @@ impl GpuTransformEngine {
                 }
             }
             if max_x < min_x || max_y < min_y {
-                return Err("Selected layer(s) have no opaque pixels to transform".to_string());
+                // Fallback to non-default mask bounds (mask-only transform or empty raster with painted mask)
+                let mut mask_union: Option<RectI32> = None;
+                for spec in &specs {
+                    if !spec.transform_mask {
+                        continue;
+                    }
+                    if let Some(layer) = doc.layer(&spec.layer_id) {
+                        if let Some(mb) = layer.grid.mask_content_bounds(scratch) {
+                            mask_union = Some(match mask_union {
+                                Some(u) => u.union(mb),
+                                None => mb,
+                            });
+                        }
+                    }
+                }
+                match mask_union {
+                    Some(mb) if !mb.is_empty() => mb,
+                    _ => {
+                        return Err(if target_mask {
+                            "Layer mask has no painted pixels to transform".to_string()
+                        } else {
+                            "Selected layer(s) have no opaque pixels to transform".to_string()
+                        });
+                    }
+                }
+            } else {
+                RectI32::new(
+                    min_x,
+                    min_y,
+                    (max_x - min_x + 1) as u32,
+                    (max_y - min_y + 1) as u32,
+                )
             }
-            RectI32::new(
-                min_x,
-                min_y,
-                (max_x - min_x + 1) as u32,
-                (max_y - min_y + 1) as u32,
-            )
         };
 
         if bounds.is_empty() {
@@ -1485,45 +2036,141 @@ impl GpuTransformEngine {
         let sw = bounds.width as usize;
         let sh = bounds.height as usize;
         let mut composite_rgba = vec![0u8; sw * sh * 4];
-        let mut sources = Vec::with_capacity(target_ids.len());
+        let mut any_raster_ink = false;
+        let mut sources = Vec::with_capacity(specs.len());
+        let hold_ids: Vec<LayerId> = specs.iter().map(|s| s.layer_id.clone()).collect();
 
         // Capture CoW snapshots & extract source textures (lifting selection pixels cleanly!)
-        for lid in &target_ids {
-            let Some(layer) = doc.layer_mut(lid) else {
+        for spec in &specs {
+            let Some(layer) = doc.layer_mut(&spec.layer_id) else {
                 continue;
             };
-            let before_tiles = layer.grid.snapshot_all_cow(TileKind::Raster);
-            let mut src_rgba = layer.grid.read_rgba8_rect(bounds, false, scratch)?;
+            let (before_tiles, src_rgba, gpu_tex, gpu_view) = if spec.transform_raster {
+                let before_tiles = layer.grid.snapshot_all_cow(TileKind::Raster);
+                let mut src_rgba = layer.grid.read_rgba8_rect(bounds, false, scratch)?;
 
-            if let Some(ref sm) = sel_mask {
-                let mut remain = src_rgba.clone();
+                if let Some(ref sm) = sel_mask {
+                    let mut remain = src_rgba.clone();
+                    for i in 0..(sw * sh) {
+                        let m = sm[i] as u32;
+                        let orig_a = src_rgba[i * 4 + 3] as u32;
+                        src_rgba[i * 4 + 3] = ((orig_a * m + 127) / 255) as u8;
+                        remain[i * 4 + 3] = ((orig_a * (255 - m) + 127) / 255) as u8;
+                    }
+                    // Temporarily remove lifted pixels from layer so preview shows live floating move!
+                    let mono_t = layer.meta.mono_threshold.unwrap_or(128);
+                    let _ = layer.grid.write_rgba8_rect(&remain, bounds, mono_t, scratch);
+                }
+
                 for i in 0..(sw * sh) {
-                    let m = sm[i] as u32;
-                    let orig_a = src_rgba[i * 4 + 3] as u32;
-                    src_rgba[i * 4 + 3] = ((orig_a * m + 127) / 255) as u8;
-                    remain[i * 4 + 3] = ((orig_a * (255 - m) + 127) / 255) as u8;
+                    if src_rgba[i * 4 + 3] > composite_rgba[i * 4 + 3] {
+                        composite_rgba[i * 4..i * 4 + 4].copy_from_slice(&src_rgba[i * 4..i * 4 + 4]);
+                        any_raster_ink = true;
+                    }
                 }
-                // Temporarily remove lifted pixels from layer so preview shows live floating move!
-                let mono_t = layer.meta.mono_threshold.unwrap_or(128);
-                let _ = layer.grid.write_rgba8_rect(&remain, bounds, mono_t, scratch);
-            }
 
-            for i in 0..(sw * sh) {
-                if src_rgba[i * 4 + 3] > composite_rgba[i * 4 + 3] {
-                    composite_rgba[i * 4..i * 4 + 4].copy_from_slice(&src_rgba[i * 4..i * 4 + 4]);
+                let (gpu_tex, gpu_view) =
+                    Self::upload_rgba8_tex(device, queue, bounds.width, bounds.height, &src_rgba);
+                (before_tiles, src_rgba, gpu_tex, gpu_view)
+            } else {
+                let (gpu_tex, gpu_view) = Self::upload_rgba8_tex(device, queue, 1, 1, &[0, 0, 0, 0]);
+                (HashMap::new(), Vec::new(), gpu_tex, gpu_view)
+            };
+
+            let mask_source = if spec.transform_mask && layer.grid.has_mask {
+                let default_v = layer.grid.mask_default_value;
+                let before_mask_tiles = layer.grid.snapshot_all_cow(TileKind::Mask);
+                let mask_content = if from_selection {
+                    Some(bounds)
+                } else {
+                    layer.grid.mask_content_bounds(scratch)
+                };
+                if let Some(mb) = mask_content {
+                    let mut src_mask = layer.grid.read_mask8_rect(mb, scratch)?;
+                    let mut src_mask_in_bounds = if mb == bounds {
+                        src_mask.clone()
+                    } else {
+                        layer.grid.read_mask8_rect(bounds, scratch)?
+                    };
+                    let mut lift_sel = None;
+                    if from_selection {
+                        if let Some(ref sm) = sel_mask {
+                            let mut remain = vec![default_v; sw * sh];
+                            for i in 0..(sw * sh) {
+                                let m = sm[i] as u32;
+                                let orig = src_mask[i] as u32;
+                                let def = default_v as u32;
+                                // Remainder replaces selected area with `default_v`
+                                remain[i] = ((orig * (255 - m) + def * m + 127) / 255) as u8;
+                                // Lifted mask keeps orig inside selection and default_v outside
+                                let lifted = ((orig * m + def * (255 - m) + 127) / 255) as u8;
+                                src_mask[i] = lifted;
+                                src_mask_in_bounds[i] = lifted;
+                            }
+                            let _ = layer.grid.write_mask8_rect(&remain, bounds, scratch);
+                            layer.meta.mask_version = Some(layer.grid.mask_version);
+                            lift_sel = Some(sm.clone());
+                        }
+                    }
+
+                    // Populate puppet silhouette from non-default mask pixels when no raster ink exists
+                    if !any_raster_ink {
+                        for i in 0..(sw * sh) {
+                            if src_mask_in_bounds[i] != default_v {
+                                composite_rgba[i * 4 + 3] = 255;
+                            }
+                        }
+                    }
+
+                    let (gpu_mask_tex, gpu_mask_view) = Self::upload_mask8_tex(
+                        device,
+                        queue,
+                        mb.width,
+                        mb.height,
+                        &src_mask,
+                        lift_sel.as_deref(),
+                    );
+                    let (gpu_mask_in_bounds_tex, gpu_mask_in_bounds_view) =
+                        Self::upload_mask8_tex(
+                            device,
+                            queue,
+                            bounds.width,
+                            bounds.height,
+                            &src_mask_in_bounds,
+                            lift_sel.as_deref(),
+                        );
+                    Some(MaskTransformSource {
+                        before_mask_tiles,
+                        mask_default_value: default_v,
+                        mask_bounds: mb,
+                        src_mask,
+                        src_mask_in_bounds,
+                        lift_sel,
+                        gpu_mask_tex,
+                        gpu_mask_view,
+                        gpu_mask_bg: None,
+                        gpu_mask_in_bounds_tex,
+                        gpu_mask_in_bounds_view,
+                        gpu_mask_in_bounds_bg: None,
+                        mask_vert_range: 0..0,
+                    })
+                } else {
+                    None
                 }
-            }
+            } else {
+                None
+            };
 
-            let (gpu_tex, gpu_view) =
-                Self::upload_rgba8_tex(device, queue, bounds.width, bounds.height, &src_rgba);
             sources.push(TransformLayerSource {
-                layer_id: lid.clone(),
+                layer_id: spec.layer_id.clone(),
+                transform_raster: spec.transform_raster,
                 before_tiles,
                 src_rgba,
                 opacity: layer.meta.opacity.clamp(0.0, 1.0),
                 gpu_tex,
                 gpu_view,
                 gpu_bg: None,
+                mask: mask_source,
             });
         }
 
@@ -1532,13 +2179,14 @@ impl GpuTransformEngine {
         }
 
         self.active = true;
-        self.hold = Some(crate::collab::LayerHold::new(&doc.id, target_ids.clone()));
+        self.hold = Some(crate::collab::LayerHold::new(&doc.id, hold_ids));
         self.doc_id = doc.id.clone();
         self.doc_width = doc.dimensions.width.max(1);
         self.doc_height = doc.dimensions.height.max(1);
         self.mode = mode;
         self.source_bounds = bounds;
         self.from_selection = from_selection;
+        self.target_mask = target_mask;
         self.layers = sources;
         self.init_rest_geometry(&composite_rgba);
 
@@ -1595,24 +2243,101 @@ impl GpuTransformEngine {
         let nw = new_bounds.width as usize;
         let nh = new_bounds.height as usize;
         let mut comp = vec![0u8; nw * nh * 4];
+        let mut any_raster = false;
         let mut baked_list = Vec::with_capacity(self.layers.len());
+        let mut baked_masks: Vec<Option<(RectI32, Vec<u8>, Vec<u8>, Option<Vec<u8>>)>> =
+            Vec::with_capacity(self.layers.len());
         for ls in &self.layers {
-            let baked = self.bake_layer_rgba(&ls.src_rgba, new_bounds);
-            for i in 0..(nw * nh) {
-                if baked[i * 4 + 3] > comp[i * 4 + 3] {
-                    comp[i * 4..i * 4 + 4].copy_from_slice(&baked[i * 4..i * 4 + 4]);
+            let baked = if ls.transform_raster {
+                let b = self.bake_layer_rgba(&ls.src_rgba, new_bounds);
+                for i in 0..(nw * nh) {
+                    if b[i * 4 + 3] > comp[i * 4 + 3] {
+                        comp[i * 4..i * 4 + 4].copy_from_slice(&b[i * 4..i * 4 + 4]);
+                        any_raster = true;
+                    }
                 }
-            }
+                b
+            } else {
+                Vec::new()
+            };
             baked_list.push(baked);
+
+            if let Some(ref ms) = ls.mask {
+                let new_mask_bounds = self
+                    .compute_mask_deformed_bounds(ms)
+                    .intersect(self.allowed_output_bounds_for_rect(ms.mask_bounds));
+                let eff_mb = if new_mask_bounds.is_empty() {
+                    new_bounds
+                } else {
+                    new_mask_bounds
+                };
+                let (baked_mb, _) = self.bake_mask_u8(ms, eff_mb);
+                let (baked_in_b, _) = if eff_mb == new_bounds {
+                    (baked_mb.clone(), Vec::new())
+                } else {
+                    self.bake_mask_u8(ms, new_bounds)
+                };
+                let baked_sel = ms
+                    .lift_sel
+                    .as_ref()
+                    .map(|sel| self.bake_mask_slice(sel, self.source_bounds, 0, new_bounds));
+                if !any_raster {
+                    for i in 0..(nw * nh) {
+                        if baked_in_b[i] != ms.mask_default_value {
+                            comp[i * 4 + 3] = 255;
+                        }
+                    }
+                }
+                baked_masks.push(Some((eff_mb, baked_mb, baked_in_b, baked_sel)));
+            } else {
+                baked_masks.push(None);
+            }
         }
 
-        for (ls, baked) in self.layers.iter_mut().zip(baked_list) {
-            let (tex, view) =
-                Self::upload_rgba8_tex(device, queue, new_bounds.width, new_bounds.height, &baked);
-            ls.src_rgba = baked;
-            ls.gpu_tex = tex;
-            ls.gpu_view = view;
-            ls.gpu_bg = None;
+        for ((ls, baked), baked_mask) in self
+            .layers
+            .iter_mut()
+            .zip(baked_list)
+            .zip(baked_masks)
+        {
+            if ls.transform_raster {
+                let (tex, view) =
+                    Self::upload_rgba8_tex(device, queue, new_bounds.width, new_bounds.height, &baked);
+                ls.src_rgba = baked;
+                ls.gpu_tex = tex;
+                ls.gpu_view = view;
+                ls.gpu_bg = None;
+            }
+            if let (Some(ref mut ms), Some((eff_mb, baked_mb, baked_in_b, baked_sel))) =
+                (&mut ls.mask, baked_mask)
+            {
+                let (mtex, mview) = Self::upload_mask8_tex(
+                    device,
+                    queue,
+                    eff_mb.width,
+                    eff_mb.height,
+                    &baked_mb,
+                    baked_sel.as_deref(),
+                );
+                let (ib_tex, ib_view) = Self::upload_mask8_tex(
+                    device,
+                    queue,
+                    new_bounds.width,
+                    new_bounds.height,
+                    &baked_in_b,
+                    baked_sel.as_deref(),
+                );
+                ms.mask_bounds = eff_mb;
+                ms.src_mask = baked_mb;
+                ms.src_mask_in_bounds = baked_in_b;
+                ms.lift_sel = baked_sel;
+                ms.gpu_mask_tex = mtex;
+                ms.gpu_mask_view = mview;
+                ms.gpu_mask_bg = None;
+                ms.gpu_mask_in_bounds_tex = ib_tex;
+                ms.gpu_mask_in_bounds_view = ib_view;
+                ms.gpu_mask_in_bounds_bg = None;
+            }
         }
 
         self.source_bounds = new_bounds;
@@ -1744,6 +2469,67 @@ impl GpuTransformEngine {
                 });
             }
         }
+
+        // Also build per-layer mask preview vertices for Affine/Perspective when a mask's bounds
+        // may extend outside `self.source_bounds`.
+        self.cached_mask_gpu_verts.clear();
+        if matches!(self.mode, TransformMode::Affine | TransformMode::Perspective) {
+            let b = self.source_bounds;
+            let bw = (b.width.max(1)) as f64;
+            let bh = (b.height.max(1)) as f64;
+            let hom = if self.mode == TransformMode::Perspective {
+                solve_homography_from_unit_square(&self.corners)
+            } else {
+                None
+            };
+            let n = if self.mode == TransformMode::Perspective { 16usize } else { 2usize };
+            let stride = n + 1;
+            for ls in &mut self.layers {
+                let Some(ref mut ms) = ls.mask else {
+                    continue;
+                };
+                let start = self.cached_mask_gpu_verts.len() as u32;
+                let mb = ms.mask_bounds;
+                let mut mverts = Vec::with_capacity(stride * stride);
+                let mut muvs = Vec::with_capacity(stride * stride);
+                for r in 0..=n {
+                    let mv = r as f64 / n as f64;
+                    let doc_y = mb.y as f64 + mv * mb.height as f64;
+                    let v = (doc_y - b.y as f64) / bh;
+                    for c in 0..=n {
+                        let mu = c as f64 / n as f64;
+                        let doc_x = mb.x as f64 + mu * mb.width as f64;
+                        let u = (doc_x - b.x as f64) / bw;
+                        let p = match self.mode {
+                            TransformMode::Affine => eval_affine_point(&self.affine, u, v),
+                            TransformMode::Perspective => hom
+                                .as_ref()
+                                .and_then(|h| apply_homography(h, u, v))
+                                .unwrap_or(Point2D { x: doc_x, y: doc_y }),
+                            _ => unreachable!(),
+                        };
+                        mverts.push(p);
+                        muvs.push([mu as f32, mv as f32]);
+                    }
+                }
+                for r in 0..n {
+                    for c in 0..n {
+                        let tl = r * stride + c;
+                        let tr = tl + 1;
+                        let bl = (r + 1) * stride + c;
+                        let br = bl + 1;
+                        for &vi in &[tl, tr, br, tl, br, bl] {
+                            self.cached_mask_gpu_verts.push(TransformVertex {
+                                pos_doc: [mverts[vi].x as f32, mverts[vi].y as f32],
+                                uv: muvs[vi],
+                            });
+                        }
+                    }
+                }
+                let end = self.cached_mask_gpu_verts.len() as u32;
+                ms.mask_vert_range = start..end;
+            }
+        }
     }
 
     fn compute_deformed_bounds(&self) -> RectI32 {
@@ -1828,8 +2614,18 @@ impl GpuTransformEngine {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
+            gpu.mask_uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("ink-transform-mask-uniforms"),
+                size: (gpu.uniform_cap_slots as u64) * (gpu.uniform_slot_align as u64),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
             for ls in &mut self.layers {
                 ls.gpu_bg = None;
+                if let Some(ref mut ms) = ls.mask {
+                    ms.gpu_mask_bg = None;
+                    ms.gpu_mask_in_bounds_bg = None;
+                }
             }
         }
 
@@ -1900,6 +2696,9 @@ impl GpuTransformEngine {
         pass.set_pipeline(&gpu.pipeline);
         pass.set_vertex_buffer(0, gpu.vert_buf.slice(..));
         for (idx, ls) in self.layers.iter().rev().enumerate() {
+            if !ls.transform_raster {
+                continue;
+            }
             if only.is_some_and(|id| id != ls.layer_id) {
                 continue;
             }
@@ -1909,6 +2708,221 @@ impl GpuTransformEngine {
                 pass.draw(0..self.cached_gpu_verts.len() as u32, 0..1);
             }
         }
+    }
+
+    /// Encodes the live GPU deformed `R8Unorm` layer mask preview for `layer_id` into `target_view`.
+    /// When `clear_to_default` is true, clears `target_view` to the layer's `mask_default_value` first.
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn encode_mask_preview(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        camera: &CameraState,
+        vp_w: u32,
+        vp_h: u32,
+        dpr: f32,
+        target_view: &wgpu::TextureView,
+        layer_id: &str,
+        clear_to_default: bool,
+    ) -> bool {
+        if !self.active || vp_w == 0 || vp_h == 0 {
+            return false;
+        }
+        let Some(layer_idx) = self
+            .layers
+            .iter()
+            .position(|l| l.layer_id == layer_id && l.mask.is_some())
+        else {
+            return false;
+        };
+
+        let surface_format = self.surface_format;
+        let gpu = self
+            .gpu
+            .get_or_insert_with(|| Self::init_gpu(device, surface_format));
+
+        let use_full_mask_mesh = matches!(self.mode, TransformMode::Affine | TransformMode::Perspective);
+        if use_full_mask_mesh {
+            if self.cached_mask_gpu_verts.is_empty() {
+                return false;
+            }
+            if self.cached_mask_gpu_verts.len() > gpu.mask_vert_cap {
+                gpu.mask_vert_cap = self.cached_mask_gpu_verts.len().next_power_of_two();
+                gpu.mask_vert_buf = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("ink-transform-mask-verts"),
+                    size: (gpu.mask_vert_cap * std::mem::size_of::<TransformVertex>()) as u64,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+            }
+            queue.write_buffer(
+                &gpu.mask_vert_buf,
+                0,
+                bytemuck::cast_slice(&self.cached_mask_gpu_verts),
+            );
+        } else {
+            if self.cached_gpu_verts.is_empty() {
+                return false;
+            }
+            if self.cached_gpu_verts.len() > gpu.vert_cap {
+                gpu.vert_cap = self.cached_gpu_verts.len().next_power_of_two();
+                gpu.vert_buf = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("ink-transform-verts"),
+                    size: (gpu.vert_cap * std::mem::size_of::<TransformVertex>()) as u64,
+                    usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                    mapped_at_creation: false,
+                });
+            }
+            queue.write_buffer(&gpu.vert_buf, 0, bytemuck::cast_slice(&self.cached_gpu_verts));
+        }
+
+        let layer_count = self.layers.len();
+        let stride = gpu.uniform_slot_align as usize;
+        if layer_count > gpu.uniform_cap_slots {
+            gpu.uniform_cap_slots = layer_count.next_power_of_two();
+            gpu.uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("ink-transform-uniforms"),
+                size: (gpu.uniform_cap_slots as u64) * (gpu.uniform_slot_align as u64),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            gpu.mask_uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("ink-transform-mask-uniforms"),
+                size: (gpu.uniform_cap_slots as u64) * (gpu.uniform_slot_align as u64),
+                usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            });
+            for ls in &mut self.layers {
+                ls.gpu_bg = None;
+                if let Some(ref mut ms) = ls.mask {
+                    ms.gpu_mask_bg = None;
+                    ms.gpu_mask_in_bounds_bg = None;
+                }
+            }
+        }
+
+        let u_size = std::mem::size_of::<TransformMeshUniforms>();
+        let u = TransformMeshUniforms {
+            viewport_size_phys: [vp_w as f32, vp_h as f32],
+            doc_size: [self.doc_width as f32, self.doc_height as f32],
+            pan_css: [camera.pan_x, camera.pan_y],
+            zoom: camera.zoom.max(0.01),
+            rotation_rad: camera.rotation.to_radians(),
+            flip: [
+                if camera.flip_x { -1.0 } else { 1.0 },
+                if camera.flip_y { -1.0 } else { 1.0 },
+            ],
+            dpr: dpr.max(0.05),
+            opacity: 1.0,
+        };
+        let dyn_off = (layer_idx as u32) * gpu.uniform_slot_align;
+        queue.write_buffer(
+            &gpu.mask_uniform_buf,
+            (layer_idx * stride) as u64,
+            bytemuck::bytes_of(&u),
+        );
+
+        let ms = self.layers[layer_idx].mask.as_mut().unwrap();
+        let default_f = ms.mask_default_value as f64 / 255.0;
+        let bg_slot = if use_full_mask_mesh {
+            if ms.gpu_mask_bg.is_none() {
+                ms.gpu_mask_bg = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("ink-transform-mask-bg"),
+                    layout: &gpu.bgl,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                buffer: &gpu.mask_uniform_buf,
+                                offset: 0,
+                                size: std::num::NonZeroU64::new(u_size as u64),
+                            }),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::TextureView(&ms.gpu_mask_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: wgpu::BindingResource::Sampler(&gpu.sampler),
+                        },
+                    ],
+                }));
+            }
+            ms.gpu_mask_bg.as_ref()
+        } else {
+            if ms.gpu_mask_in_bounds_bg.is_none() {
+                ms.gpu_mask_in_bounds_bg = Some(device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("ink-transform-mask-ib-bg"),
+                    layout: &gpu.bgl,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                                buffer: &gpu.mask_uniform_buf,
+                                offset: 0,
+                                size: std::num::NonZeroU64::new(u_size as u64),
+                            }),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::TextureView(&ms.gpu_mask_in_bounds_view),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 2,
+                            resource: wgpu::BindingResource::Sampler(&gpu.sampler),
+                        },
+                    ],
+                }));
+            }
+            ms.gpu_mask_in_bounds_bg.as_ref()
+        };
+
+        let load_op = if clear_to_default {
+            wgpu::LoadOp::Clear(wgpu::Color {
+                r: default_f,
+                g: 0.0,
+                b: 0.0,
+                a: 1.0,
+            })
+        } else {
+            wgpu::LoadOp::Load
+        };
+
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("ink-transform-mask-preview-pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: load_op,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_viewport(0.0, 0.0, vp_w as f32, vp_h as f32, 0.0, 1.0);
+        pass.set_scissor_rect(0, 0, vp_w, vp_h);
+        pass.set_pipeline(&gpu.mask_pipeline);
+        if use_full_mask_mesh {
+            pass.set_vertex_buffer(0, gpu.mask_vert_buf.slice(..));
+            if let Some(bg) = bg_slot {
+                pass.set_bind_group(0, bg, &[dyn_off]);
+                pass.draw(ms.mask_vert_range.clone(), 0..1);
+            }
+        } else {
+            pass.set_vertex_buffer(0, gpu.vert_buf.slice(..));
+            if let Some(bg) = bg_slot {
+                pass.set_bind_group(0, bg, &[dyn_off]);
+                pass.draw(0..self.cached_gpu_verts.len() as u32, 0..1);
+            }
+        }
+        true
     }
 
     /// Renders the live GPU Transform/Warp preview directly onto `target_view` at 120+ FPS!
@@ -2069,8 +3083,256 @@ impl GpuTransformEngine {
         }
     }
 
-    /// Commits high-quality Lanczos-3 baked tiles across all transformed layers with a single
-    /// atomic CoW Undo entry!
+    /// Computes deformed bounding box of a layer's mask (`mask_bounds` for Affine/Perspective,
+    /// `compute_deformed_bounds()` for Mesh/Cage/Puppet).
+    fn compute_mask_deformed_bounds(&self, ms: &MaskTransformSource) -> RectI32 {
+        match self.mode {
+            TransformMode::Affine | TransformMode::Perspective => {
+                let b = self.source_bounds;
+                let bw = (b.width.max(1)) as f64;
+                let bh = (b.height.max(1)) as f64;
+                let mb = ms.mask_bounds;
+                let hom = if self.mode == TransformMode::Perspective {
+                    solve_homography_from_unit_square(&self.corners)
+                } else {
+                    None
+                };
+                let corners = [
+                    (mb.x as f64, mb.y as f64),
+                    (mb.right() as f64, mb.y as f64),
+                    (mb.right() as f64, mb.bottom() as f64),
+                    (mb.x as f64, mb.bottom() as f64),
+                ];
+                let mut min_x = f64::INFINITY;
+                let mut min_y = f64::INFINITY;
+                let mut max_x = f64::NEG_INFINITY;
+                let mut max_y = f64::NEG_INFINITY;
+                for (dx, dy) in corners {
+                    let u = (dx - b.x as f64) / bw;
+                    let v = (dy - b.y as f64) / bh;
+                    let p = match self.mode {
+                        TransformMode::Affine => eval_affine_point(&self.affine, u, v),
+                        TransformMode::Perspective => hom
+                            .as_ref()
+                            .and_then(|h| apply_homography(h, u, v))
+                            .unwrap_or(Point2D { x: dx, y: dy }),
+                        _ => unreachable!(),
+                    };
+                    if !p.x.is_finite() || !p.y.is_finite() {
+                        return RectI32::empty();
+                    }
+                    min_x = min_x.min(p.x);
+                    min_y = min_y.min(p.y);
+                    max_x = max_x.max(p.x);
+                    max_y = max_y.max(p.y);
+                }
+                let x0 = min_x.floor() as i32 - 2;
+                let y0 = min_y.floor() as i32 - 2;
+                let x1 = max_x.ceil() as i32 + 2;
+                let y1 = max_y.ceil() as i32 + 2;
+                RectI32::new(x0, y0, (x1 - x0).max(1) as u32, (y1 - y0).max(1) as u32)
+            }
+            TransformMode::Mesh | TransformMode::Cage | TransformMode::Puppet => {
+                self.compute_deformed_bounds()
+            }
+        }
+    }
+
+    /// Bakes a single-channel 8-bit buffer (defined over `src_rect` with out-of-bounds `default_v`)
+    /// through the current transform mode into `out_rect`.
+    fn bake_mask_slice(
+        &self,
+        src_u8: &[u8],
+        src_rect: RectI32,
+        default_v: u8,
+        out_rect: RectI32,
+    ) -> Vec<u8> {
+        let mw = src_rect.width as usize;
+        let mh = src_rect.height as usize;
+        let ow = out_rect.width as usize;
+        let oh = out_rect.height as usize;
+        if ow == 0 || oh == 0 || mw == 0 || mh == 0 {
+            return vec![default_v; ow * oh];
+        }
+        let sb = self.source_bounds;
+        let sbw = sb.width.max(1) as f64;
+        let sbh = sb.height.max(1) as f64;
+
+        match self.mode {
+            TransformMode::Affine => {
+                let aff = &self.affine;
+                let deg = aff.rotation.to_degrees().rem_euclid(360.0);
+                let nearest_90 = (deg / 90.0).round() as i32 % 4;
+                let is_right_angle = (deg - (nearest_90 as f64 * 90.0)).abs() < 1e-4
+                    || (360.0 - deg).abs() < 1e-4;
+                let is_unskewed = aff.skew_x.abs() < 1e-5 && aff.skew_y.abs() < 1e-5;
+                let is_unit_scale =
+                    (aff.width - sbw).abs() < 1e-3 && (aff.height - sbh).abs() < 1e-3;
+                let is_int_pos = (aff.x - aff.x.round()).abs() < 1e-3
+                    && (aff.y - aff.y.round()).abs() < 1e-3;
+
+                if is_right_angle
+                    && is_unskewed
+                    && is_unit_scale
+                    && is_int_pos
+                    && nearest_90 == 0
+                    && !aff.flip_x
+                    && !aff.flip_y
+                {
+                    let mut out = vec![default_v; ow * oh];
+                    let shift_x = aff.x.round() as i32 - sb.x;
+                    let shift_y = aff.y.round() as i32 - sb.y;
+                    for sy in 0..mh {
+                        let dy = src_rect.y + sy as i32 + shift_y - out_rect.y;
+                        if dy < 0 || dy >= oh as i32 {
+                            continue;
+                        }
+                        for sx in 0..mw {
+                            let dx = src_rect.x + sx as i32 + shift_x - out_rect.x;
+                            if dx < 0 || dx >= ow as i32 {
+                                continue;
+                            }
+                            out[dy as usize * ow + dx as usize] = src_u8[sy * mw + sx];
+                        }
+                    }
+                    return out;
+                }
+
+                let cx = aff.x + aff.width * 0.5;
+                let cy = aff.y + aff.height * 0.5;
+                let c = (-aff.rotation).cos();
+                let s = (-aff.rotation).sin();
+                let det_skew = 1.0 - aff.skew_x * aff.skew_y;
+                if det_skew.abs() < 1e-9 || aff.width.abs() < 1e-6 || aff.height.abs() < 1e-6 {
+                    return vec![default_v; ow * oh];
+                }
+                let clamp_uv = self.from_selection;
+                let mut out = vec![default_v; ow * oh];
+                out.par_chunks_mut(ow)
+                    .enumerate()
+                    .for_each(|(ry, row)| {
+                        let py = out_rect.y as f64 + ry as f64 + 0.5;
+                        for rx in 0..ow {
+                            let px = out_rect.x as f64 + rx as f64 + 0.5;
+                            let dx = px - cx;
+                            let dy = py - cy;
+                            let rxp = dx * c - dy * s;
+                            let ryp = dx * s + dy * c;
+                            let lx = (rxp - aff.skew_x * ryp) / det_skew;
+                            let ly = (ryp - aff.skew_y * rxp) / det_skew;
+                            let mut u = lx / aff.width + 0.5;
+                            let mut v = ly / aff.height + 0.5;
+                            if aff.flip_x {
+                                u = 1.0 - u;
+                            }
+                            if aff.flip_y {
+                                v = 1.0 - v;
+                            }
+                            if clamp_uv && !((0.0..=1.0).contains(&u) && (0.0..=1.0).contains(&v)) {
+                                continue;
+                            }
+                            let sx_doc = sb.x as f64 + u * sbw;
+                            let sy_doc = sb.y as f64 + v * sbh;
+                            row[rx] = sample_lanczos3_u8(
+                                src_u8,
+                                mw,
+                                mh,
+                                sx_doc - src_rect.x as f64 - 0.5,
+                                sy_doc - src_rect.y as f64 - 0.5,
+                                default_v,
+                            );
+                        }
+                    });
+                out
+            }
+            TransformMode::Perspective => {
+                let Some(h_fwd) = solve_homography_from_unit_square(&self.corners) else {
+                    return vec![default_v; ow * oh];
+                };
+                let Some(h_inv) = invert_3x3(&h_fwd) else {
+                    return vec![default_v; ow * oh];
+                };
+                let clamp_uv = self.from_selection;
+                let mut out = vec![default_v; ow * oh];
+                out.par_chunks_mut(ow)
+                    .enumerate()
+                    .for_each(|(ry, row)| {
+                        let py = out_rect.y as f64 + ry as f64 + 0.5;
+                        for rx in 0..ow {
+                            let px = out_rect.x as f64 + rx as f64 + 0.5;
+                            if let Some(uv) = apply_homography(&h_inv, px, py) {
+                                if clamp_uv
+                                    && !((0.0..=1.0).contains(&uv.x) && (0.0..=1.0).contains(&uv.y))
+                                {
+                                    continue;
+                                }
+                                let sx_doc = sb.x as f64 + uv.x * sbw;
+                                let sy_doc = sb.y as f64 + uv.y * sbh;
+                                row[rx] = sample_lanczos3_u8(
+                                    src_u8,
+                                    mw,
+                                    mh,
+                                    sx_doc - src_rect.x as f64 - 0.5,
+                                    sy_doc - src_rect.y as f64 - 0.5,
+                                    default_v,
+                                );
+                            }
+                        }
+                    });
+                out
+            }
+            TransformMode::Mesh | TransformMode::Cage | TransformMode::Puppet => {
+                let subdiv = if self.mode == TransformMode::Puppet { 1 } else { 32 };
+                let (verts, uvs, tris, depths) = self.eval_deformed_mesh(subdiv);
+                rasterize_mesh_lanczos3_u8(
+                    src_u8,
+                    mw,
+                    mh,
+                    default_v,
+                    &verts,
+                    &uvs,
+                    &tris,
+                    depths.as_deref(),
+                    out_rect,
+                )
+                .0
+            }
+        }
+    }
+
+    /// Bakes a `MaskTransformSource` into `out_rect`, returning `(mask_u8, coverage_u8)` where
+    /// `coverage_u8` is non-empty for Mesh/Cage/Puppet warps (indicating triangle-covered pixels).
+    fn bake_mask_u8(&self, ms: &MaskTransformSource, out_rect: RectI32) -> (Vec<u8>, Vec<u8>) {
+        match self.mode {
+            TransformMode::Affine | TransformMode::Perspective => (
+                self.bake_mask_slice(
+                    &ms.src_mask,
+                    ms.mask_bounds,
+                    ms.mask_default_value,
+                    out_rect,
+                ),
+                Vec::new(),
+            ),
+            TransformMode::Mesh | TransformMode::Cage | TransformMode::Puppet => {
+                let subdiv = if self.mode == TransformMode::Puppet { 1 } else { 32 };
+                let (verts, uvs, tris, depths) = self.eval_deformed_mesh(subdiv);
+                rasterize_mesh_lanczos3_u8(
+                    &ms.src_mask_in_bounds,
+                    self.source_bounds.width as usize,
+                    self.source_bounds.height as usize,
+                    ms.mask_default_value,
+                    &verts,
+                    &uvs,
+                    &tris,
+                    depths.as_deref(),
+                    out_rect,
+                )
+            }
+        }
+    }
+
+    /// Commits high-quality Lanczos-3 baked tiles across all transformed layers (and linked/targeted
+    /// masks) with a single atomic CoW Undo entry!
     pub fn commit_session(
         &mut self,
         doc: &mut Document,
@@ -2079,12 +3341,12 @@ impl GpuTransformEngine {
         if !self.active || self.doc_id != doc.id {
             self.active = false;
             self.hold = None;
-            self.hold = None;
             self.layers.clear();
             return Ok(TransformCommitResult {
                 modified: false,
                 layer_ids: Vec::new(),
                 dirty_rect: RectI32::empty(),
+                modified_mask_tiles: Vec::new(),
             });
         }
 
@@ -2094,66 +3356,162 @@ impl GpuTransformEngine {
             .intersect(self.allowed_output_bounds());
         let mut all_deltas: Vec<CowTileDelta> = Vec::new();
         let mut modified_ids: Vec<LayerId> = Vec::new();
+        let mut modified_mask_tiles: Vec<(LayerId, TileCoord)> = Vec::new();
         let mut dirty_union = self.source_bounds.union(out_rect).intersect(doc_rect);
 
         let sources = std::mem::take(&mut self.layers);
         for ls in sources {
-            let baked = if out_rect.is_empty() {
-                Vec::new()
-            } else {
+            let baked = if ls.transform_raster && !out_rect.is_empty() {
                 self.bake_layer_rgba(&ls.src_rgba, out_rect)
+            } else {
+                Vec::new()
             };
+
+            let baked_mask_job = ls.mask.as_ref().map(|ms| {
+                let m_out = self
+                    .compute_mask_deformed_bounds(ms)
+                    .intersect(self.allowed_output_bounds_for_rect(ms.mask_bounds));
+                let (m_buf, m_cov) = if m_out.is_empty() {
+                    (Vec::new(), Vec::new())
+                } else {
+                    self.bake_mask_u8(ms, m_out)
+                };
+                let lift_sel_baked = if self.from_selection {
+                    ms.lift_sel
+                        .as_ref()
+                        .filter(|_| !m_out.is_empty())
+                        .map(|sel| self.bake_mask_slice(sel, self.source_bounds, 0, m_out))
+                } else {
+                    None
+                };
+                (m_out, m_buf, m_cov, lift_sel_baked)
+            });
 
             let Some(layer) = doc.layer_mut(&ls.layer_id) else {
                 continue;
             };
             let mono_t = layer.meta.mono_threshold.unwrap_or(128);
-
-            if self.from_selection {
-                // Composite transformed selection pixels over the unselected remainder!
-                if !out_rect.is_empty() {
-                    let mut dst = layer.grid.read_rgba8_rect(out_rect, false, scratch)?;
-                    crate::io::compositor_cpu::blend_rgba8_over(
-                        &mut dst,
-                        &baked,
-                        1.0,
-                        crate::document::BlendMode::Normal,
-                    );
-                    let _ = layer.grid.write_rgba8_rect(&dst, out_rect, mono_t, scratch);
-                }
-            } else {
-                // Full-layer transform: clear old tiles and write freshly baked transformed tiles
-                layer.grid.clear_all();
-                if !out_rect.is_empty() {
-                    let _ = layer.grid.write_rgba8_rect(&baked, out_rect, mono_t, scratch);
-                }
-            }
-
-            // Diff before_tiles vs after tiles for atomic CoW Undo
-            let mut coords: HashSet<crate::tiles::TileCoord> =
-                ls.before_tiles.keys().copied().collect();
-            coords.extend(layer.grid.tiles.keys().copied());
             let mut layer_changed = false;
-            for coord in coords {
-                let before = ls.before_tiles.get(&coord).cloned();
-                let after = layer.grid.tiles.get(&coord).cloned();
-                let same = match (&before, &after) {
-                    (None, None) => true,
-                    (Some(a), Some(b)) => Arc::ptr_eq(a, b) || a.version == b.version,
-                    _ => false,
-                };
-                if !same {
-                    layer_changed = true;
-                    all_deltas.push(CowTileDelta {
-                        layer_id: ls.layer_id.clone(),
-                        coord,
-                        kind: TileKind::Raster,
-                        before,
-                        after,
-                        remote_epoch: layer.grid.remote_epochs.get(&coord).copied().unwrap_or(0),
-                    });
+
+            if ls.transform_raster {
+                if self.from_selection {
+                    if !out_rect.is_empty() {
+                        let mut dst = layer.grid.read_rgba8_rect(out_rect, false, scratch)?;
+                        crate::io::compositor_cpu::blend_rgba8_over(
+                            &mut dst,
+                            &baked,
+                            1.0,
+                            crate::document::BlendMode::Normal,
+                        );
+                        let _ = layer.grid.write_rgba8_rect(&dst, out_rect, mono_t, scratch);
+                    }
+                } else {
+                    layer.grid.clear_all();
+                    if !out_rect.is_empty() {
+                        let _ = layer.grid.write_rgba8_rect(&baked, out_rect, mono_t, scratch);
+                    }
+                }
+
+                let mut coords: HashSet<TileCoord> = ls.before_tiles.keys().copied().collect();
+                coords.extend(layer.grid.tiles.keys().copied());
+                for coord in coords {
+                    let before = ls.before_tiles.get(&coord).cloned();
+                    let after = layer.grid.tiles.get(&coord).cloned();
+                    let same = match (&before, &after) {
+                        (None, None) => true,
+                        (Some(a), Some(b)) => Arc::ptr_eq(a, b) || a.version == b.version,
+                        _ => false,
+                    };
+                    if !same {
+                        layer_changed = true;
+                        all_deltas.push(CowTileDelta {
+                            layer_id: ls.layer_id.clone(),
+                            coord,
+                            kind: TileKind::Raster,
+                            before,
+                            after,
+                            remote_epoch: layer.grid.remote_epochs.get(&coord).copied().unwrap_or(0),
+                        });
+                    }
                 }
             }
+
+            if let (Some(ms), Some((m_out, m_buf, m_cov, lift_sel_baked))) =
+                (ls.mask, baked_mask_job)
+            {
+                dirty_union = dirty_union
+                    .union(ms.mask_bounds)
+                    .union(m_out)
+                    .intersect(doc_rect);
+                if self.from_selection {
+                    if !m_out.is_empty() {
+                        let mut dst = layer.grid.read_mask8_rect(m_out, scratch)?;
+                        if let Some(ref lsel) = lift_sel_baked {
+                            for i in 0..dst.len() {
+                                let a = lsel[i] as u32;
+                                if a > 0 {
+                                    dst[i] = ((m_buf[i] as u32 * a + dst[i] as u32 * (255 - a) + 127)
+                                        / 255) as u8;
+                                }
+                            }
+                        } else {
+                            dst.copy_from_slice(&m_buf);
+                        }
+                        let _ = layer.grid.write_mask8_rect(&dst, m_out, scratch);
+                    }
+                } else if matches!(self.mode, TransformMode::Affine | TransformMode::Perspective) {
+                    layer.grid.clear_mask_tiles();
+                    if !m_out.is_empty() {
+                        let _ = layer.grid.write_mask8_rect(&m_buf, m_out, scratch);
+                    }
+                } else {
+                    // Mesh / Cage / Puppet: vacate old `source_bounds` in mask, then write covered deformed pixels
+                    let clear_buf = vec![
+                        ms.mask_default_value;
+                        (self.source_bounds.width as usize) * (self.source_bounds.height as usize)
+                    ];
+                    let _ = layer
+                        .grid
+                        .write_mask8_rect(&clear_buf, self.source_bounds, scratch);
+                    if !m_out.is_empty() {
+                        let mut dst = layer.grid.read_mask8_rect(m_out, scratch)?;
+                        for i in 0..dst.len() {
+                            if m_cov.get(i).copied().unwrap_or(255) > 0 {
+                                dst[i] = m_buf[i];
+                            }
+                        }
+                        let _ = layer.grid.write_mask8_rect(&dst, m_out, scratch);
+                    }
+                }
+
+                layer.meta.mask_version = Some(layer.grid.mask_version);
+
+                let mut mcoords: HashSet<TileCoord> =
+                    ms.before_mask_tiles.keys().copied().collect();
+                mcoords.extend(layer.grid.mask_tiles.keys().copied());
+                for coord in mcoords {
+                    let before = ms.before_mask_tiles.get(&coord).cloned();
+                    let after = layer.grid.mask_tiles.get(&coord).cloned();
+                    let same = match (&before, &after) {
+                        (None, None) => true,
+                        (Some(a), Some(b)) => Arc::ptr_eq(a, b) || a.version == b.version,
+                        _ => false,
+                    };
+                    if !same {
+                        layer_changed = true;
+                        modified_mask_tiles.push((ls.layer_id.clone(), coord));
+                        all_deltas.push(CowTileDelta {
+                            layer_id: ls.layer_id.clone(),
+                            coord,
+                            kind: TileKind::Mask,
+                            before,
+                            after,
+                            remote_epoch: layer.grid.remote_epochs.get(&coord).copied().unwrap_or(0),
+                        });
+                    }
+                }
+            }
+
             if layer_changed {
                 modified_ids.push(ls.layer_id);
             }
@@ -2180,12 +3538,13 @@ impl GpuTransformEngine {
 
         self.active = false;
         self.hold = None;
-        self.hold = None;
         self.cached_gpu_verts.clear();
+        self.cached_mask_gpu_verts.clear();
         Ok(TransformCommitResult {
             modified: !modified_ids.is_empty(),
             layer_ids: modified_ids,
             dirty_rect: dirty_union,
+            modified_mask_tiles,
         })
     }
 
@@ -2195,9 +3554,17 @@ impl GpuTransformEngine {
             if self.active && self.doc_id == d.id && self.from_selection {
                 for ls in &self.layers {
                     if let Some(layer) = d.layer_mut(&ls.layer_id) {
-                        layer.grid.tiles = ls.before_tiles.clone();
-                        layer.grid.mark_all_lods_dirty();
-                        layer.grid.bump_version();
+                        if ls.transform_raster {
+                            layer.grid.tiles = ls.before_tiles.clone();
+                            layer.grid.mark_all_lods_dirty();
+                            layer.grid.bump_version();
+                        }
+                        if let Some(ref ms) = ls.mask {
+                            layer.grid.mask_tiles = ms.before_mask_tiles.clone();
+                            layer.grid.bump_mask_version();
+                            layer.grid.bump_version();
+                            layer.meta.mask_version = Some(layer.grid.mask_version);
+                        }
                     }
                 }
                 d.dirty_for_render = true;
@@ -2205,10 +3572,10 @@ impl GpuTransformEngine {
         }
         self.active = false;
         self.hold = None;
-        self.hold = None;
         self.doc_id.clear();
         self.layers.clear();
         self.cached_gpu_verts.clear();
+        self.cached_mask_gpu_verts.clear();
         self.gpu = None;
     }
 

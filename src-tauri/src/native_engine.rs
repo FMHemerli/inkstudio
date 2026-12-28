@@ -3038,6 +3038,7 @@ mod win_host {
     pub fn liquify_begin(
         multi_layer: bool,
         layer_ids: Option<Vec<String>>,
+        target_mask: bool,
     ) -> Result<Vec<String>, String> {
         let rx = {
             let guard = RUNTIME
@@ -3050,6 +3051,7 @@ mod win_host {
             rt.engine.send_command(EngineCommand::LiquifyBegin {
                 multi_layer,
                 layer_ids,
+                target_mask,
                 reply: tx,
             });
             rx
@@ -3104,6 +3106,7 @@ mod win_host {
         mode: TransformMode,
         layer_ids: Option<Vec<String>>,
         ignore_selection: bool,
+        target_mask: bool,
     ) -> Result<TransformSessionSnapshot, String> {
         let rx = {
             let guard = RUNTIME
@@ -3117,6 +3120,7 @@ mod win_host {
                 mode,
                 layer_ids,
                 ignore_selection,
+                target_mask,
                 reply: tx,
             });
             rx
@@ -3416,6 +3420,7 @@ mod win_host {
     pub fn liquify_begin(
         _multi_layer: bool,
         _layer_ids: Option<Vec<String>>,
+        _target_mask: bool,
     ) -> Result<Vec<String>, String> {
         Err("Native DX12 engine is not supported on this OS".to_string())
     }
@@ -3430,6 +3435,7 @@ mod win_host {
         _mode: TransformMode,
         _layer_ids: Option<Vec<String>>,
         _ignore_selection: bool,
+        _target_mask: bool,
     ) -> Result<TransformSessionSnapshot, String> {
         Err("Native DX12 engine is not supported on this OS".to_string())
     }

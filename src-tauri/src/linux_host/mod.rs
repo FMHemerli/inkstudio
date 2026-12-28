@@ -1413,8 +1413,17 @@ pub fn retouch_session() -> Arc<Mutex<RetouchSession>> {
     engine().map(|e| e.retouch_session()).unwrap_or_else(|| Arc::clone(&FALLBACK_RETOUCH_SESSION))
 }
 
-pub fn liquify_begin(multi_layer: bool, layer_ids: Option<Vec<String>>) -> Result<Vec<String>, String> {
-    request(10, "LiquifyBegin", |reply| EngineCommand::LiquifyBegin { multi_layer, layer_ids, reply })
+pub fn liquify_begin(
+    multi_layer: bool,
+    layer_ids: Option<Vec<String>>,
+    target_mask: bool,
+) -> Result<Vec<String>, String> {
+    request(10, "LiquifyBegin", |reply| EngineCommand::LiquifyBegin {
+        multi_layer,
+        layer_ids,
+        target_mask,
+        reply,
+    })
 }
 
 pub fn liquify_step(step: LiquifyStepParams) -> Result<RectI32, String> {
@@ -1433,11 +1442,13 @@ pub fn transform_begin(
     mode: TransformMode,
     layer_ids: Option<Vec<String>>,
     ignore_selection: bool,
+    target_mask: bool,
 ) -> Result<TransformSessionSnapshot, String> {
     request(15, "TransformBegin", |reply| EngineCommand::TransformBegin {
         mode,
         layer_ids,
         ignore_selection,
+        target_mask,
         reply,
     })
 }

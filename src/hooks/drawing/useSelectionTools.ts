@@ -713,13 +713,16 @@ export function useSelectionTools({
       const text = finishOpenText?.();
       const newText = layers.some((l) => l.id === text?.id) ? undefined : text;
       const mode = normalizeTransformMode(initialMode);
+      const targetMask = !newText && isEditingLayerMask(activeLayer);
       const targets = newText
         ? [newText.id]
-        : selectedLayerIds.length > 1
-          ? selectedLayerIds
-          : activeLayer.type === 'folder'
-            ? [activeLayer.id]
-            : [activeLayerId];
+        : targetMask
+          ? [activeLayerId]
+          : selectedLayerIds.length > 1
+            ? selectedLayerIds
+            : activeLayer.type === 'folder'
+              ? [activeLayer.id]
+              : [activeLayerId];
       const hasSel = Boolean(selection);
       const fallbackId = newText?.id ?? activeLayerId;
       if (!guardCollabEdit(targets)) return;
@@ -727,7 +730,7 @@ export function useSelectionTools({
       // Transform reads the layer, which has a hole where a floating selection was lifted.
       const floating = selection?.floating ? handleCommitFloatingSelection() : null;
       const ready = text ? whenTextIsStored(floating) : floating;
-      const begin = () => nativeTransformBegin(mode, targets);
+      const begin = () => nativeTransformBegin(mode, targets, false, targetMask);
       void (ready ? ready.then(begin) : begin())
         .then((snap) => {
           if (!snap || !snap.active) {
@@ -818,8 +821,10 @@ export function useSelectionTools({
         return;
       }
       flushPendingHistoryTasks?.();
-      const targets =
-        selectedLayerIds.length > 1
+      const targetMask = isEditingLayerMask(activeLayer);
+      const targets = targetMask
+        ? [activeLayerId]
+        : selectedLayerIds.length > 1
           ? selectedLayerIds
           : activeLayer.type === 'folder'
             ? [activeLayer.id]
@@ -832,7 +837,7 @@ export function useSelectionTools({
         if (selection?.floating) {
           await handleCommitFloatingSelection();
         }
-        const snap = await nativeTransformBegin('affine', targets);
+        const snap = await nativeTransformBegin('affine', targets, false, targetMask);
         if (!snap || !snap.active) {
           showToast(t('Nothing to transform on selected layer'));
           return;

@@ -3898,12 +3898,14 @@ export interface NativeLiquifyStepParams {
 
 export async function nativeLiquifyBegin(
   multiLayer: boolean = false,
-  layerIds?: string[] | null
+  layerIds?: string[] | null,
+  targetMask: boolean = false
 ): Promise<string[]> {
   if (!isTauriDesktopRuntime()) return [];
   return invokeNative<string[]>('native_liquify_begin', {
     multiLayer,
     layerIds: layerIds ?? null,
+    ...(targetMask ? { targetMask: true } : {}),
   });
 }
 
@@ -4258,13 +4260,15 @@ export interface NativeTransformCommitResult {
 export async function nativeTransformBegin(
   mode: NativeTransformMode,
   layerIds?: string[] | null,
-  ignoreSelection?: boolean
+  ignoreSelection?: boolean,
+  targetMask: boolean = false
 ): Promise<NativeTransformSessionSnapshot | null> {
   if (!isTauriDesktopRuntime()) return null;
   return invokeNative<NativeTransformSessionSnapshot>('native_transform_begin', {
     mode,
     layerIds: layerIds ?? null,
     ignoreSelection: ignoreSelection ?? false,
+    ...(targetMask ? { targetMask: true } : {}),
   });
 }
 

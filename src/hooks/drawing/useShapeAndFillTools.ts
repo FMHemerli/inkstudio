@@ -1224,37 +1224,51 @@ export function useShapeAndFillTools({
 
       if (tool === 'liquify') {
         e.preventDefault();
-        const liquifyTarget = resolveLiquifyTarget(liquifySettings);
-        const resolved = resolveLiquifyTargetLayers(
-          liquifyTarget,
-          layers,
-          activeLayerId,
-          selectedLayerIds,
-          isLayerEffectivelyVisible
-        );
-        if (!resolved.ok) {
-          showToast?.(
-            resolved.reason === 'no-selected-layers'
-              ? t('Select one or more unlocked, visible raster layers to use Liquify')
-              : t('Select an unlocked, visible raster layer to use Liquify')
-          );
-          return true;
-        }
-        if (liquifyTarget === 'visible') {
-          const hasAnyEditableVisible = layers.some(
-            (l) =>
-              l.type === 'raster' &&
-              !l.locked &&
-              !isBackgroundLayerId(l.id) &&
-              isLayerEffectivelyVisible(l)
-          );
-          if (!hasAnyEditableVisible) {
-            showToast?.(t('Select one or more unlocked, visible raster layers to use Liquify'));
+        const targetMask =
+          useDocumentStore.getState().activeEditTarget === 'mask' &&
+          Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas);
+        let isMulti = false;
+        let targetIds: string[] | null = null;
+
+        if (targetMask) {
+          if (!activeLayer || activeLayer.locked || !isLayerEffectivelyVisible(activeLayer)) {
+            showToast?.(t('Select an unlocked, visible layer mask to use Liquify'));
             return true;
           }
+          targetIds = [activeLayerId];
+        } else {
+          const liquifyTarget = resolveLiquifyTarget(liquifySettings);
+          const resolved = resolveLiquifyTargetLayers(
+            liquifyTarget,
+            layers,
+            activeLayerId,
+            selectedLayerIds,
+            isLayerEffectivelyVisible
+          );
+          if (!resolved.ok) {
+            showToast?.(
+              resolved.reason === 'no-selected-layers'
+                ? t('Select one or more unlocked, visible raster layers to use Liquify')
+                : t('Select an unlocked, visible raster layer to use Liquify')
+            );
+            return true;
+          }
+          if (liquifyTarget === 'visible') {
+            const hasAnyEditableVisible = layers.some(
+              (l) =>
+                l.type === 'raster' &&
+                !l.locked &&
+                !isBackgroundLayerId(l.id) &&
+                isLayerEffectivelyVisible(l)
+            );
+            if (!hasAnyEditableVisible) {
+              showToast?.(t('Select one or more unlocked, visible raster layers to use Liquify'));
+              return true;
+            }
+          }
+          isMulti = resolved.multiLayer;
+          targetIds = resolved.layerIds;
         }
-        const isMulti = resolved.multiLayer;
-        const targetIds = resolved.layerIds;
         // Collab: every layer Liquify will rewrite must be editable by this peer.
         const liquifyGuardIds =
           targetIds && targetIds.length > 0
@@ -1286,7 +1300,7 @@ export function useShapeAndFillTools({
 
         liquifyBlockedRef.current = false;
         liquifyChainRef.current = liquifyChainRef.current
-          .then(() => nativeLiquifyBegin(isMulti, targetIds))
+          .then(() => nativeLiquifyBegin(isMulti, targetIds, targetMask))
           .catch((err) => {
             if (!isCpuCompatibilityModeError(err)) return;
             // The canvas runs on the CPU renderer: say so instead of silently doing nothing.

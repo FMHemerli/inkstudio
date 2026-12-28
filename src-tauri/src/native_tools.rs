@@ -1289,11 +1289,13 @@ pub async fn native_selection_get_state(
 pub async fn native_liquify_begin(
     multi_layer: Option<bool>,
     layer_ids: Option<Vec<String>>,
+    target_mask: Option<bool>,
 ) -> Result<Vec<String>, String> {
+    let target_mask = target_mask.unwrap_or(false);
     tokio::task::spawn_blocking(move || {
         native_engine::barrier_flush_active_stroke(true);
         stash_session_probe(&LIQUIFY_SESSION_PROBE);
-        let res = native_engine::liquify_begin(multi_layer.unwrap_or(false), layer_ids);
+        let res = native_engine::liquify_begin(multi_layer.unwrap_or(false), layer_ids, target_mask);
         if res.is_err() {
             drop_session_probe(&LIQUIFY_SESSION_PROBE);
         }
@@ -1593,12 +1595,14 @@ pub async fn native_transform_begin(
     mode: TransformMode,
     layer_ids: Option<Vec<String>>,
     ignore_selection: Option<bool>,
+    target_mask: Option<bool>,
 ) -> Result<TransformSessionSnapshot, String> {
     let ignore_sel = ignore_selection.unwrap_or(false);
+    let target_mask = target_mask.unwrap_or(false);
     tokio::task::spawn_blocking(move || {
         native_engine::barrier_flush_active_stroke(true);
         stash_session_probe(&TRANSFORM_SESSION_PROBE);
-        let res = native_engine::transform_begin(mode, layer_ids, ignore_sel);
+        let res = native_engine::transform_begin(mode, layer_ids, ignore_sel, target_mask);
         if res.is_err() {
             drop_session_probe(&TRANSFORM_SESSION_PROBE);
         }

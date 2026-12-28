@@ -3251,6 +3251,7 @@ fn test_wave2a_dx12_dither_in_stack_overlays_caches_and_pro_cursor() {
             mask_default: 255,
             mask_tile_count: 1,
             force_nearest: false,
+            dynamic_rev: 0,
         };
         let sig_b = DocMaskSig {
             mask_version: 2,

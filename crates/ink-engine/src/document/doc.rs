@@ -838,6 +838,7 @@ impl Document {
         }
         if let Some(v) = patch.mask_linked {
             node.meta.mask_linked = Some(v);
+            visual_changed = true;
         }
         if let Some(v) = patch.adjustment_data {
             node.meta.adjustment_data = Some(v);

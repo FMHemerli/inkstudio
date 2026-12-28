@@ -661,6 +661,132 @@ impl SparseLayerGrid {
         (deltas, cleared_coords)
     }
 
+    /// Commits a batch of raw `256×256` 8-bit grayscale mask tiles (1 byte/pixel, e.g. from GPU
+    /// `R8Unorm` Liquify readback) into `self.mask_tiles`, pruning uniform-default tiles and
+    /// producing CoW [`CowTileDelta`]s.
+    pub fn apply_gpu_committed_mask8_tiles(
+        &mut self,
+        layer_id: &str,
+        committed: Vec<(TileCoord, Vec<u8>, u64)>,
+        before_snapshots: &HashMap<TileCoord, Option<Arc<TileData>>>,
+    ) -> (Vec<CowTileDelta>, Vec<TileCoord>) {
+        let mut deltas = Vec::with_capacity(committed.len());
+        let mut cleared_coords = Vec::new();
+        self.has_mask = true;
+        let default_v = self.mask_default_value;
+
+        for (coord, mask8, gpu_ver) in committed {
+            if mask8.len() != BYTES_8BIT {
+                continue;
+            }
+            let before = before_snapshots
+                .get(&coord)
+                .cloned()
+                .unwrap_or_else(|| self.mask_tiles.get(&coord).cloned());
+
+            let is_default = mask8.iter().all(|&b| b == default_v);
+            let after = if is_default {
+                self.mask_tiles.remove(&coord);
+                cleared_coords.push(coord);
+                None
+            } else {
+                let mut td = TileData::from_raw_auto_compact(
+                    TileFormat::Grayscale8Bit,
+                    TileKind::Mask,
+                    mask8,
+                );
+                td.version = gpu_ver;
+                let arc = Arc::new(td);
+                self.mask_tiles.insert(coord, Arc::clone(&arc));
+                Some(arc)
+            };
+
+            let remote_epoch = self.delta_epoch(coord, None);
+            if before.is_some() || after.is_some() {
+                deltas.push(CowTileDelta {
+                    layer_id: layer_id.to_string(),
+                    kind: TileKind::Mask,
+                    coord,
+                    before,
+                    after,
+                    remote_epoch,
+                });
+            }
+        }
+
+        if !deltas.is_empty() {
+            self.bump_mask_version();
+            self.bump_version();
+        }
+        (deltas, cleared_coords)
+    }
+
+    /// Clears all non-default mask tiles while keeping the mask attached (`has_mask` and
+    /// `mask_default_value` preserved).
+    pub fn clear_mask_tiles(&mut self) {
+        if !self.mask_tiles.is_empty() {
+            self.mask_tiles.clear();
+            self.bump_mask_version();
+            self.bump_version();
+        }
+    }
+
+    /// Computes a tight bounding box of all mask pixels that differ from `self.mask_default_value`
+    /// across `self.mask_tiles` (including off-canvas mask tiles).
+    pub fn mask_content_bounds(&self, scratch: Option<&dyn ScratchBackend>) -> Option<RectI32> {
+        if !self.has_mask || self.mask_tiles.is_empty() {
+            return None;
+        }
+        let default_v = self.mask_default_value;
+        let mut min_x = i32::MAX;
+        let mut min_y = i32::MAX;
+        let mut max_x = i32::MIN;
+        let mut max_y = i32::MIN;
+
+        for (&coord, tile) in &self.mask_tiles {
+            let tx0 = coord.tx * TILE_SIZE_I32;
+            let ty0 = coord.ty * TILE_SIZE_I32;
+            if let TileStorage::SolidColor { rgba8, .. } = tile.storage {
+                if rgba8[0] != default_v {
+                    min_x = min_x.min(tx0);
+                    min_y = min_y.min(ty0);
+                    max_x = max_x.max(tx0 + TILE_SIZE_I32 - 1);
+                    max_y = max_y.max(ty0 + TILE_SIZE_I32 - 1);
+                }
+                continue;
+            }
+            let Ok(raw) = tile.materialize_raw(scratch) else {
+                continue;
+            };
+            if raw.len() < BYTES_8BIT {
+                continue;
+            }
+            for ly in 0..TILE_SIZE {
+                let row = &raw[ly * TILE_SIZE..(ly + 1) * TILE_SIZE];
+                for lx in 0..TILE_SIZE {
+                    if row[lx] != default_v {
+                        let gx = tx0 + lx as i32;
+                        let gy = ty0 + ly as i32;
+                        min_x = min_x.min(gx);
+                        min_y = min_y.min(gy);
+                        max_x = max_x.max(gx);
+                        max_y = max_y.max(gy);
+                    }
+                }
+            }
+        }
+
+        if max_x < min_x || max_y < min_y {
+            return None;
+        }
+        Some(RectI32::new(
+            min_x,
+            min_y,
+            (max_x - min_x + 1) as u32,
+            (max_y - min_y + 1) as u32,
+        ))
+    }
+
     /// Reads a single `R16Float` impasto height sample (`0.0` if unallocated) at document `(x, y)`.
     pub fn get_impasto_height_f32(
         &self,

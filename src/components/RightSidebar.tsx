@@ -25,6 +25,7 @@ import {
   Copy,
   Compass,
   Link2,
+  Unlink2,
   SlidersHorizontal,
   Frame,
   Type,
@@ -2622,37 +2623,70 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                               layer.maskCanvas ||
                               layer.maskEnabled !== undefined ||
                               layer.maskThumbnailUrl) && (
-                              <div
-                                style={maskBoxStyle}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  if (justDraggedRef.current) return;
-                                  onSelectLayer(layer.id);
-                                  onSelectEditTarget?.('mask');
-                                }}
-                                className={`rounded-ui-xs overflow-hidden shrink-0 relative bg-black ${
-                                  isActive && activeEditTarget === 'mask'
-                                    ? 'ring-[1.5px] ring-ui-accent'
-                                    : 'ring-1 ring-ui-default'
-                                }`}
-                                title={t('Layer Mask')}
-                              >
-                                {layer.maskThumbnailUrl ? (
-                                  <img
-                                    src={layer.maskThumbnailUrl}
-                                    alt=""
-                                    draggable={false}
-                                    className="w-full h-full object-cover pointer-events-none select-none"
-                                  />
-                                ) : (
-                                  <div className="w-full h-full bg-white" />
-                                )}
-                                {layer.maskEnabled === false && (
-                                  <div className="absolute inset-0 flex items-center justify-center">
-                                    <div className="w-[140%] h-[1.5px] bg-ui-danger rotate-45" />
-                                  </div>
-                                )}
-                              </div>
+                              <>
+                                <button
+                                  type="button"
+                                  data-testid={`layer-mask-link-${layer.id}`}
+                                  aria-label={
+                                    layer.maskLinked === false
+                                      ? t('Link Mask')
+                                      : t('Unlink Mask')
+                                  }
+                                  aria-pressed={layer.maskLinked !== false}
+                                  title={
+                                    layer.maskLinked === false
+                                      ? t('Link Mask')
+                                      : t('Unlink Mask')
+                                  }
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (justDraggedRef.current) return;
+                                    onToggleMaskLinked?.(layer.id);
+                                  }}
+                                  className={`w-3.5 h-4 -mx-0.5 flex items-center justify-center rounded-ui-xs shrink-0 transition-all cursor-pointer hover:bg-ui-control-hover ${
+                                    layer.maskLinked === false
+                                      ? 'text-ui-icon-muted opacity-25 hover:opacity-65'
+                                      : 'text-ui-primary/80 hover:text-ui-primary'
+                                  }`}
+                                >
+                                  {layer.maskLinked === false ? (
+                                    <Unlink2 className="w-2.5 h-2.5" />
+                                  ) : (
+                                    <Link2 className="w-2.5 h-2.5" />
+                                  )}
+                                </button>
+                                <div
+                                  style={maskBoxStyle}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (justDraggedRef.current) return;
+                                    onSelectLayer(layer.id);
+                                    onSelectEditTarget?.('mask');
+                                  }}
+                                  className={`rounded-ui-xs overflow-hidden shrink-0 relative bg-black ${
+                                    isActive && activeEditTarget === 'mask'
+                                      ? 'ring-[1.5px] ring-ui-accent'
+                                      : 'ring-1 ring-ui-default'
+                                  }`}
+                                  title={t('Layer Mask')}
+                                >
+                                  {layer.maskThumbnailUrl ? (
+                                    <img
+                                      src={layer.maskThumbnailUrl}
+                                      alt=""
+                                      draggable={false}
+                                      className="w-full h-full object-cover pointer-events-none select-none"
+                                    />
+                                  ) : (
+                                    <div className="w-full h-full bg-white" />
+                                  )}
+                                  {layer.maskEnabled === false && (
+                                    <div className="absolute inset-0 flex items-center justify-center">
+                                      <div className="w-[140%] h-[1.5px] bg-ui-danger rotate-45" />
+                                    </div>
+                                  )}
+                                </div>
+                              </>
                             )}
                           </div>
                         )}

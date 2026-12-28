@@ -2977,8 +2977,23 @@ impl GpuRenderer {
         multi_layer: bool,
         explicit_layer_ids: Option<&[String]>,
     ) -> Result<Vec<String>, String> {
-        self.liquify_engine
-            .begin_session(&self.device, doc, multi_layer, explicit_layer_ids)
+        self.liquify_begin_with_target(doc, multi_layer, explicit_layer_ids, false)
+    }
+
+    pub fn liquify_begin_with_target(
+        &mut self,
+        doc: &Document,
+        multi_layer: bool,
+        explicit_layer_ids: Option<&[String]>,
+        target_mask: bool,
+    ) -> Result<Vec<String>, String> {
+        self.liquify_engine.begin_session_with_target(
+            &self.device,
+            doc,
+            multi_layer,
+            explicit_layer_ids,
+            target_mask,
+        )
     }
 
     pub fn liquify_step(
@@ -3045,13 +3060,33 @@ impl GpuRenderer {
         ignore_selection: bool,
         scratch: Option<&dyn ScratchBackend>,
     ) -> Result<TransformSessionSnapshot, String> {
-        let snap = self.transform_engine.begin_session_with_options(
+        self.transform_begin_full(
+            doc,
+            mode,
+            explicit_layer_ids,
+            ignore_selection,
+            false,
+            scratch,
+        )
+    }
+
+    pub fn transform_begin_full(
+        &mut self,
+        doc: &mut Document,
+        mode: TransformMode,
+        explicit_layer_ids: Option<&[String]>,
+        ignore_selection: bool,
+        target_mask: bool,
+        scratch: Option<&dyn ScratchBackend>,
+    ) -> Result<TransformSessionSnapshot, String> {
+        let snap = self.transform_engine.begin_session_full(
             &self.device,
             &self.queue,
             doc,
             mode,
             explicit_layer_ids,
             ignore_selection,
+            target_mask,
             scratch,
         )?;
         self.compositor.invalidate_all_caches();
@@ -3079,6 +3114,18 @@ impl GpuRenderer {
         scratch: Option<&dyn ScratchBackend>,
     ) -> Result<TransformCommitResult, String> {
         let res = self.transform_engine.commit_session(doc, scratch)?;
+        if !res.modified_mask_tiles.is_empty() {
+            let doc_key = self.tile_pool.intern_doc(&doc.id);
+            for (layer_id, coord) in &res.modified_mask_tiles {
+                let layer_key = self.tile_pool.intern_layer(layer_id);
+                self.tile_pool.evict_mask_key(&GpuTileKey {
+                    doc_id: doc_key,
+                    layer_id: layer_key,
+                    lod: 0,
+                    coord: *coord,
+                });
+            }
+        }
         self.compositor.invalidate_all_caches();
         Ok(res)
     }
