@@ -266,13 +266,13 @@ export interface RightSidebarProps {
 }
 
 const ClipToLayerLine: React.FC<{ className?: string }> = ({ className }) => (
-  <svg viewBox="0 0 16 16" fill="currentColor" className={className}>
+  <svg viewBox="0 0 16 16" fill="currentColor" className={`ui-icon ${className}`}>
     <path d="M3 2v6a2 2 0 0 0 2 2h4.5v2.5L14 9l-4.5-3.5V8H5V2H3z" />
   </svg>
 );
 
 const ClipConnectorIcon: React.FC<{ className?: string }> = ({ className = 'w-3 h-3' }) => (
-  <svg viewBox="0 0 12 12" fill="none" className={className} aria-hidden="true">
+  <svg viewBox="0 0 12 12" fill="none" className={`ui-icon ${className}`} aria-hidden="true">
     <path
       d="M2.5 1.5V7.5H9.5M7.5 5.5L9.5 7.5L7.5 9.5"
       stroke="currentColor"
@@ -284,14 +284,14 @@ const ClipConnectorIcon: React.FC<{ className?: string }> = ({ className = 'w-3 
 );
 
 const LayerMaskLine: React.FC<{ className?: string }> = ({ className }) => (
-  <svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
+  <svg viewBox="0 0 16 16" fill="none" className={`ui-icon ${className}`} aria-hidden="true">
     <rect x="2" y="2.5" width="12" height="11" rx="1.75" stroke="currentColor" strokeWidth="1.35" />
     <circle cx="8" cy="8" r="2.75" fill="currentColor" />
   </svg>
 );
 
 const AlphaLockLine: React.FC<{ className?: string }> = ({ className }) => (
-  <svg viewBox="0 0 16 16" className={className} fill="none">
+  <svg viewBox="0 0 16 16" className={`ui-icon ${className}`} fill="none">
     <rect x="1.5" y="1.5" width="13" height="13" rx="1.5" stroke="currentColor" strokeWidth="1.2" />
     <rect x="2.5" y="2.5" width="5.5" height="5.5" fill="currentColor" opacity="0.35" />
     <rect x="8" y="8" width="5.5" height="5.5" fill="currentColor" opacity="0.35" />

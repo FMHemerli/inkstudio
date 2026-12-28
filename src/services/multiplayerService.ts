@@ -753,6 +753,7 @@ const TOOL_TYPES_LIST: ToolType[] = [
   'brush',
   'eraser',
   'pipette',
+  'move',
   'transform',
   'select-rect',
   'select-lasso',

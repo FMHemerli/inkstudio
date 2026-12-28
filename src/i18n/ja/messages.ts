@@ -42,6 +42,8 @@ export const JA_MESSAGES: TranslationDictionary = {
   'Remote Mask': '共同制作者のマスク',
 
   // Command names and brush descriptions
+  'Clear everything on the active layer, even with a selection':
+    '選択範囲があっても、編集中のレイヤーの内容をすべて消去',
   'Clear Selection / Layer': '選択範囲・レイヤーを消去',
   'Clear active selection or clear active layer content': '選択範囲内、または編集中のレイヤーの内容を消去',
   'Custom brush': 'カスタムブラシ',

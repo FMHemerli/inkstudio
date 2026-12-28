@@ -109,7 +109,7 @@ export function useLayerSpecialLayers(
   /** Text edits on their way, by document and layer, with the last text the engine has stored. */
   const pendingTextRef = useRef(new Map<string, { count: number; stored: LayerItem }>());
   const upsertTextLayer = useCallback(
-    (textData: TextLayerData, editingLayerId?: string | null): LayerItem => {
+    (textData: TextLayerData, editingLayerId?: string | null, layerName?: string): LayerItem => {
       const dims = dimensionsRef.current;
       const docId = activeSessionIdRef.current;
       const snippet = textData.text.trim().replace(/\s+/g, ' ').slice(0, 22) || t('Text');
@@ -124,7 +124,7 @@ export function useLayerSpecialLayers(
           }
           const updated: LayerItem = {
             ...existing,
-            name: snippet,
+            name: layerName ?? snippet,
             textData: { ...textData },
           };
           const nextLayers = beforeLayers.map((l) => (l.id === editingLayerId ? updated : l));

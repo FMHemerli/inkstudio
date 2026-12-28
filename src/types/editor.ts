@@ -29,6 +29,7 @@ export type ToolType =
   | 'decoration'
   | 'eraser'
   | 'pipette'
+  | 'move'
   | 'transform'
   | 'select-rect'
   | 'select-lasso'
@@ -752,6 +753,8 @@ export interface BrushSettings {
   customTipAngleDynamics?: CspAngleDynamicsMode;
   customTipRotationRandomScale?: number;
   rotateCursor?: boolean; // Optional per-brush override for rotating brush outline cursor
+  /** No cursor over the canvas with this brush. A personal choice, so it is not exported with it. */
+  hideCursor?: boolean;
   isColorTip?: boolean;
   isDualToneTip?: boolean;
   brushName?: string; // Custom display name

@@ -411,6 +411,12 @@ export const ShapeBristlesTab: React.FC<BrushStudioTabProps> = ({ bs, onPatch })
           checked={resolveBrushCursorRotationSpec(bs, 'brush').enabled}
           onChange={(v) => onPatch({ rotateCursor: v })}
         />
+        <StudioToggle
+          label={t('Hide cursor')}
+          description={t('Show no cursor over the canvas with this brush. Useful on screen tablets')}
+          checked={Boolean(bs.hideCursor)}
+          onChange={(v) => onPatch({ hideCursor: v })}
+        />
         <div className="grid grid-cols-2 gap-2">
           <StudioSegmented<CspTipFlipMode>
             label={t('Flip Horizontal')}

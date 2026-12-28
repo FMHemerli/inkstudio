@@ -10,6 +10,12 @@ import {
   clampInterfaceScale,
 } from '../utils/interfaceScale';
 import {
+  DEFAULT_ICON_SCALE,
+  ICON_SCALE_STEP,
+  MAX_ICON_SCALE,
+  MIN_ICON_SCALE,
+} from '../utils/iconScale';
+import {
   X,
   Palette,
   Layers,
@@ -1095,6 +1101,40 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       })}
                     </div>
                   </div>
+
+                  <div className="flex items-center justify-between gap-4">
+                    <div>
+                      <h3 className="text-xs font-medium text-ui-primary">{t('Icon Size')}</h3>
+                      <p className="text-[11px] text-ui-muted">
+                        {t('Makes only the icons bigger, text and panels keep their size')}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <input
+                        type="range"
+                        data-testid="settings-icon-scale-slider"
+                        aria-label={t('Icon Size')}
+                        min={MIN_ICON_SCALE}
+                        max={MAX_ICON_SCALE}
+                        step={ICON_SCALE_STEP}
+                        value={localSettings.iconScale}
+                        onChange={(e) => handleChange('iconScale', Number(e.target.value))}
+                        className="w-36"
+                      />
+                      <span className="w-9 text-right font-ui-mono tabular-nums text-[11px] text-ui-primary">
+                        {localSettings.iconScale}%
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="settings-icon-scale-reset"
+                        disabled={localSettings.iconScale === DEFAULT_ICON_SCALE}
+                        onClick={() => handleChange('iconScale', DEFAULT_ICON_SCALE)}
+                        className="h-6 px-2 rounded-ui-sm bg-ui-control hover:bg-ui-control-hover border border-ui-subtle text-[11px] text-ui-secondary hover:text-ui-primary transition-colors cursor-pointer disabled:opacity-35 disabled:cursor-not-allowed"
+                      >
+                        {t('Reset')}
+                      </button>
+                    </div>
+                  </div>
                 </section>
 
                 <section className="space-y-2">
@@ -1994,10 +2034,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                     {td(cmd.groupBadge)}
                                   </span>
                                 )}
-                                {cmd.springLoaded && (
+                                {(cmd.springLoaded || cmd.holdAction) && (
                                   <span
                                     className="text-[9px] px-1.5 py-0.5 rounded-ui-xs bg-ui-accent-subtle text-ui-accent"
-                                    title={t('Hold key > 250ms to temporarily activate and revert on release')}
+                                    title={
+                                      cmd.holdAction
+                                        ? td(cmd.description)
+                                        : t('Hold key > 250ms to temporarily activate and revert on release')
+                                    }
                                   >
                                     {t('Hold')}
                                   </span>
@@ -2147,7 +2191,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       {t('Quick Palette')}
                     </div>
                     <div className="text-[10px] text-ui-muted">
-                      {t('Customize the colors, sliders, and quick action buttons shown in the floating Quick Palette popover')}
+                      {t('Customize the brushes, colors, sliders, and quick action buttons shown in the floating Quick Palette popover')}
                     </div>
                   </div>
                   <QuickPaletteEditor

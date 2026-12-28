@@ -30,6 +30,7 @@ import { NativeEngineRecoveryBanner } from './canvasArea/NativeEngineRecoveryBan
 import { GpuCrashFallbackNotice } from './canvasArea/GpuCrashFallbackNotice';
 import { useNativeEngineViewport } from '../hooks/useNativeEngineViewport';
 import { ModifierAction } from '../types/settings';
+import { useHeldCanvasAction } from '../utils/heldCanvasAction';
 import {
   isSelectionCombineTool,
   resolveHeldKeyModifierAction,
@@ -122,6 +123,8 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
 
   const hasRawModifierFlags =
     props.isCtrlDown !== undefined || props.isAltDown !== undefined;
+  // Read inside the call below, subscribed here so that it is read again
+  useHeldCanvasAction();
   const effectiveHeldModifierAction: ModifierAction = hasRawModifierFlags
     ? resolveHeldKeyModifierAction(
         {

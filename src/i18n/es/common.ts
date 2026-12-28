@@ -291,6 +291,10 @@ export const ES_COMMON: TranslationDictionary = {
   'Copied selection to new layer': 'Selección copiada a una capa nueva',
   'Select a layer to transform': 'Selecciona una capa para transformar',
   'Nothing to transform on selected layer': 'No hay nada que transformar en la capa seleccionada',
+  'Nothing to move on this layer': 'No hay nada que mover en esta capa',
+  'Select a layer to move': 'Selecciona una capa para mover',
+  'Drag to move the layer, or only the selected pixels · Shift: straight line · Esc: put back':
+    'Arrastra para mover la capa, o solo los píxeles seleccionados · Shift: línea recta · Esc: devolver a su sitio',
   'Mesh, Puppet and Cage warps need the graphics card (DirectX 12). In CPU Compatibility Mode use Free Transform or Perspective.': 'Las deformaciones de malla, marioneta y caja necesitan la tarjeta gráfica (DirectX 12). En el Modo de compatibilidad CPU usa Transformación libre o Perspectiva.',
   'Mesh, Puppet and Cage warps need the graphics card (Vulkan). In CPU Compatibility Mode use Free Transform or Perspective.': 'Las deformaciones de malla, marioneta y caja necesitan la tarjeta gráfica (Vulkan). En el Modo de compatibilidad CPU usa Transformación libre o Perspectiva.',
   'Mesh, Puppet and Cage warps need the graphics card (Metal).': 'Las deformaciones de malla, marioneta y caja necesitan la tarjeta gráfica (Metal).',

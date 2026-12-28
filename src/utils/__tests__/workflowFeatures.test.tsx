@@ -327,6 +327,7 @@ describe('Workflow Features: Background Color, Startup Mode, Incremental Save & 
         actionIds: ['undo', 'save-incremental', 'bogus-id', 'undo'],
       });
       expect(sanitizedQp).toEqual({
+        showBrushes: true,
         showColors: true,
         colorMode: 'custom',
         customColors: ['#ff0000', '#00ff88'],

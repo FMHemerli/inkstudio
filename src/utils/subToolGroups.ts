@@ -83,6 +83,7 @@ export type ActiveDecorationSubToolTab = 'all' | DecorationCategory | string;
 
 export type BrushGroupOverridesMap = Record<string, BuiltinTargetGroupId>;
 export type BuiltinGroupOrdersMap = Partial<Record<BuiltinTargetGroupId, BrushPresetId[]>>;
+export type BuiltinGroupLastActiveMap = Partial<Record<BuiltinTargetGroupId, BrushPresetId>>;
 
 export interface PersistedSubToolGroupsState {
   version: 1;
@@ -93,6 +94,8 @@ export interface PersistedSubToolGroupsState {
   brushGroupOverrides?: BrushGroupOverridesMap;
   /** Optional user-reordered brush sequence inside built-in/Imported groups */
   builtinGroupOrders?: BuiltinGroupOrdersMap;
+  /** Brush last used in each built-in/Imported group, reopened by the group's shortcut */
+  builtinGroupLastActive?: BuiltinGroupLastActiveMap;
 }
 
 export const BUILTIN_CATEGORY_SET = new Set<string>(
@@ -268,6 +271,16 @@ export function sanitizeSubToolGroupsState(raw: unknown): PersistedSubToolGroups
     }
   }
 
+  const builtinGroupLastActive: BuiltinGroupLastActiveMap = {};
+  if (rec.builtinGroupLastActive && typeof rec.builtinGroupLastActive === 'object') {
+    for (const [groupId, brushId] of Object.entries(
+      rec.builtinGroupLastActive as Record<string, unknown>
+    )) {
+      const norm = typeof brushId === 'string' ? normalizeBrushIdForGroup(brushId) : null;
+      if (norm && isBuiltinTargetGroupId(groupId)) builtinGroupLastActive[groupId] = norm;
+    }
+  }
+
   let activeTab: ActiveSubToolGroupTab = 'all';
   if (typeof rec.activeTab === 'string') {
     const t = rec.activeTab === 'texture-fx' ? 'brush' : rec.activeTab;
@@ -300,6 +313,7 @@ export function sanitizeSubToolGroupsState(raw: unknown): PersistedSubToolGroups
     activeDecorationTab,
     brushGroupOverrides,
     builtinGroupOrders,
+    builtinGroupLastActive,
   };
 }
 

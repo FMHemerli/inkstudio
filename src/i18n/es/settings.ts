@@ -62,6 +62,9 @@ export const ES_SETTINGS: TranslationDictionary = {
   'Increase Interface Size': 'Aumentar el tamaño de la interfaz',
   'Reset Interface Size to 100%': 'Restablecer el tamaño de la interfaz al 100%',
   'UI Scale': 'Escala de la interfaz',
+  'Icon Size': 'Tamaño de los iconos',
+  'Makes only the icons bigger, text and panels keep their size':
+    'Agranda solo los iconos; el texto y los paneles conservan su tamaño',
   'Viewport Overlays': 'Superposiciones de la vista',
   'Transparency Checkerboard': 'Damero de transparencia',
   'Canvas Drop Shadow': 'Sombra del lienzo',
@@ -282,6 +285,17 @@ export const ES_SETTINGS: TranslationDictionary = {
     'Manipula modelos 3D, iluminación, cámara y poses en el lienzo',
   'Selection Pen': 'Pluma de selección',
   'Paint freehand selection mask strokes': 'Pinta trazos de máscara de selección a mano alzada',
+  'Pan Canvas': 'Desplazar el lienzo',
+  'Hold the key and drag to move the canvas': 'Mantén la tecla y arrastra para mover el lienzo',
+  'Hold the key and drag to rotate the canvas': 'Mantén la tecla y arrastra para rotar el lienzo',
+  'Zoom Canvas': 'Zoom del lienzo',
+  'Hold the key and drag to zoom in or out': 'Mantén la tecla y arrastra para acercar o alejar',
+  'Resize Brush': 'Cambiar el tamaño del pincel',
+  'Hold the key and drag to change the size and hardness of the brush':
+    'Mantén la tecla y arrastra para cambiar el tamaño y la dureza del pincel',
+  'Move Tool': 'Herramienta Mover',
+  'Drag the layer or the selected pixels to another place':
+    'Arrastra la capa o los píxeles seleccionados a otro lugar',
   'Object Tool': 'Herramienta Objeto',
   'Select and manipulate vector and frame objects':
     'Selecciona y manipula objetos vectoriales y de cuadro',
@@ -426,6 +440,8 @@ export const ES_SETTINGS: TranslationDictionary = {
   'Hue / Saturation': 'Tono y saturación',
   'Open Hue & Saturation tonal correction': 'Abre la corrección tonal de tono y saturación',
   'Group: {name}': 'Grupo: {name}',
+  'Open the "{name}" sub tool group with its last used brush':
+    'Abre el grupo de subherramientas “{name}” con el último pincel usado',
   'Open custom sub tool group "{name}" ({count} sub tool)':
     'Abre el grupo de subherramientas personalizado “{name}” ({count} subherramienta)',
   'Open custom sub tool group "{name}" ({count} sub tools)':
@@ -1500,8 +1516,8 @@ export const ES_SETTINGS: TranslationDictionary = {
   'Soft Peach': 'Melocotón suave',
   'Soft Lavender': 'Lavanda suave',
   'Edit Quick Palette': 'Editar paleta rápida',
-  'Customize the colors, sliders, and quick action buttons shown in the floating Quick Palette popover':
-    'Personaliza los colores, deslizadores y botones de acción rápida de la paleta rápida flotante',
+  'Customize the brushes, colors, sliders, and quick action buttons shown in the floating Quick Palette popover':
+    'Personaliza los pinceles, colores, deslizadores y botones de acción rápida de la paleta rápida flotante',
   'Recent': 'Recientes',
   'Add colors below': 'Añade colores abajo',
   'Pick Color': 'Elegir color',

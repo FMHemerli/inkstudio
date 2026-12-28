@@ -638,6 +638,7 @@ export function getCursorStyle({
       tool === 'retouch' ||
       tool === 'text' ||
       tool === 'frame' ||
+      tool === 'move' ||
       (tool === 'liquify' && liquifyTarget !== 'visible'))
   ) {
     return { cursor: 'not-allowed' };
@@ -680,6 +681,9 @@ export function getCursorStyle({
   }
   if (tool === 'liquify' || tool === 'retouch') {
     return { cursor: isOverCanvas ? 'none' : 'default' };
+  }
+  if (tool === 'move') {
+    return { cursor: 'move' };
   }
   if (tool === 'transform' || tool === '3d') {
     return { cursor: 'default' };

@@ -62,7 +62,7 @@ import {
 import { isImeComposing, t as translate, useI18n } from '../i18n';
 
 const SymmetryLine: React.FC<{ className?: string }> = ({ className }) => (
-  <svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
+  <svg viewBox="0 0 16 16" fill="none" className={`ui-icon ${className}`} aria-hidden="true">
     <path
       d="M8 2v2M8 6.5v3M8 12v2"
       stroke="currentColor"

@@ -15,7 +15,7 @@ const Icon: React.FC<IconProps & { closed?: boolean; children: React.ReactNode }
   return (
     <svg
       viewBox="0 0 24 24"
-      className={isOld ? `ui-old-icon ${className}` : className}
+      className={isOld ? `ui-old-icon ${className}` : `ui-icon ${className}`}
       data-icon-pack={pack}
       fill={isOld && closed ? PALETTE.s : 'none'}
       stroke={isOld ? PALETTE.k : 'currentColor'}

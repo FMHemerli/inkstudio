@@ -66,6 +66,7 @@ import { useCanvasDrawing } from './hooks/useCanvasDrawing';
 import {
   PushHistoryStepFn,
   useFrameEditTool,
+  useMoveTool,
   useGradientTool,
   usePenTool,
   useRetouchTool,
@@ -1251,6 +1252,21 @@ export function App() {
     getCanvasCoords,
     flushPendingHistoryTasks: drawing.flushPendingHistoryTasks,
     updateFrameFolders: layerMgr.updateFrameFolders,
+    showToast,
+  });
+
+  // Move tool: drags whole layers or the selected pixels
+  const moveTools = useMoveTool({
+    dimensions,
+    layers: layerMgr.layers,
+    activeLayer: layerMgr.activeLayer,
+    activeLayerId: layerMgr.activeLayerId,
+    selectedLayerIds: layerMgr.selectedLayerIds,
+    selection: selectionTools.selection,
+    setSelection: selectionTools.setSelection,
+    flushPendingHistoryTasks: drawing.flushPendingHistoryTasks,
+    updateLayerThumbnail: layerMgr.updateLayerThumbnail,
+    upsertTextLayer: layerMgr.upsertTextLayer,
     showToast,
   });
 
@@ -2586,6 +2602,11 @@ export function App() {
       // Compute canvas coords only for non-brush tools (avoids redundant getBoundingClientRect reflow on every brush touchdown!)
       const pt = getCanvasCoords(e);
 
+      if (tool === 'move') {
+        moveTools.handleMovePointerDown(e, pt);
+        return;
+      }
+
       if (tool === 'gradient') {
         gradientTools.handleGradientPointerDown(e, pt);
         return;
@@ -2610,6 +2631,7 @@ export function App() {
       getCanvasCoords,
       selectionTools,
       drawing,
+      moveTools,
       gradientTools,
       retouchTools,
       penTools,
@@ -2643,6 +2665,10 @@ export function App() {
         drawing.handlePointerMove(e, coalescedEvents, predictedEvents);
         return;
       }
+      if (tool === 'move') {
+        moveTools.handleMovePointerMove(e, getCanvasCoords(e));
+        return;
+      }
       if (tool === 'gradient') {
         gradientTools.handleGradientPointerMove(e);
         return;
@@ -2664,6 +2690,7 @@ export function App() {
     },
     [
       drawing,
+      moveTools,
       gradientTools,
       retouchTools,
       penTools,
@@ -2689,6 +2716,10 @@ export function App() {
         drawing.handlePointerUp(e);
         return;
       }
+      if (tool === 'move') {
+        moveTools.handleMovePointerUp();
+        return;
+      }
       const pt = getCanvasCoords(e);
       if (tool === 'gradient') {
         gradientTools.handleGradientPointerUp(e, pt);
@@ -2708,6 +2739,7 @@ export function App() {
     },
     [
       drawing,
+      moveTools,
       gradientTools,
       retouchTools,
       penTools,

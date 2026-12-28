@@ -62,6 +62,9 @@ export const JA_SETTINGS: TranslationDictionary = {
   'Increase Interface Size': 'UIサイズを拡大',
   'Reset Interface Size to 100%': 'UIサイズを100%にリセット',
   'UI Scale': 'UIスケール',
+  'Icon Size': 'アイコンサイズ',
+  'Makes only the icons bigger, text and panels keep their size':
+    'アイコンだけを大きくします。文字とパネルの大きさは変わりません',
   'Viewport Overlays': 'ビューポート表示',
   'Transparency Checkerboard': '透明部分の市松模様',
   'Canvas Drop Shadow': 'キャンバスの影',
@@ -281,6 +284,17 @@ export const JA_SETTINGS: TranslationDictionary = {
     'キャンバス上で3Dモデル・光源・カメラ・ポーズを操作',
   'Selection Pen': '選択ペン',
   'Paint freehand selection mask strokes': 'ブラシのように描いて選択範囲を作成',
+  'Pan Canvas': 'キャンバス移動',
+  'Hold the key and drag to move the canvas': 'キーを押しながらドラッグしてキャンバスを移動',
+  'Hold the key and drag to rotate the canvas': 'キーを押しながらドラッグしてキャンバスを回転',
+  'Zoom Canvas': 'キャンバスズーム',
+  'Hold the key and drag to zoom in or out': 'キーを押しながらドラッグして拡大・縮小',
+  'Resize Brush': 'ブラシサイズ変更',
+  'Hold the key and drag to change the size and hardness of the brush':
+    'キーを押しながらドラッグしてブラシのサイズと硬さを変更',
+  'Move Tool': '移動ツール',
+  'Drag the layer or the selected pixels to another place':
+    'レイヤーや選択範囲のピクセルをドラッグして移動',
   'Object Tool': 'オブジェクトツール',
   'Select and manipulate vector and frame objects':
     'ベクター線・コマ枠オブジェクトを選択して操作',
@@ -425,6 +439,8 @@ export const JA_SETTINGS: TranslationDictionary = {
   'Hue / Saturation': '色相・彩度・明度',
   'Open Hue & Saturation tonal correction': '色相・彩度・明度の色調補正を開く',
   'Group: {name}': 'グループ: {name}',
+  'Open the "{name}" sub tool group with its last used brush':
+    'サブツールグループ「{name}」を最後に使ったブラシで開く',
   'Open custom sub tool group "{name}" ({count} sub tool)':
     'カスタムサブツールグループ「{name}」を開く（{count}個のサブツール）',
   'Open custom sub tool group "{name}" ({count} sub tools)':
@@ -1497,8 +1513,8 @@ export const JA_SETTINGS: TranslationDictionary = {
   'Soft Peach': 'ソフトピーチ',
   'Soft Lavender': 'ソフトラベンダー',
   'Edit Quick Palette': 'クイックパレットを編集',
-  'Customize the colors, sliders, and quick action buttons shown in the floating Quick Palette popover':
-    'フローティングのクイックパレットに表示する色・スライダー・アクションボタンをカスタマイズします',
+  'Customize the brushes, colors, sliders, and quick action buttons shown in the floating Quick Palette popover':
+    'フローティングのクイックパレットに表示するブラシ・色・スライダー・アクションボタンをカスタマイズします',
   'Recent': '履歴',
   'Add colors below': '下から色を追加してください',
   'Pick Color': '色を選択',

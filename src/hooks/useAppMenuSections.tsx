@@ -560,7 +560,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
             id: 'edit-delete',
             // Mirrors Delete / Backspace: clears selected pixels when there is a selection, otherwise clears the active layer content
             label: selection ? t('Delete Selected Pixels') : t('Clear Active Layer'),
-            shortcut: sc('edit.delete'),
+            shortcut: sc('edit.delete') || (selection ? undefined : sc('layer.clear')),
             disabled:
               !hasOpenDocument ||
               !activeLayer ||
@@ -572,6 +572,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
                 {
                   id: 'edit-clear-layer',
                   label: t('Clear Active Layer'),
+                  shortcut: sc('layer.clear'),
                   disabled:
                     !hasOpenDocument ||
                     !activeLayer ||

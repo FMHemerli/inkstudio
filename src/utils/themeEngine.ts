@@ -155,7 +155,8 @@ function srgbChannelToLinear(channel255: number): number {
   return Math.pow((u + 0.055) / 1.055, 2.4);
 }
 
-function oklchToLinearRgbRaw(
+/** Not limited to sRGB: channels outside [0, 1] mean that sRGB cannot show the color. */
+export function oklchToLinearRgbRaw(
   l: number,
   c: number,
   hDeg: number

@@ -12,6 +12,7 @@ export const JA_COLOR: TranslationDictionary = {
   'Color Sliders': 'カラースライダー',
   '3D Sphere (Floating — click to dock)': '3Dカラー球（フローティング — クリックでドック）',
   '3D Sphere (Docked — click to unpin & float)': '3Dカラー球（ドック中 — クリックでフロート表示）',
+  'OKLCH Disc (Munsell-style)': 'OKLCHカラーディスク（マンセル風）',
   '3D Sphere Color Picker': '3Dカラー球ピッカー',
   'Hide Sliders Below Wheel': 'カラーサークル下のスライダーを隠す',
   'Show Sliders Below Wheel': 'カラーサークル下にスライダーを表示',

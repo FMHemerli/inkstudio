@@ -19,6 +19,7 @@ import {
   getEffectivePhysicalDpr,
 } from '../utils/interfaceScale';
 import { getEffectiveModifierKeysForTool } from '../utils/shortcutManager';
+import { useHeldCanvasAction } from '../utils/heldCanvasAction';
 import {
   CURSOR_PRO_OPTIONS_CHANGE_EVENT,
   CURSOR_PRO_OPTIONS_STORAGE_KEY,
@@ -699,6 +700,7 @@ export function useNativeEngineViewport({
   const lastRulerSyncSigRef = useRef<string>('');
   const lastPressureCurveSigRef = useRef<string>('');
 
+  const isCanvasKeyHeld = useHeldCanvasAction() !== 'none';
   const nativeStrokeOwned =
     nativeActive &&
     isWorkspaceVisible &&
@@ -1531,6 +1533,8 @@ export function useNativeEngineViewport({
       isZoomDragging ||
       isRotateModifier ||
       isResizingBrush ||
+      isCanvasKeyHeld ||
+      Boolean(isTipCursorTool && brushSettings.hideCursor) ||
       !isNativeStrokeTool(tool);
 
     void setNativeCursor({
@@ -1552,6 +1556,8 @@ export function useNativeEngineViewport({
     nativeActive,
     hasOpenDocument,
     tool,
+    isTipCursorTool,
+    brushSettings.hideCursor,
     brushSettings.size,
     thicknessRatio,
     thicknessVertical,
@@ -1569,6 +1575,7 @@ export function useNativeEngineViewport({
     isZoomDragging,
     isRotateModifier,
     isResizingBrush,
+    isCanvasKeyHeld,
   ]);
 
   // Sync interaction policy (tool classification, wheel mode, focus & modal guards)
@@ -1587,7 +1594,8 @@ export function useNativeEngineViewport({
 
     void setNativePolicy({
       activeTool: classifyNativeTool(tool),
-      nativeStrokeEnabled: nativeStrokeOwned && !isResizingBrush && !isEditingMovement,
+      nativeStrokeEnabled: 
+        nativeStrokeOwned && !isResizingBrush && !isCanvasKeyHeld && !isEditingMovement,
       wheelMode,
       textInputFocused,
       workspaceInteracting,
@@ -1601,6 +1609,7 @@ export function useNativeEngineViewport({
     tool,
     nativeStrokeOwned,
     isResizingBrush,
+    isCanvasKeyHeld,
     isEditingMovement,
     wheelModeRaw,
     modifierKeys,

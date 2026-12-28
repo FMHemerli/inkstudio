@@ -12,6 +12,7 @@ export const ES_COLOR: TranslationDictionary = {
   'Color Sliders': 'Deslizadores de color',
   '3D Sphere (Floating — click to dock)': 'Esfera 3D (flotante — clic para acoplar)',
   '3D Sphere (Docked — click to unpin & float)': 'Esfera 3D (acoplada — clic para desanclar y flotar)',
+  'OKLCH Disc (Munsell-style)': 'Disco OKLCH (estilo Munsell)',
   '3D Sphere Color Picker': 'Selector de color de esfera 3D',
   'Hide Sliders Below Wheel': 'Ocultar los deslizadores bajo la rueda',
   'Show Sliders Below Wheel': 'Mostrar los deslizadores bajo la rueda',

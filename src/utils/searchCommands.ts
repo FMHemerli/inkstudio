@@ -12,6 +12,7 @@ import {
   detectShortcutPlatform,
   getOsModifierDisplayName,
   getSubToolCommandId,
+  getBuiltinSubToolGroups,
   getSubToolGroupCommandId,
   parseShortcut,
   resolveCommandShortcut,
@@ -142,6 +143,7 @@ const MENU_ITEM_TO_SHORTCUT_ID: Record<string, string> = {
   'edit-paste': 'edit.paste',
   'edit-move-selection-layer': 'edit.moveSelectionToNewLayer',
   'edit-delete': 'edit.delete',
+  'edit-clear-layer': 'layer.clear',
   'edit-transform': 'edit.transform',
   'edit-puppet-warp': 'edit.puppetWarp',
   'edit-cage-transform': 'edit.cageTransform',
@@ -343,6 +345,7 @@ export function buildSearchCommandCatalog(params: BuildSearchCatalogParams): Sea
     'tool.eraser': ['erase', 'rub', 'clear'],
     'tool.pipette': ['color picker', 'sample', 'eyedropper', 'pipette'],
     'tool.liquify': ['warp', 'push', 'expand', 'pinch', 'twirl'],
+    'tool.move': ['drag', 'shift', 'position', 'layer move'],
     'tool.selectRect': ['marquee', 'box', 'rectangular', 'select'],
     'tool.selectLasso': ['freehand', 'selection', 'lasso'],
     'tool.selectWand': ['auto select', 'contiguous', 'magic', 'wand'],
@@ -680,19 +683,33 @@ export function buildSearchCommandCatalog(params: BuildSearchCatalogParams): Sea
     ALL_BUILTIN_BRUSH_SECTIONS.map((s) => [s.id, s.label])
   );
 
-  for (const group of customSubToolGroups) {
+  const subToolGroups = [
+    ...customSubToolGroups.map((g) => ({
+      id: g.id,
+      name: g.name,
+      englishName: g.name,
+      subtitle: t('Custom Group') as string | undefined,
+    })),
+    ...getBuiltinSubToolGroups(customBrushes).map((g) => ({
+      id: g.id,
+      name: td(g.label),
+      englishName: g.label,
+      subtitle: undefined,
+    })),
+  ];
+  for (const group of subToolGroups) {
     const cmdId = getSubToolGroupCommandId(group.id);
     entries.push({
       id: cmdId,
       label: t('Group: {name}', { name: group.name }),
-      englishLabel: `Group: ${group.name}`,
+      englishLabel: `Group: ${group.englishName}`,
       category: subToolCategory,
       englishCategory: 'Sub Tool',
       kind: 'subtool',
       shortcut: getShortcut(cmdId) || undefined,
       shortcutCommandId: cmdId,
-      subtitle: t('Custom Group'),
-      keywords: [group.name, 'brush group', 'sub tool group'],
+      subtitle: group.subtitle,
+      keywords: [group.englishName, 'brush group', 'sub tool group'],
       execute: () => {
         const res = activateSubToolGroup(group.id, customBrushes);
         if (res) {

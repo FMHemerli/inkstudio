@@ -4,6 +4,7 @@ import {
   ActiveDecorationSubToolTab,
   ActiveSubToolGroupTab,
   BrushGroupOverridesMap,
+  BuiltinGroupLastActiveMap,
   BuiltinGroupOrdersMap,
   BuiltinTargetGroupId,
   CustomSubToolGroup,
@@ -25,6 +26,7 @@ export interface SubToolGroupStoreState {
   activeDecorationTab: ActiveDecorationSubToolTab;
   brushGroupOverrides: BrushGroupOverridesMap;
   builtinGroupOrders: BuiltinGroupOrdersMap;
+  builtinGroupLastActive: BuiltinGroupLastActiveMap;
 }
 
 const createInitialSubToolGroupState = (): SubToolGroupStoreState => {
@@ -35,6 +37,7 @@ const createInitialSubToolGroupState = (): SubToolGroupStoreState => {
     activeDecorationTab: loaded.activeDecorationTab ?? 'all',
     brushGroupOverrides: loaded.brushGroupOverrides ?? {},
     builtinGroupOrders: loaded.builtinGroupOrders ?? {},
+    builtinGroupLastActive: loaded.builtinGroupLastActive ?? {},
   };
 };
 
@@ -51,6 +54,7 @@ function persistCurrentState(): void {
     activeDecorationTab: s.activeDecorationTab,
     brushGroupOverrides: s.brushGroupOverrides,
     builtinGroupOrders: s.builtinGroupOrders,
+    builtinGroupLastActive: s.builtinGroupLastActive,
   });
 }
 
@@ -456,7 +460,16 @@ export const subToolGroupStoreActions = {
     if (!norm) return;
     const state = useSubToolGroupStore.getState();
     const owner = state.groups.find((g) => Array.isArray(g.brushIds) && g.brushIds.includes(norm));
-    if (!owner || owner.lastActiveBrushId === norm) return;
+    if (!owner) {
+      const groupId = state.brushGroupOverrides[norm] ?? getFactoryGroupIdForBrush(norm);
+      if (state.builtinGroupLastActive[groupId] === norm) return;
+      useSubToolGroupStore.setState({
+        builtinGroupLastActive: { ...state.builtinGroupLastActive, [groupId]: norm },
+      });
+      persistCurrentState();
+      return;
+    }
+    if (owner.lastActiveBrushId === norm) return;
     useSubToolGroupStore.setState({
       groups: state.groups.map((g) =>
         g.id === owner.id ? { ...g, lastActiveBrushId: norm } : g
@@ -473,6 +486,7 @@ export const subToolGroupStoreActions = {
       activeDecorationTab: loaded.activeDecorationTab ?? 'all',
       brushGroupOverrides: loaded.brushGroupOverrides ?? {},
       builtinGroupOrders: loaded.builtinGroupOrders ?? {},
+      builtinGroupLastActive: loaded.builtinGroupLastActive ?? {},
     });
   },
 
@@ -483,6 +497,7 @@ export const subToolGroupStoreActions = {
       activeDecorationTab: 'all',
       brushGroupOverrides: {},
       builtinGroupOrders: {},
+      builtinGroupLastActive: {},
     });
     persistCurrentState();
   },

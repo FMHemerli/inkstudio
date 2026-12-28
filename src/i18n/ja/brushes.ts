@@ -981,8 +981,8 @@ export const JA_BRUSHES: TranslationDictionary = {
     'ここにブラシをCtrl+ドラッグして「{label}」に追加',
   'Show all Sub Tool groups': 'すべてのサブツールグループを表示',
   'Show all Decoration sub tools': 'すべてのデコレーションサブツールを表示',
-  '{label} sub tools — Ctrl+drag any brush here to move it into {label}':
-    '{label}のサブツール — ブラシをCtrl+ドラッグして「{label}」に移動',
+  '{label} sub tools{shortcut} — Ctrl+drag any brush here to move it into {label}, right-click to set a shortcut':
+    '{label}のサブツール{shortcut} — ブラシをCtrl+ドラッグして「{label}」に移動、右クリックでショートカットを設定',
   '{label} decoration brushes — Ctrl+drag any brush here to move it into {label}':
     '{label}のデコレーションブラシ — ブラシをCtrl+ドラッグして「{label}」に移動',
   'Imported & custom brushes — Ctrl+drag any brush here to move it into Imported':
@@ -1297,6 +1297,9 @@ export const JA_BRUSHES: TranslationDictionary = {
     '描画方向に合わせてブラシカーソルを回転表示します',
   'Rotate the brush cursor silhouette as you move to track brush direction':
     'ブラシの進行方向に合わせてカーソル輪郭を回転表示します',
+  'Hide cursor': 'カーソルを隠す',
+  'Show no cursor over the canvas with this brush. Useful on screen tablets':
+    'このブラシの使用中はキャンバス上にカーソルを表示しません。液晶タブレットに便利です',
   'Flip Horizontal': '左右反転',
   'Flip Vertical': '上下反転',
   'Flip H': '左右反転',

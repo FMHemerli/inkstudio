@@ -291,6 +291,10 @@ export const JA_COMMON: TranslationDictionary = {
   'Copied selection to new layer': '選択範囲を新規レイヤーにコピーしました',
   'Select a layer to transform': '変形するレイヤーを選択してください',
   'Nothing to transform on selected layer': '選択中のレイヤーに変形できる内容がありません',
+  'Nothing to move on this layer': 'このレイヤーに移動できる内容がありません',
+  'Select a layer to move': '移動するレイヤーを選択してください',
+  'Drag to move the layer, or only the selected pixels · Shift: straight line · Esc: put back':
+    'ドラッグでレイヤー（選択範囲がある場合はその部分のみ）を移動 · Shift: 直線移動 · Esc: 元に戻す',
   'Mesh, Puppet and Cage warps need the graphics card (DirectX 12). In CPU Compatibility Mode use Free Transform or Perspective.': 'メッシュ変形・パペットワープ・ケージ変形にはグラフィックカード（DirectX 12）が必要です。CPU互換モードでは自由変形またはパースを使用してください。',
   'Mesh, Puppet and Cage warps need the graphics card (Vulkan). In CPU Compatibility Mode use Free Transform or Perspective.': 'メッシュ変形・パペットワープ・ケージ変形にはグラフィックカード（Vulkan）が必要です。CPU互換モードでは自由変形またはパースを使用してください。',
   'Initializing Vulkan graphics engine...': 'Vulkanグラフィックエンジンを初期化しています...',

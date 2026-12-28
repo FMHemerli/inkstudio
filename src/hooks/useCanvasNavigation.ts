@@ -7,6 +7,7 @@ import {
   resolveHeldKeyModifierAction,
 } from '../utils/shortcutManager';
 import { dispatchActionToast } from '../utils/nativeEngineBridge';
+import { useHeldCanvasAction } from '../utils/heldCanvasAction';
 import { t } from '../i18n';
 import { isWorkspaceInteractionActive } from '../utils/workspacePointerGuard';
 import { recoveryService } from '../services/recoveryService';
@@ -3081,6 +3082,8 @@ export function useCanvasNavigation({
     ]
   );
 
+  // Read inside the call below, subscribed here so that it is read again
+  useHeldCanvasAction();
   const activeHeldModifierAction = resolveHeldKeyModifierAction(
     { ctrl: isCtrlDown, shift: isShiftDown, alt: isAltDown, space: isSpaceDown },
     useUiStore.getState().appSettings.modifierKeys

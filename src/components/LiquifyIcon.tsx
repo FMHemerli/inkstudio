@@ -14,7 +14,7 @@ const LiquifyLine: React.FC<LiquifyIconProps> = ({ className }) => {
       strokeWidth="1.8"
       strokeLinecap="round"
       strokeLinejoin="round"
-      className={className}
+      className={`ui-icon ${className}`}
     >
       <rect x="3" y="3" width="18" height="18" rx="4" />
       <path d="M3 13.5c4.5 2.5 10.5 2.5 18 0" />

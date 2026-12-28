@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   ChevronDown,
   ChevronRight,
+  Move,
   Scaling,
   Maximize2,
   Minimize2,
@@ -2457,6 +2458,21 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
         );
       }
 
+      if (currentTool === 'move') {
+        return (
+          <div className="p-2.5 space-y-2.5 overflow-y-auto flex-1">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-ui-primary">
+              <Move className="w-3.5 h-3.5 text-ui-accent" />
+              <span>{t('Move Tool')}</span>
+            </div>
+            <FreeTransformButton onClick={onTransformSelection} />
+            <p className="text-[10px] text-ui-muted leading-relaxed">
+              {t('Drag to move the layer, or only the selected pixels · Shift: straight line · Esc: put back')}
+            </p>
+          </div>
+        );
+      }
+
       if (currentTool === 'transform') {
         return (
           <div className="p-2.5 space-y-2.5 overflow-y-auto flex-1">
@@ -3049,6 +3065,14 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
               onChange={(checked) =>
                 handleUpdateBrushSettings({ rotateCursor: checked })
               }
+            />
+            <ToggleSwitch
+              size="xs"
+              data-testid="brush-hide-cursor-toggle"
+              label={t('Hide cursor')}
+              title={t('Show no cursor over the canvas with this brush. Useful on screen tablets')}
+              checked={Boolean(brushSettings.hideCursor)}
+              onChange={(checked) => handleUpdateBrushSettings({ hideCursor: checked })}
             />
             <div className="grid grid-cols-2 gap-1.5">
               <div className="space-y-0.5">

@@ -8,6 +8,7 @@ import {
   PaintRoller,
   Paintbrush,
   Pipette,
+  Move,
   Scaling,
   Shapes,
 } from '../../icons';
@@ -85,6 +86,7 @@ export const FocusToolRail: React.FC<FocusToolRailProps> = React.memo(
       { id: 'retouch', label: t('Retouch (S)'), icon: <Droplets className="w-3.5 h-3.5" /> },
       { id: 'shape', label: t('Shapes (U)'), icon: <Shapes className="w-3.5 h-3.5" /> },
       { id: 'pen', label: t('Bézier Pen (P)'), icon: <Feather className="w-3.5 h-3.5" /> },
+      { id: 'move', label: t('Move (V)'), icon: <Move className="w-3.5 h-3.5" /> },
       {
         id: 'transform',
         label: t('Transform (Ctrl+T)'),

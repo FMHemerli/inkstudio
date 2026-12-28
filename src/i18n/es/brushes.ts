@@ -981,8 +981,8 @@ export const ES_BRUSHES: TranslationDictionary = {
     'Arrastra con Ctrl un pincel aquí para añadirlo a {label}',
   'Show all Sub Tool groups': 'Mostrar todos los grupos de subherramientas',
   'Show all Decoration sub tools': 'Mostrar todas las subherramientas de decoración',
-  '{label} sub tools — Ctrl+drag any brush here to move it into {label}':
-    'Subherramientas de {label}: arrastra con Ctrl un pincel aquí para moverlo a {label}',
+  '{label} sub tools{shortcut} — Ctrl+drag any brush here to move it into {label}, right-click to set a shortcut':
+    'Subherramientas de {label}{shortcut}: arrastra con Ctrl un pincel aquí para moverlo a {label}, o haz clic derecho para definir un atajo',
   '{label} decoration brushes — Ctrl+drag any brush here to move it into {label}':
     'Pinceles de decoración de {label}: arrastra con Ctrl un pincel aquí para moverlo a {label}',
   'Imported & custom brushes — Ctrl+drag any brush here to move it into Imported':
@@ -1298,6 +1298,9 @@ export const ES_BRUSHES: TranslationDictionary = {
     'Gira la vista previa del cursor del pincel para seguir la dirección del trazo',
   'Rotate the brush cursor silhouette as you move to track brush direction':
     'Gira la silueta del cursor del pincel al moverte para seguir la dirección del trazo',
+  'Hide cursor': 'Ocultar el cursor',
+  'Show no cursor over the canvas with this brush. Useful on screen tablets':
+    'No muestra ningún cursor sobre el lienzo con este pincel. Útil en tabletas con pantalla',
   'Flip Horizontal': 'Voltear horizontalmente',
   'Flip Vertical': 'Voltear verticalmente',
   'Flip H': 'Voltear H',

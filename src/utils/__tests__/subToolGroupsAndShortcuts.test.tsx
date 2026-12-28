@@ -747,6 +747,35 @@ describe('Custom SubTool Groups (CSP-style) & Instrument Navigation', () => {
     expect(directOpen?.activatedBrushName).toBe('Hero Ink');
   });
 
+  it('built-in groups take a shortcut and reopen with their last used brush', () => {
+    const ids = buildSubToolShortcutCommands([], []).map((c) => c.id);
+    for (const id of ['pen', 'sketch', 'brush', 'blend', 'natural-paint', 'eraser']) {
+      expect(ids).toContain(getSubToolGroupCommandId(id));
+    }
+    // Imported is offered once there is an imported brush
+    expect(ids).not.toContain(getSubToolGroupCommandId('custom'));
+    const imported = createSampleCustomBrush('inkb-one', 'One');
+    expect(buildSubToolShortcutCommands([imported], []).map((c) => c.id)).toContain(
+      getSubToolGroupCommandId('custom')
+    );
+
+    const penIds = getOrderedSubToolIdsForTab('pen', [], [], {}, {});
+    activateSubToolPreset(penIds[2], []);
+    activateSubToolGroup('blend', []);
+    expect(useToolStore.getState().activePresetId).not.toBe(penIds[2]);
+    expect(activateSubToolGroup('pen', [])?.groupId).toBe('pen');
+    expect(useToolStore.getState().activePresetId).toBe(penIds[2]);
+
+    // Kept after a restart
+    subToolGroupStoreActions.reloadFromStorage();
+    expect(useSubToolGroupStore.getState().builtinGroupLastActive.pen).toBe(penIds[2]);
+
+    // A brush moved out of the group is no longer opened by it
+    subToolGroupStoreActions.moveBrushToGroup(penIds[2], 'sketch');
+    activateSubToolGroup('pen', []);
+    expect(useToolStore.getState().activePresetId).toBe(penIds[0]);
+  });
+
   it('builds dynamic subtool & group commands, detects conflicts, and supports spring-loaded subtool holds', () => {
     const customBrush = createSampleCustomBrush('inkb-manga-pen', 'Manga Fineliner');
     const group = subToolGroupStoreActions.createGroup({

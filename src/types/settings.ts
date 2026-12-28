@@ -13,6 +13,7 @@ import {
   DEFAULT_INTERFACE_SCALE,
   clampInterfaceScale,
 } from '../utils/interfaceScale';
+import { DEFAULT_ICON_SCALE, clampIconScale } from '../utils/iconScale';
 import {
   AppLanguage,
   DEFAULT_APP_LANGUAGE,
@@ -240,6 +241,8 @@ export type StartupMode = 'home' | 'new-canvas' | 'workspace';
 export type QuickPaletteColorMode = 'recent' | 'custom';
 
 export interface QuickPaletteConfig {
+  /** The brushes of the Quick Brush Panel, or the group of the current brush if it is empty */
+  showBrushes: boolean;
   showColors: boolean;
   colorMode: QuickPaletteColorMode;
   customColors: string[];
@@ -264,6 +267,7 @@ export const DEFAULT_QUICK_PALETTE_CUSTOM_COLORS: readonly string[] = [
 ];
 
 export const DEFAULT_QUICK_PALETTE_CONFIG: QuickPaletteConfig = {
+  showBrushes: true,
   showColors: true,
   colorMode: 'recent',
   customColors: [...DEFAULT_QUICK_PALETTE_CUSTOM_COLORS],
@@ -285,6 +289,8 @@ export interface AppSettings {
   uiTone?: 'slate' | 'oled' | 'charcoal';
   appearance: AppearanceConfig;
   interfaceScale: number;
+  /** Percent, on top of interfaceScale */
+  iconScale: number;
   showCheckerboard: boolean;
   showCanvasShadow: boolean;
   /** Marching ants around the selection */
@@ -366,6 +372,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   uiTone: 'charcoal',
   appearance: { ...DEFAULT_APPEARANCE_CONFIG },
   interfaceScale: DEFAULT_INTERFACE_SCALE,
+  iconScale: DEFAULT_ICON_SCALE,
   showCheckerboard: true,
   showCanvasShadow: false,
   showSelectionOutline: true,
@@ -466,6 +473,8 @@ export function sanitizeQuickPaletteConfig(raw: unknown): QuickPaletteConfig {
   };
   if (!raw || typeof raw !== 'object') return defaults;
   const obj = raw as Record<string, unknown>;
+  const showBrushes =
+    typeof obj.showBrushes === 'boolean' ? obj.showBrushes : defaults.showBrushes;
   const showColors =
     typeof obj.showColors === 'boolean' ? obj.showColors : defaults.showColors;
   const colorMode: QuickPaletteColorMode =
@@ -511,6 +520,7 @@ export function sanitizeQuickPaletteConfig(raw: unknown): QuickPaletteConfig {
   }
 
   return {
+    showBrushes,
     showColors,
     colorMode,
     customColors,
@@ -864,6 +874,7 @@ export function loadAppSettings(): AppSettings {
         uiTone: validTone,
         appearance: validAppearance,
         interfaceScale: validInterfaceScale,
+        iconScale: clampIconScale(parsed.iconScale),
         defaultWidth: validDefaultWidth,
         defaultHeight: validDefaultHeight,
         defaultDpi: validDefaultDpi,

@@ -366,6 +366,7 @@ export interface BrushPersistentSettings {
   customTipAngleDynamics?: CspAngleDynamicsMode;
   customTipRotationRandomScale?: number;
   rotateCursor?: boolean;
+  hideCursor?: boolean;
   colorMixing?: boolean;
   perceptualMixing?: boolean;
   amountOfPaint?: number;
@@ -484,6 +485,7 @@ export const NEUTRAL_BRUSH_DEFAULTS: Partial<BrushSettings> = {
   customTipAngleDynamics: 'none',
   customTipRotationRandomScale: 0,
   rotateCursor: undefined,
+  hideCursor: undefined,
   isColorTip: false,
   isDualToneTip: false,
   subTips: undefined,
@@ -806,6 +808,7 @@ const PERSISTENT_KEYS: (keyof BrushPersistentSettings)[] = [
   'customTipAngleDynamics',
   'customTipRotationRandomScale',
   'rotateCursor',
+  'hideCursor',
   'colorMixing',
   'perceptualMixing',
   'amountOfPaint',

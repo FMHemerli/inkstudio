@@ -790,7 +790,12 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
       y: number;
     } | null>(null);
 
-    const [importedMenu, setImportedMenu] = useState<{ x: number; y: number } | null>(null);
+    const [sectionMenu, setSectionMenu] = useState<{
+      id: string;
+      label: string;
+      x: number;
+      y: number;
+    } | null>(null);
 
     const [shortcutModalTarget, setShortcutModalTarget] = useState<{
       commandId: string;
@@ -809,11 +814,11 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
     // Moves a menu up until its last entry is inside the window
     useLayoutEffect(() => {
       const menu = contextMenuRef.current;
-      const y = (brushContextMenu ?? groupContextMenu ?? importedMenu)?.y;
+      const y = (brushContextMenu ?? groupContextMenu ?? sectionMenu)?.y;
       if (!menu || y === undefined) return;
       const lowest = window.innerHeight - menu.getBoundingClientRect().height - 8;
       menu.style.top = `${Math.max(40, Math.min(lowest, y))}px`;
-    }, [brushContextMenu, groupContextMenu, importedMenu]);
+    }, [brushContextMenu, groupContextMenu, sectionMenu]);
 
     // Keep latest data accessible inside window pointer drag listeners
     const customGroupsRef = useRef(customGroups);
@@ -823,19 +828,19 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
 
     // Close context menus on outside click or Escape
     useEffect(() => {
-      if (!brushContextMenu && !groupContextMenu && !importedMenu) return;
+      if (!brushContextMenu && !groupContextMenu && !sectionMenu) return;
       const handleOutside = (e: MouseEvent) => {
         if (contextMenuRef.current?.contains(e.target as Node)) return;
         setBrushContextMenu(null);
         setGroupContextMenu(null);
-        setImportedMenu(null);
+        setSectionMenu(null);
       };
       const handleKey = (e: KeyboardEvent) => {
         if (isImeComposing(e)) return;
         if (e.key === 'Escape') {
           setBrushContextMenu(null);
           setGroupContextMenu(null);
-          setImportedMenu(null);
+          setSectionMenu(null);
         }
       };
       window.addEventListener('mousedown', handleOutside);
@@ -844,7 +849,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
         window.removeEventListener('mousedown', handleOutside);
         window.removeEventListener('keydown', handleKey);
       };
-    }, [brushContextMenu, groupContextMenu, importedMenu]);
+    }, [brushContextMenu, groupContextMenu, sectionMenu]);
 
     const brushCustomGroups = useMemo(
       () => customGroups.filter((g) => !isDecorationCustomGroup(g)),
@@ -1487,7 +1492,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
       e.preventDefault();
       e.stopPropagation();
       setGroupContextMenu(null);
-      setImportedMenu(null);
+      setSectionMenu(null);
       setBrushContextMenu({
         presetId,
         name,
@@ -1502,7 +1507,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
       e.preventDefault();
       e.stopPropagation();
       setBrushContextMenu(null);
-      setImportedMenu(null);
+      setSectionMenu(null);
       setGroupContextMenu({
         group,
         index,
@@ -1511,12 +1516,12 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
       });
     };
 
-    const openImportedMenu = (e: React.MouseEvent) => {
+    const openSectionMenu = (e: React.MouseEvent, id: string, label: string) => {
       e.preventDefault();
       e.stopPropagation();
       setBrushContextMenu(null);
       setGroupContextMenu(null);
-      setImportedMenu({ x: besidePointer(e.clientX), y: e.clientY });
+      setSectionMenu({ id, label, x: besidePointer(e.clientX), y: e.clientY });
     };
 
     const activePointerDragCleanupRef = useRef<(() => void) | null>(null);
@@ -1533,7 +1538,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
     useEffect(() => {
       notifyOccludersDirty();
       return () => notifyOccludersDirty();
-    }, [Boolean(brushContextMenu), Boolean(groupContextMenu), Boolean(importedMenu)]);
+    }, [Boolean(brushContextMenu), Boolean(groupContextMenu), Boolean(sectionMenu)]);
 
     const isPicking = pickedIds !== null;
     useEffect(() => {
@@ -3322,6 +3327,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
               activeBrushDrag?.target?.kind === 'group-tab' &&
               activeBrushDrag.target.groupId === sec.id;
             const secLabel = td(sec.label);
+            const secShortcut = shortcuts[getSubToolGroupCommandId(sec.id)];
             return (
               <button
                 key={sec.id}
@@ -3330,9 +3336,14 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
                 data-active-tab={isTabActive}
                 data-subtool-drop-tab={sec.id}
                 onClick={() => subToolGroupStoreActions.setActiveTab(sec.id)}
-                title={t('{label} sub tools — Ctrl+drag any brush here to move it into {label}', {
-                  label: secLabel,
-                })}
+                onContextMenu={(e) => openSectionMenu(e, sec.id, sec.label)}
+                title={t(
+                  '{label} sub tools{shortcut} — Ctrl+drag any brush here to move it into {label}, right-click to set a shortcut',
+                  {
+                    label: secLabel,
+                    shortcut: secShortcut ? ` (${formatShortcutLabel(secShortcut)})` : '',
+                  }
+                )}
                 className={`relative h-5 px-1.5 rounded-ui-xs text-[10px] shrink-0 transition-colors cursor-pointer border ${
                   isBrushDropOver
                     ? 'bg-ui-accent-subtle text-ui-accent border-ui-accent ring-1 ring-ui-accent'
@@ -3356,7 +3367,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
               data-active-tab={effectiveActiveTab === 'custom'}
               data-subtool-drop-tab="custom"
               onClick={() => subToolGroupStoreActions.setActiveTab('custom')}
-              onContextMenu={openImportedMenu}
+              onContextMenu={(e) => openSectionMenu(e, 'custom', 'Imported')}
               title={t('Imported & custom brushes — Ctrl+drag any brush here to move it into Imported')}
               className={`relative h-5 px-1.5 rounded-ui-xs text-[10px] shrink-0 transition-colors cursor-pointer border ${
                 activeBrushDrag?.target?.kind === 'group-tab' &&
@@ -3588,6 +3599,11 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
                     <button
                       type="button"
                       onClick={() => toggleSection(section.id)}
+                      onContextMenu={
+                        isDecorationMode
+                          ? undefined
+                          : (e) => openSectionMenu(e, section.id, section.label)
+                      }
                       className={`w-full flex items-center justify-between gap-1 px-1 select-none cursor-pointer ${
                         brushListStyle === 'tips'
                           ? 'pointer-coarse:py-1 text-[11px] leading-[15px] text-ui-secondary hover:text-ui-primary rounded-ui-xs hover:bg-ui-control-hover/40'
@@ -3691,6 +3707,11 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
                     <button
                       type="button"
                       onClick={() => toggleSection(section.id)}
+                      onContextMenu={
+                        isDecorationMode
+                          ? undefined
+                          : (e) => openSectionMenu(e, section.id, section.label)
+                      }
                       className={`w-full flex items-center justify-between gap-1 px-1 select-none cursor-pointer ${
                         brushListStyle === 'tips'
                           ? 'pointer-coarse:py-1 text-[11px] leading-[15px] text-ui-secondary hover:text-ui-primary rounded-ui-xs hover:bg-ui-control-hover/40'
@@ -3760,7 +3781,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
                       onClick={() =>
                         effectiveActiveTab === 'all' ? toggleSection('custom') : undefined
                       }
-                      onContextMenu={openImportedMenu}
+                      onContextMenu={(e) => openSectionMenu(e, 'custom', 'Imported')}
                       className={`flex-1 min-w-0 flex items-center justify-between gap-1 px-1 select-none cursor-pointer ${
                         brushListStyle === 'tips'
                           ? 'pointer-coarse:py-1 text-[11px] leading-[15px] text-ui-secondary hover:text-ui-primary rounded-ui-xs hover:bg-ui-control-hover/40'
@@ -3790,7 +3811,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
                     <button
                       type="button"
                       data-testid="subtool-imported-menu-btn"
-                      onClick={openImportedMenu}
+                      onClick={(e) => openSectionMenu(e, 'custom', 'Imported')}
                       title={t('Options for "{name}"', { name: t('Imported') })}
                       className="p-0.5 rounded-ui-xs text-ui-muted hover:text-ui-primary hover:bg-ui-control-hover cursor-pointer shrink-0"
                     >
@@ -4391,40 +4412,70 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
             document.body
           )}
 
-        {/* Portaled Imported Section Menu */}
-        {importedMenu &&
+        {/* Portaled Built-in / Imported Section Menu */}
+        {sectionMenu &&
           typeof document !== 'undefined' &&
           createPortal(
             <div
               ref={contextMenuRef}
-              data-testid="subtool-imported-context-menu"
+              data-testid={
+                sectionMenu.id === 'custom'
+                  ? 'subtool-imported-context-menu'
+                  : 'subtool-section-context-menu'
+              }
               data-native-occluder="true"
               style={{
                 position: 'fixed',
-                left: importedMenu.x,
-                top: importedMenu.y,
+                left: sectionMenu.x,
+                top: sectionMenu.y,
                 zIndex: 1000,
               }}
               onPointerDown={(e) => e.stopPropagation()}
               className="w-52 max-h-[80vh] overflow-y-auto rounded-ui-md bg-ui-elevated border border-ui-default shadow-ui-popover p-1 text-[11px] text-ui-primary select-none"
             >
               <div className="px-2 py-0.5 text-[10px] text-ui-muted truncate font-medium">
-                {t('Group: {name}', { name: t('Imported') })}
+                {t('Group: {name}', { name: td(sectionMenu.label) })}
               </div>
               <div className="my-0.5 border-t border-ui-subtle" />
               <button
                 type="button"
-                data-testid="subtool-imported-ctx-delete-all"
-                disabled={!importedMemberIds.some((id) => customById.has(id))}
+                data-testid="subtool-section-ctx-shortcut"
                 onClick={() => {
-                  setImportedMenu(null);
-                  void handleDeleteImportedBrushes();
+                  const { id, label } = sectionMenu;
+                  setSectionMenu(null);
+                  setShortcutModalTarget({
+                    commandId: getSubToolGroupCommandId(id),
+                    label: t('Group: {name}', { name: td(label) }),
+                    kind: 'group',
+                  });
                 }}
-                className="w-full flex items-center gap-1.5 px-2 py-1 rounded-ui-sm hover:bg-ui-danger/15 text-ui-danger disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer text-left"
+                className="w-full flex items-center justify-between gap-1.5 px-2 py-1 rounded-ui-sm hover:bg-ui-control-hover cursor-pointer text-left"
               >
-                <Trash2 className="w-3 h-3" />
-                <span>{t('Delete All Imported Brushes')}</span>
+                <span className="flex items-center gap-1.5">
+                  <Keyboard className="w-3 h-3 text-ui-accent" />
+                  <span>{t('Set Shortcut...')}</span>
+                </span>
+                {shortcuts[getSubToolGroupCommandId(sectionMenu.id)] && (
+                  <span className="text-[9px] font-ui-mono text-ui-muted">
+                    {formatShortcutLabel(shortcuts[getSubToolGroupCommandId(sectionMenu.id)])}
+                  </span>
+                )}
               </button>
+              {sectionMenu.id === 'custom' && (
+                <button
+                  type="button"
+                  data-testid="subtool-imported-ctx-delete-all"
+                  disabled={!importedMemberIds.some((id) => customById.has(id))}
+                  onClick={() => {
+                    setSectionMenu(null);
+                    void handleDeleteImportedBrushes();
+                  }}
+                  className="w-full flex items-center gap-1.5 px-2 py-1 rounded-ui-sm hover:bg-ui-danger/15 text-ui-danger disabled:opacity-35 disabled:cursor-not-allowed cursor-pointer text-left"
+                >
+                  <Trash2 className="w-3 h-3" />
+                  <span>{t('Delete All Imported Brushes')}</span>
+                </button>
+              )}
             </div>,
             document.body
           )}

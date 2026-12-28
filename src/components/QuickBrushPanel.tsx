@@ -116,7 +116,7 @@ const GripDotsIcon: React.FC<{ orientation: 'vertical' | 'horizontal'; locked: b
 };
 
 /** Crisp theme-adaptive brush tip dab thumbnail matching the quick-brush aesthetic */
-const BrushTipThumbnail: React.FC<{
+export const BrushTipThumbnail: React.FC<{
   brush: ResolvedQuickBrush;
   size: number;
   isLightScheme: boolean;

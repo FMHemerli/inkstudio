@@ -292,6 +292,7 @@ export function useCanvasEffects({
 
   const shouldHideCursorRing =
     Boolean(nativeCanvasActive && isNativeStrokeTool(tool)) ||
+    Boolean(isBrushOrEraser && brushSettings.hideCursor) ||
     isResizeCanvasModalOpen ||
     isSpaceDown ||
     isPanning ||

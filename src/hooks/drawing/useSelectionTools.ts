@@ -58,6 +58,7 @@ import {
 import { documentStoreActions, toolStoreActions, useDocumentStore, useToolStore } from '../../stores';
 import { resolveSelectionCombineMode } from '../../utils/toolParams';
 import { multiplayerService } from '../../services/multiplayerService';
+import { whenLayerMoveIsDone } from '../../utils/layerMoveDrag';
 import { t } from '../../i18n';
 import { meshWarpNeedsGpuMessage } from '../../utils/nativeGpuApi';
 import { PushHistoryStepFn } from './types';
@@ -318,6 +319,13 @@ function getCombineMode(
 /** A transform copies the pixels, so a text on its way to Rust has to be there first. */
 const whenTextIsStored = (before: Promise<unknown> | null) =>
   Promise.all([before, whenNativeVectorRasterIdle()]);
+
+/** What a transform has to wait for before it reads the layer. `null` when it can begin at once. */
+const whenLayerIsReady = (floating: Promise<unknown> | null, hasText: boolean) => {
+  const move = whenLayerMoveIsDone();
+  const before = move ? Promise.all([move, floating]) : floating;
+  return hasText ? whenTextIsStored(before) : before;
+};
 
 export function useSelectionTools({
   dimensions,
@@ -742,7 +750,7 @@ export function useSelectionTools({
 
       // Transform reads the layer, which has a hole where a floating selection was lifted.
       const floating = selection?.floating ? handleCommitFloatingSelection() : null;
-      const ready = text ? whenTextIsStored(floating) : floating;
+      const ready = whenLayerIsReady(floating, Boolean(text));
       const begin = () => nativeTransformBegin(mode, targets);
       void (ready ? ready.then(begin) : begin())
         .then((snap) => {
@@ -791,7 +799,7 @@ export function useSelectionTools({
       const ignoreSelection = opts?.ignoreSelection ?? true;
       const hasSel = ignoreSelection ? false : Boolean(selection);
       const floating = selection?.floating ? handleCommitFloatingSelection() : null;
-      const ready = text ? whenTextIsStored(floating) : floating;
+      const ready = whenLayerIsReady(floating, Boolean(text));
       const begin = () => nativeTransformBegin(mode, [layerId], ignoreSelection);
       void (ready ? ready.then(begin) : begin())
         .then((snap) => {
@@ -849,6 +857,7 @@ export function useSelectionTools({
         if (selection?.floating) {
           await handleCommitFloatingSelection();
         }
+        await whenLayerMoveIsDone();
         const snap = await nativeTransformBegin('affine', targets);
         if (!snap || !snap.active) {
           showToast(t('Nothing to transform on selected layer'));

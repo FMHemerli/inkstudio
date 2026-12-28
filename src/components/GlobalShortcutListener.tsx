@@ -11,6 +11,7 @@ import {
   usesFillBrush,
 } from '../types/editor';
 import { ModifierAction } from '../types/settings';
+import { holdCanvasAction, releaseCanvasAction } from '../utils/heldCanvasAction';
 import { createDefaultAnimationTimeline } from '../utils/animationEngine';
 import { createDefaultPerspectiveRuler } from '../utils/perspectiveMath';
 import {
@@ -144,6 +145,9 @@ export interface GlobalShortcutListenerProps {
 
 const TRANSFORM_ALLOWED_SHORTCUT_IDS = new Set<string>([
   'edit.undo',
+  'view.holdPan',
+  'view.holdRotate',
+  'view.holdZoom',
   'view.zoomIn',
   'view.zoomOut',
   'view.resetZoom',
@@ -182,6 +186,7 @@ const NON_REPEATABLE_COMMANDS = new Set<string>([
   'layer.toggleLock',
   'layer.toggleVisibility',
   'layer.selectPixels',
+  'layer.clear',
   'layer.mergeDown',
   'layer.mergeVisibleToNew',
   'edit.flipLayerHorizontal',
@@ -571,6 +576,11 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
         'layer.selectPixels': () => {
           if (propsRef.current.hasOpenDocument) propsRef.current.handleSelectLayerPixels?.();
         },
+        'layer.clear': () => {
+          const p = propsRef.current;
+          if (!p.hasOpenDocument || p.transformSession?.active) return;
+          p.handleClearActiveLayer?.();
+        },
         'layer.delete': () => {
           const p = propsRef.current;
           if (!p.hasOpenDocument || p.transformSession?.active) return;
@@ -832,6 +842,15 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
           }
         }
 
+        if (matched.holdAction) {
+          preventDefault?.();
+          if (!e.repeat && p.hasOpenDocument && !p.isDrawingRef.current && !uiState.isDrawing) {
+            clearModHold();
+            holdCanvasAction(e.code || matched.id, matched.holdAction);
+          }
+          return true;
+        }
+
         // Direct SubTool shortcut (with spring-loaded hold-to-revert support)
         if (matched.subToolPresetId) {
           if (e.repeat) return true;
@@ -1023,6 +1042,9 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
       };
 
       const handleKeyUp = (e: KeyboardEvent) => {
+        // macOS sends no keyup for a key let go while Cmd is down
+        releaseCanvasAction(e.key === 'Meta' ? undefined : e.code);
+
         // 1. Release spring-loaded tool & subtool holds (> 250ms or used while held)
         const curToolState = useToolStore.getState();
         const restored = springControllerRef.current.handleKeyUp(e.code, curToolState.tool);
@@ -1077,6 +1099,7 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
       };
 
       const handleWindowBlur = () => {
+        releaseCanvasAction();
         const curToolState = useToolStore.getState();
         const restored = springControllerRef.current.cancel(curToolState.tool);
         if (restored) {
@@ -1106,6 +1129,7 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
           uiState.isLoadingFile ||
           useStudio3DStore.getState().isTheaterOpen;
         if (ev.phase === 'keyup') {
+          releaseCanvasAction(ev.code);
           const curToolState = useToolStore.getState();
           const restored = springControllerRef.current.handleKeyUp(ev.code, curToolState.tool);
           if (restored) toolStoreActions.selectTool(restored);
@@ -1129,6 +1153,7 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
       window.addEventListener('blur', handleWindowBlur);
       document.addEventListener('visibilitychange', handleVisibilityChange);
       return () => {
+        releaseCanvasAction();
         unsubNativeOsHotkeys();
         window.removeEventListener('keydown', handleKeyDown);
         window.removeEventListener('keyup', handleKeyUp, true);

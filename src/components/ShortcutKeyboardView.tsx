@@ -25,6 +25,7 @@ import {
   Maximize2,
   Minimize2,
   MousePointer2,
+  Move,
   PaintBucket,
   PaintRoller,
   Paintbrush,
@@ -122,6 +123,8 @@ function getCommandIcon(cmd: CommandDefinition): React.ReactNode {
       return <Blend className={KEYCAP_ICON_CLS} />;
     case 'tool.retouch':
       return <Droplets className={KEYCAP_ICON_CLS} />;
+    case 'tool.move':
+      return <Move className={KEYCAP_ICON_CLS} />;
     case 'tool.shape':
       return <Shapes className={KEYCAP_ICON_CLS} />;
     case 'tool.pen':
@@ -173,6 +176,13 @@ function getCommandIcon(cmd: CommandDefinition): React.ReactNode {
     case 'view.rotateLeft':
     case 'view.resetRotation':
       return <RotateCcw className={KEYCAP_ICON_CLS} />;
+    case 'view.holdPan':
+      return <Hand className={KEYCAP_ICON_CLS} />;
+    case 'view.holdZoom':
+      return <ZoomIn className={KEYCAP_ICON_CLS} />;
+    case 'view.holdBrushSize':
+      return <Paintbrush className={KEYCAP_ICON_CLS} />;
+    case 'view.holdRotate':
     case 'view.rotateRight':
       return <RotateCw className={KEYCAP_ICON_CLS} />;
     case 'view.selectionOutline':

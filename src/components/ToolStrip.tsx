@@ -9,6 +9,7 @@ import {
   PaintRoller,
   Type,
   Frame,
+  Move,
   Scaling,
   Pipette,
   MousePointer2,
@@ -112,6 +113,7 @@ export const ToolStrip: React.FC<ToolStripProps> = React.memo(
         icon: <Droplets className="w-3.5 h-3.5" />,
         dividerAfter: true,
       },
+      { id: 'move', label: t('Move (V)'), icon: <Move className="w-3.5 h-3.5" /> },
       {
         id: 'transform',
         label: t('Transform (Ctrl+T)'),

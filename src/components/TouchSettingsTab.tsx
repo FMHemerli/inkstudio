@@ -69,6 +69,7 @@ const FINGER_TOOL_LABELS: Partial<Record<ToolType, string>> = {
   gradient: 'Gradient',
   pen: 'Bézier Pen',
   object: 'Object',
+  move: 'Move',
 };
 
 const TWO_FINGER_SWIPE_OPTIONS: Array<{ value: TouchTwoFingerSwipeAction; label: string }> = [

@@ -24,6 +24,7 @@ import {
   PenTool,
   Pipette,
   RotateCcw,
+  Move,
   Scaling,
   Search,
   Shapes,
@@ -1164,6 +1165,27 @@ const GradientOptionsSegment: React.FC = React.memo(() => {
 });
 GradientOptionsSegment.displayName = 'GradientOptionsSegment';
 
+const MoveOptionsSegment: React.FC<{ onTransformSelection?: () => void }> = React.memo(
+  ({ onTransformSelection }) => {
+    const { t } = useI18n();
+    return (
+      <>
+        <ToolLabelBadge icon={<Move className="w-3 h-3" />} label={t('Move')} />
+        <ActionChip
+          icon={<Scaling className="w-3 h-3 text-ui-accent" />}
+          label={t('Free Transform')}
+          title={t('Start Free Transform (Ctrl+T)')}
+          onClick={onTransformSelection ? () => onTransformSelection() : undefined}
+        />
+        <span className="text-[10px] text-ui-muted pl-1">
+          {t('Drag to move the layer, or only the selected pixels · Shift: straight line · Esc: put back')}
+        </span>
+      </>
+    );
+  }
+);
+MoveOptionsSegment.displayName = 'MoveOptionsSegment';
+
 const TransformOptionsSegment: React.FC<{
   tool: ToolType;
   onTransformSelection?: () => void;
@@ -2001,6 +2023,9 @@ const ToolOptionsBarInner: React.FC<Omit<ToolOptionsBarProps, 'forceVisible'>> =
       }
       if (tool === 'gradient') {
         return <GradientOptionsSegment />;
+      }
+      if (tool === 'move') {
+        return <MoveOptionsSegment onTransformSelection={onTransformSelection} />;
       }
       if (tool === 'transform' || tool === 'object') {
         return (

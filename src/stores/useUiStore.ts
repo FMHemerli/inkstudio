@@ -28,6 +28,7 @@ import type { TileSnapshotEntry } from '../utils/tauriEnv';
 import type { ToneAreaDisplay } from '../utils/nativeEngineBridge';
 import { performanceManager } from '../utils/performanceManager';
 import { applyInterfaceScale, clampInterfaceScale } from '../utils/interfaceScale';
+import { applyIconScale, clampIconScale } from '../utils/iconScale';
 import { applyAppearanceToDocument } from '../utils/themeEngine';
 import { safeLocalStorageSetItem, setStorageQuotaNotifier } from '../utils/safeStorage';
 import {
@@ -245,6 +246,7 @@ const createInitialUiState = (): UiStoreState => {
   setLanguagePreference(initialSettings.language);
   performanceManager.applySettings(initialSettings);
   void applyInterfaceScale(initialSettings.interfaceScale);
+  applyIconScale(initialSettings.iconScale);
   applyAppearanceToDocument(initialSettings.appearance, {
     themePreset: initialSettings.themePreset,
     legacyAccent: initialSettings.modernAccent,
@@ -369,10 +371,12 @@ export const uiStoreActions = {
       startupMode: validStartupMode,
       touchGestures: validTouch,
       quickPalette: validQuickPalette,
+      iconScale: clampIconScale(reconciled.iconScale),
     };
     setLanguagePreference(validLanguage);
     performanceManager.applySettings(nextSettings);
     void applyInterfaceScale(nextSettings.interfaceScale);
+    applyIconScale(nextSettings.iconScale);
     applyAppearanceToDocument(nextSettings.appearance, {
       themePreset: nextSettings.themePreset,
       legacyAccent: nextSettings.modernAccent,
