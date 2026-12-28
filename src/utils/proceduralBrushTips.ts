@@ -14,7 +14,7 @@ export const HI_TIP_SIZE = 256;
 const PAPER_SIZE = 256;
 export const SURFACE_TEXTURE_SIZE = 1024;
 
-const MAX_GENERATED_PNG_CACHE = 64;
+const MAX_GENERATED_PNG_CACHE = 160;
 const MAX_SURFACE_HEIGHT_CACHE = 3;
 
 const generatedCache = new Map<string, string>();

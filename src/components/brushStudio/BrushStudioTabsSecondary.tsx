@@ -729,7 +729,9 @@ export const AboutPresetsTab: React.FC<AboutPresetsTabProps> = ({
             <option value="sketch">{t('Sketch')}</option>
             <option value="brush">{t('Brush')}</option>
             <option value="blend">{t('Blend')}</option>
+            <option value="watercolor">{t('Watercolor')}</option>
             <option value="natural-paint">{t('Natural Paint')}</option>
+            <option value="texture">{t('Texture')}</option>
             {category === 'eraser' && <option value="eraser">{t('Eraser')}</option>}
             <option value="custom">{t('Custom')}</option>
           </select>

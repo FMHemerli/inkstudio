@@ -33,6 +33,10 @@ struct Picture {
     /// stroke uses `config`.
     #[serde(default)]
     stroke_brushes: Vec<usize>,
+    /// Textures these brushes use, as indexes into the job's `textures`. The engine only keeps a
+    /// limited number, so a long job names them and gets them uploaded right before the picture.
+    #[serde(default)]
+    textures: Vec<usize>,
 }
 
 #[derive(Deserialize)]
@@ -45,7 +49,7 @@ struct Job {
     brushes: Vec<NativeBrushConfig>,
 }
 
-fn upload(renderer: &mut GpuRenderer, dir: &Path, tex: Texture) -> Result<(), String> {
+fn upload(renderer: &mut GpuRenderer, dir: &Path, tex: &Texture) -> Result<(), String> {
     let data = std::fs::read(dir.join(&tex.file)).map_err(|e| e.to_string())?;
     let (mut w, mut h, mut rgba) = if tex.format == "png" {
         decode_png_rgba8(&data)?
@@ -59,7 +63,7 @@ fn upload(renderer: &mut GpuRenderer, dir: &Path, tex: Texture) -> Result<(), St
         (w, h, rgba) = downscale_tip_rgba8_for_upload(w, h, rgba);
         BrushTextureKind::Tip
     };
-    renderer.upload_brush_texture(tex.hash, kind, false, w, h, rgba)
+    renderer.upload_brush_texture(tex.hash.clone(), kind, false, w, h, rgba)
 }
 
 fn main() -> Result<(), String> {
@@ -87,10 +91,15 @@ fn run(path: &Path) -> Result<(), String> {
         job.width,
         job.height,
     )?;
-    for tex in job.textures {
-        upload(&mut renderer, &dir, tex)?;
+    if job.pictures.iter().all(|p| p.textures.is_empty()) {
+        for tex in &job.textures {
+            upload(&mut renderer, &dir, tex)?;
+        }
     }
     for pic in job.pictures {
+        for &i in &pic.textures {
+            upload(&mut renderer, &dir, &job.textures[i])?;
+        }
         let started = Instant::now();
         let strokes: Vec<_> = pic
             .strokes

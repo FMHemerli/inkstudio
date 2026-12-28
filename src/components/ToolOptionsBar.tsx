@@ -138,7 +138,9 @@ const BRUSH_FILTER_TABS: ReadonlyArray<{ id: 'all' | BrushCategory | 'custom'; l
   { id: 'sketch', label: 'Sketch' },
   { id: 'brush', label: 'Brush' },
   { id: 'blend', label: 'Blend' },
+  { id: 'watercolor', label: 'Watercolor' },
   { id: 'natural-paint', label: 'Paint' },
+  { id: 'texture', label: 'Texture' },
   { id: 'eraser', label: 'Eraser' },
   { id: 'custom', label: 'Custom' },
 ];

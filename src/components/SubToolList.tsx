@@ -198,6 +198,98 @@ function resolveBuiltinTipThumbnailUrl(
   return undefined;
 }
 
+// Tips are computed on first use. A list shows dozens at once, so only a few are computed right
+// away and the other rows get theirs one by one, which keeps the window responsive.
+const TIP_BUDGET_MS = 60;
+const computedTips = new Set<string>();
+const waitingTips = new Set<() => void>();
+let tipTimeSpent = 0;
+let tipTimer: ReturnType<typeof setTimeout> | null = null;
+
+function continueTips(): void {
+  tipTimer = null;
+  tipTimeSpent = 0;
+  const next = waitingTips.values().next().value;
+  if (!next) return;
+  waitingTips.delete(next);
+  next();
+  if (waitingTips.size > 0) scheduleTips();
+}
+
+function scheduleTips(): void {
+  tipTimer ??= setTimeout(continueTips, 16);
+}
+
+/** Address of the tip picture; `null` while it still has to be computed. */
+function useBuiltinTipUrl(
+  builtin: BuiltinBrushDefinition | undefined,
+  allowRibbon = false
+): string | null | undefined {
+  const [, redraw] = useState(0);
+  let url: string | null | undefined;
+  if (builtin && !computedTips.has(builtin.id) && tipTimeSpent > TIP_BUDGET_MS) {
+    url = null;
+  } else if (builtin) {
+    const start = performance.now();
+    url = resolveBuiltinTipThumbnailUrl(builtin, allowRibbon);
+    tipTimeSpent += performance.now() - start;
+    computedTips.add(builtin.id);
+  }
+  const waits = url === null;
+  useEffect(() => {
+    scheduleTips();
+    if (!waits) return;
+    const wake = () => redraw((n) => n + 1);
+    waitingTips.add(wake);
+    return () => {
+      waitingTips.delete(wake);
+    };
+  }, [waits]);
+  return url;
+}
+
+const BuiltinTipIcon: React.FC<{
+  builtin: BuiltinBrushDefinition;
+  sizeClass: string;
+  isLightScheme: boolean;
+  fallback: React.ReactNode;
+}> = ({ builtin, sizeClass, isLightScheme, fallback }) => {
+  const tipThumbUrl = useBuiltinTipUrl(builtin);
+  if (tipThumbUrl === null) return <span className={`${sizeClass} shrink-0`} aria-hidden="true" />;
+  if (!tipThumbUrl) return <>{fallback}</>;
+  const thickness = builtin.settings.thickness ?? 1;
+  const thicknessVertical = Boolean(builtin.settings.thicknessVertical);
+  const angleDynamics = builtin.settings.customTipAngleDynamics;
+  const staticAngle =
+    !angleDynamics || angleDynamics === 'none'
+      ? (builtin.settings.customTipAngle ?? 0)
+      : 0;
+  const scaleX = thicknessVertical ? Math.max(0.35, Math.min(1, thickness)) : 1;
+  const scaleY = !thicknessVertical ? Math.max(0.35, Math.min(1, thickness)) : 1;
+  const transformParts: string[] = [];
+  if (staticAngle) transformParts.push(`rotate(${staticAngle}deg)`);
+  if (scaleX !== 1 || scaleY !== 1) transformParts.push(`scale(${scaleX}, ${scaleY})`);
+
+  return (
+    <img
+      data-testid={`subtool-tip-thumb-${builtin.id}`}
+      src={tipThumbUrl}
+      alt=""
+      draggable={false}
+      style={
+        transformParts.length > 0 ? { transform: transformParts.join(' ') } : undefined
+      }
+      className={`${sizeClass} object-contain shrink-0 pointer-events-none select-none ${
+        builtin.settings.isColorTip
+          ? ''
+          : isLightScheme !== Boolean(builtin.settings.isDualToneTip)
+            ? 'invert'
+            : 'brightness-125 drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.45)]'
+      }`}
+    />
+  );
+};
+
 /**
  * High-contrast brush tip dab renderer for the icon-only Tips Grid display mode.
  * Renders real bitmap/procedural tips when present, and crisp analytical SVG dabs
@@ -210,6 +302,7 @@ const SubToolTipDab: React.FC<{
   sizePx: number;
 }> = React.memo(({ builtin, custom, isLightScheme, sizePx }) => {
   const gradId = useId();
+  const tipThumbUrl = useBuiltinTipUrl(custom ? undefined : builtin, true);
 
   if (custom) {
     const customTipUrl = getCustomBrushPreviewUrl(custom);
@@ -291,7 +384,9 @@ const SubToolTipDab: React.FC<{
   }
 
   if (builtin) {
-    const tipThumbUrl = resolveBuiltinTipThumbnailUrl(builtin, true);
+    if (tipThumbUrl === null) {
+      return <span className="shrink-0" style={{ width: sizePx, height: sizePx }} aria-hidden="true" />;
+    }
     const thickness = builtin.settings.thickness ?? 1;
     const thicknessVertical = Boolean(builtin.settings.thicknessVertical);
     const angleDynamics = builtin.settings.customTipAngleDynamics;
@@ -321,7 +416,7 @@ const SubToolTipDab: React.FC<{
           className={`object-contain shrink-0 pointer-events-none select-none ${
             builtin.settings.isColorTip
               ? ''
-              : isLightScheme
+              : isLightScheme !== Boolean(builtin.settings.isDualToneTip)
                 ? 'invert'
                 : 'brightness-125 drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]'
           }`}
@@ -889,7 +984,9 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
         sketch: [],
         brush: [],
         blend: [],
+        watercolor: [],
         'natural-paint': [],
+        texture: [],
         eraser: [],
         'deco-background': [],
         'deco-clothing': [],
@@ -2075,41 +2172,14 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
         );
       }
       if (builtin) {
-        const tipThumbUrl = resolveBuiltinTipThumbnailUrl(builtin);
-        if (tipThumbUrl) {
-          const thickness = builtin.settings.thickness ?? 1;
-          const thicknessVertical = Boolean(builtin.settings.thicknessVertical);
-          const angleDynamics = builtin.settings.customTipAngleDynamics;
-          const staticAngle =
-            !angleDynamics || angleDynamics === 'none'
-              ? (builtin.settings.customTipAngle ?? 0)
-              : 0;
-          const scaleX = thicknessVertical ? Math.max(0.35, Math.min(1, thickness)) : 1;
-          const scaleY = !thicknessVertical ? Math.max(0.35, Math.min(1, thickness)) : 1;
-          const transformParts: string[] = [];
-          if (staticAngle) transformParts.push(`rotate(${staticAngle}deg)`);
-          if (scaleX !== 1 || scaleY !== 1) transformParts.push(`scale(${scaleX}, ${scaleY})`);
-
-          return (
-            <img
-              data-testid={`subtool-tip-thumb-${builtin.id}`}
-              src={tipThumbUrl}
-              alt=""
-              draggable={false}
-              style={
-                transformParts.length > 0 ? { transform: transformParts.join(' ') } : undefined
-              }
-              className={`${sizeClass} object-contain shrink-0 pointer-events-none select-none ${
-                builtin.settings.isColorTip
-                  ? ''
-                  : isLightScheme
-                    ? 'invert'
-                    : 'brightness-125 drop-shadow-[0_1px_1.5px_rgba(0,0,0,0.45)]'
-              }`}
-            />
-          );
-        }
-        return renderBuiltinIcon(builtin.icon);
+        return (
+          <BuiltinTipIcon
+            builtin={builtin}
+            sizeClass={sizeClass}
+            isLightScheme={isLightScheme}
+            fallback={renderBuiltinIcon(builtin.icon)}
+          />
+        );
       }
       return <Paintbrush className="w-3 h-3 shrink-0 opacity-75" />;
     };

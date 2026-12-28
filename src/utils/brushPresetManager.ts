@@ -37,6 +37,7 @@ import {
   isBuiltinBrushDeleted,
 } from './brushStorage';
 import { safeLocalStorageSetItem } from './safeStorage';
+import { PACK_BRUSHES } from './brushPack';
 
 export const BRUSH_SIZE_PRESETS: number[] = [
   0.5, 0.7, 1, 1.5, 2, 2.5, 3,
@@ -76,7 +77,7 @@ export const STORAGE_KEY_ACTIVE_DECORATION_PRESET = 'ink_studio_active_decoratio
 export const STORAGE_KEY_ACTIVE_ERASER_PRESET = 'ink_studio_active_eraser_preset';
 export const STORAGE_KEY_BOTTOM_TAB = 'ink_studio_left_bottom_tab';
 const STORAGE_KEY_PRESET_SCHEMA = 'ink_studio_brush_preset_schema_v';
-export const BUILTIN_PRESET_SCHEMA_VERSION = 8;
+export const BUILTIN_PRESET_SCHEMA_VERSION = 10;
 const SKETCH_PRESET_IDS = [
   'mechanical-pencil',
   'pencil-hb-2b',
@@ -116,18 +117,13 @@ export const LEGACY_PRESET_ID_MAP: Readonly<Record<string, BrushPresetId>> = {
   'oil-flat-alla-prima': 'alla-prima-portrait-flat',
   'thick-oil-impasto': 'classical-impasto-filbert',
   'dry-bristle-rake-paint': 'splash-speed-rake',
-  'concept-matte-chalk': 'comfy-flat-gouache',
-  'silky-portrait-round': 'lost-and-found-wedge',
-  'canvas-scumble-oil': 'alla-prima-portrait-flat',
   'soft-glaze-airbrush': 'lost-and-found-wedge',
-  'atmospheric-grain-shader': 'toned-chalk-scumble',
   'fine-detail-filbert': 'kolinsky-detail-sable',
   'blend-velvet-soft': 'feathered-soften-mop',
   'blend-oil-bristle': 'blender-oil-smear',
   'blend-matte-chalk': 'chalk-grain-blender',
   'blend-rake-hair': 'hair-fur-rake-smudge',
   'blend-canvas-scumble': 'chalk-grain-blender',
-  'blend-fingertip': 'feathered-soften-mop',
   // Retired v5 IDs redirected cleanly to dedicated pencils
   'silky-sketcher': 'hb-graphite-pencil',
   'blender-textured-pencil': 'sketch-pencil-2b',
@@ -750,6 +746,15 @@ export function loadAllSavedBrushSettings(): Record<string, BrushPersistentSetti
         }
         if (storedVer < 8) {
           for (const id of V8_MIGRATED_PRESET_IDS) {
+            if (parsed[id]) {
+              delete parsed[id];
+              mutated = true;
+            }
+          }
+        }
+        // Some pack brushes carry the id of a much older brush, whose saved settings would hide them
+        if (storedVer < 10) {
+          for (const { id } of PACK_BRUSHES) {
             if (parsed[id]) {
               delete parsed[id];
               mutated = true;

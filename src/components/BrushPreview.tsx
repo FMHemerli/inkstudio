@@ -69,6 +69,24 @@ let sharedVisibilityObserver: IntersectionObserver | null = null;
 let sharedVisibilityCtor: typeof IntersectionObserver | null = null;
 const visibilityCallbacks = new WeakMap<Element, () => void>();
 
+// The first look at a brush computes its tips, which takes a moment. When a whole list comes into
+// view, the rows fill in one after another so the window keeps answering in between.
+const waitingPreviews: Element[] = [];
+let previewTimer: ReturnType<typeof setTimeout> | null = null;
+
+function revealNextPreview(): void {
+  previewTimer = null;
+  while (waitingPreviews.length > 0) {
+    const el = waitingPreviews.shift()!;
+    const cb = visibilityCallbacks.get(el);
+    if (!cb) continue;
+    visibilityCallbacks.delete(el);
+    cb();
+    break;
+  }
+  if (waitingPreviews.length > 0) previewTimer = setTimeout(revealNextPreview, 16);
+}
+
 function observeBrushPreviewVisibility(el: Element, onVisible: () => void): () => void {
   if (typeof IntersectionObserver === 'undefined') {
     onVisible();
@@ -80,14 +98,11 @@ function observeBrushPreviewVisibility(el: Element, onVisible: () => void): () =
       (entries) => {
         for (const entry of entries) {
           if (entry.isIntersecting) {
-            const cb = visibilityCallbacks.get(entry.target);
-            if (cb) {
-              visibilityCallbacks.delete(entry.target);
-              sharedVisibilityObserver?.unobserve(entry.target);
-              cb();
-            }
+            sharedVisibilityObserver?.unobserve(entry.target);
+            waitingPreviews.push(entry.target);
           }
         }
+        if (previewTimer === null) revealNextPreview();
       },
       { rootMargin: '140px 0px' }
     );

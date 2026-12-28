@@ -49,6 +49,7 @@ import {
   isDecorationPresetId,
   resolveStaticBrushAssetUrl,
 } from './decorationBrushes';
+import { PACK_BRUSHES } from './brushPack';
 
 export {
   DECORATION_BRUSHES,
@@ -99,7 +100,9 @@ export const BUILTIN_BRUSH_SECTIONS: BuiltinBrushSection[] = [
   { id: 'sketch', label: 'Sketch' },
   { id: 'brush', label: 'Brush' },
   { id: 'blend', label: 'Blend' },
+  { id: 'watercolor', label: 'Watercolor' },
   { id: 'natural-paint', label: 'Natural Paint' },
+  { id: 'texture', label: 'Texture' },
   { id: 'eraser', label: 'Eraser' },
 ];
 
@@ -3882,6 +3885,7 @@ export const BUILTIN_BRUSHES: BuiltinBrushDefinition[] = [
       useGpu: true,
     },
   },
+  ...PACK_BRUSHES,
 ];
 
 export const ALL_BUILTIN_BRUSHES: BuiltinBrushDefinition[] = [

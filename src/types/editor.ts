@@ -82,7 +82,9 @@ export type BrushCategory =
   | 'sketch'
   | 'brush'
   | 'blend'
+  | 'watercolor'
   | 'natural-paint'
+  | 'texture'
   | 'eraser'
   | DecorationCategory;
 

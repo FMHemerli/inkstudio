@@ -749,7 +749,7 @@ describe('Custom SubTool Groups (CSP-style) & Instrument Navigation', () => {
 
   it('built-in groups take a shortcut and reopen with their last used brush', () => {
     const ids = buildSubToolShortcutCommands([], []).map((c) => c.id);
-    for (const id of ['pen', 'sketch', 'brush', 'blend', 'natural-paint', 'eraser']) {
+    for (const id of ['pen', 'sketch', 'brush', 'blend', 'watercolor', 'natural-paint', 'texture', 'eraser']) {
       expect(ids).toContain(getSubToolGroupCommandId(id));
     }
     // Imported is offered once there is an imported brush

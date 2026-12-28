@@ -2332,6 +2332,17 @@ export async function buildNativeBrushConfigPayload(
 }
 
 let nativeBrushSyncSeq = 0;
+let activeBrushSync: { args: Parameters<typeof syncNativeFullBrushConfig>; payload: string } | null = null;
+
+/**
+ * The engine keeps a limited number of brush textures, and the previews of a long brush list can
+ * push out the ones of the brush in use, which would then paint plain dabs. Uploads them again.
+ */
+export function resyncActiveBrushAfterEviction(evictedHashes: readonly string[]): void {
+  const active = activeBrushSync;
+  if (!active || !evictedHashes.some((hash) => active.payload.includes(hash))) return;
+  void syncNativeFullBrushConfig(...active.args);
+}
 
 /**
  * Uploads any uncached custom tips / sub-tips / dual-tips / paper texture once by content hash,
@@ -2355,6 +2366,10 @@ export async function syncNativeFullBrushConfig(
       isBgEraser
     );
     if (seq !== nativeBrushSyncSeq) return;
+    activeBrushSync = {
+      args: [tool, bs, primaryColor, secondaryColor, isBgEraser],
+      payload: JSON.stringify(payload),
+    };
     await setNativeFullBrush(payload);
   } catch {
     // Ignore transient IPC / malformed brush config errors during sync
@@ -3552,6 +3567,7 @@ function installEngineCrashWatcher(): void {
           uploadedBrushTextureHashes.delete(hash);
         }
       }
+      resyncActiveBrushAfterEviction(evictedHashes);
     }
   });
   subscribeTauriEvent<string>(EVENT_ENGINE_CRASHED, (message) => {
