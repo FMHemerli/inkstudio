@@ -23,7 +23,6 @@ import {
   ChevronRight,
   ChevronDown,
   Copy,
-  Box,
   Compass,
   Link2,
   SlidersHorizontal,
@@ -33,7 +32,6 @@ import {
   Layers,
   Scaling,
   Search,
-  Filter,
   Tag,
   X,
   Ban,
@@ -81,7 +79,8 @@ import {
 import { ColorPanel } from './ColorPanel';
 import { notifyOccludersDirty } from './focus/focusHudUtils';
 import { acquireWorkspaceInteractionLock } from '../utils/workspacePointerGuard';
-import { positionContextMenu } from '../utils/contextMenuPosition';
+import { CONTEXT_MENU_MARGIN, positionContextMenu } from '../utils/contextMenuPosition';
+import { getActiveCssZoom } from '../utils/interfaceScale';
 import {
   useToolStore,
   toolStoreActions,
@@ -468,6 +467,10 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
   const contextMenuRef = useRef<HTMLDivElement>(null);
   const [actionBarMenu, setActionBarMenu] = useState<{ x: number; y: number } | null>(null);
   const actionBarMenuRef = useRef<HTMLDivElement>(null);
+  const [isNewLayerMenuOpen, setIsNewLayerMenuOpen] = useState(false);
+  const newLayerTriggerRef = useRef<HTMLButtonElement>(null);
+  const newLayerMenuRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const [bgColorPicker, setBgColorPicker] = useState<{
     layerId: string;
     x: number;
@@ -635,6 +638,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
   }, [
     Boolean(contextMenu),
     Boolean(actionBarMenu),
+    isNewLayerMenuOpen,
     isColorLabelPickerOpen,
     colorLabelPopoverPos.left,
     colorLabelPopoverPos.top,
@@ -793,6 +797,44 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
     positionContextMenu(actionBarMenuRef.current, actionBarMenu.x, actionBarMenu.y);
   }, [actionBarMenu]);
 
+  useEffect(() => {
+    if (!isNewLayerMenuOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      // The trigger closes the menu with its own click
+      if (newLayerTriggerRef.current?.contains(target) || newLayerMenuRef.current?.contains(target)) {
+        return;
+      }
+      setIsNewLayerMenuOpen(false);
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (isImeComposing(e)) return;
+      if (e.key === 'Escape') setIsNewLayerMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', handleOutside);
+    window.addEventListener('keydown', handleKey);
+    return () => {
+      window.removeEventListener('pointerdown', handleOutside);
+      window.removeEventListener('keydown', handleKey);
+    };
+  }, [isNewLayerMenuOpen]);
+
+  useLayoutEffect(() => {
+    if (!isNewLayerMenuOpen) return;
+    const place = () => {
+      const menu = newLayerMenuRef.current;
+      const trigger = newLayerTriggerRef.current;
+      if (!menu || !trigger) return;
+      const rect = trigger.getBoundingClientRect();
+      const height = menu.offsetHeight * getActiveCssZoom();
+      const fitsBelow = rect.bottom + 2 + height <= window.innerHeight - CONTEXT_MENU_MARGIN;
+      positionContextMenu(menu, rect.left, fitsBelow ? rect.bottom + 2 : rect.top - 2 - height);
+    };
+    place();
+    window.addEventListener('resize', place);
+    return () => window.removeEventListener('resize', place);
+  }, [isNewLayerMenuOpen]);
+
   const [isResizing, setIsResizing] = useState(false);
   const startXRef = useRef(0);
   const startWidthRef = useRef(width);
@@ -865,6 +907,19 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
   const resetLayerFilter = () => {
     setLayerFilter(DEFAULT_LAYER_FILTER_CRITERIA);
   };
+  // An active filter keeps the row open, so layers are never hidden without a visible reason
+  const isSearchBarVisible = isFilterStripOpen || filterResult.isActive;
+  const toggleSearchBar = () => {
+    if (isSearchBarVisible) {
+      resetLayerFilter();
+      setIsFilterStripOpen(false);
+    } else {
+      setIsFilterStripOpen(true);
+    }
+  };
+  useEffect(() => {
+    if (isFilterStripOpen) searchInputRef.current?.focus?.();
+  }, [isFilterStripOpen]);
   const safeHistoryList = Array.isArray(historyList) ? historyList : [];
   const activeLayerHasMask = Boolean(
     activeLayer &&
@@ -1231,71 +1286,254 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
       }}
       className={`shrink-0 px-1.5 py-1 ${
         layerActionBarPosition === 'top' ? 'border-b' : 'border-t'
-      } border-ui-subtle bg-ui-header flex items-center justify-between gap-1`}
+      } border-ui-subtle bg-ui-header flex flex-wrap items-center gap-0.5`}
     >
-      <div className="flex items-center gap-0.5">
+      <IconButton
+        size="xs"
+        onClick={() => onAddLayer('raster')}
+        title={t('New Layer (Ctrl+Shift+N)')}
+        icon={<Plus className="w-3.5 h-3.5" />}
+      />
+      <button
+        ref={newLayerTriggerRef}
+        type="button"
+        data-testid="layers-new-menu-trigger"
+        aria-haspopup="menu"
+        aria-expanded={isNewLayerMenuOpen}
+        aria-label={t('More Layer Types')}
+        title={t('More Layer Types')}
+        onClick={() => setIsNewLayerMenuOpen((p) => !p)}
+        className={`-ml-0.5 w-3.5 h-5 shrink-0 rounded-ui-xs flex items-center justify-center cursor-pointer transition-colors ${
+          isNewLayerMenuOpen
+            ? 'bg-ui-accent-subtle text-ui-accent'
+            : 'text-ui-icon-muted hover:text-ui-primary hover:bg-ui-control-hover'
+        }`}
+      >
+        <ChevronDown className="w-2.5 h-2.5" />
+      </button>
+      <IconButton
+        size="xs"
+        onClick={() => {
+          if (onGroupSelectedLayers && selectedLayerIds && selectedLayerIds.length > 1) {
+            onGroupSelectedLayers();
+          } else {
+            onAddLayer('folder');
+          }
+        }}
+        title={t('New Folder / Group (Ctrl+G)')}
+        icon={<FolderPlus className="w-3 h-3" />}
+      />
+      {(onAddLayerMask || onToggleLayerMask) && (
         <IconButton
           size="xs"
-          onClick={() => onAddLayer('raster')}
-          title={t('New Layer (Ctrl+Shift+N)')}
-          icon={<Plus className="w-3.5 h-3.5" />}
-        />
-        <IconButton
-          size="xs"
-          onClick={() => {
-            if (onGroupSelectedLayers && selectedLayerIds && selectedLayerIds.length > 1) {
-              onGroupSelectedLayers();
+          disabled={!activeLayerCanHaveMask}
+          active={Boolean(activeLayerHasMask && activeLayer?.maskEnabled !== false)}
+          onClick={(e) => {
+            if (!activeLayer) return;
+            if (activeLayerHasMask) {
+              onToggleLayerMask?.(activeLayer.id);
             } else {
-              onAddLayer('folder');
+              onAddLayerMask?.(activeLayer.id, { invert: e.altKey });
             }
           }}
-          title={t('New Folder / Group (Ctrl+G)')}
-          icon={<FolderPlus className="w-3 h-3" />}
+          title={
+            activeLayerHasMask
+              ? activeLayer?.maskEnabled === false
+                ? t('Enable Layer Mask')
+                : t('Toggle Layer Mask')
+              : t('Add Layer Mask (Alt+click to invert)')
+          }
+          icon={<LayerMaskIcon className="w-3 h-3" />}
         />
-        {(onAddLayerMask || onToggleLayerMask) && (
-          <IconButton
-            size="xs"
-            disabled={!activeLayerCanHaveMask}
-            active={Boolean(activeLayerHasMask && activeLayer?.maskEnabled !== false)}
-            onClick={(e) => {
-              if (!activeLayer) return;
-              if (activeLayerHasMask) {
-                onToggleLayerMask?.(activeLayer.id);
-              } else {
-                onAddLayerMask?.(activeLayer.id, { invert: e.altKey });
-              }
-            }}
-            title={
-              activeLayerHasMask
-                ? activeLayer?.maskEnabled === false
-                  ? t('Enable Layer Mask')
-                  : t('Toggle Layer Mask')
-                : t('Add Layer Mask (Alt+click to invert)')
-            }
-            icon={<LayerMaskIcon className="w-3 h-3" />}
-          />
-        )}
-        {onOpenAdjustmentModal && (
-          <IconButton
-            size="xs"
-            onClick={() => onOpenAdjustmentModal(undefined, 'curves')}
-            title={t('New Adjustment Layer')}
-            icon={<SlidersHorizontal className="w-3 h-3" />}
-          />
-        )}
-        {onOpenLayerStylesModal && (
-          <IconButton
-            size="xs"
-            disabled={!activeLayerCanHaveStyles}
-            onClick={() => activeLayer && onOpenLayerStylesModal(activeLayer.id)}
-            title={t('Layer Styles (fx)')}
-            label="fx"
-            className="px-1 font-ui-mono"
-          />
-        )}
-      </div>
+      )}
+      {onOpenLayerStylesModal && (
+        <IconButton
+          size="xs"
+          disabled={!activeLayerCanHaveStyles}
+          onClick={() => activeLayer && onOpenLayerStylesModal(activeLayer.id)}
+          title={t('Layer Styles (fx)')}
+          label="fx"
+          className="px-1 font-ui-mono"
+        />
+      )}
 
-      <div className="flex items-center gap-0.5">
+      {activeLayer && (
+        <>
+          <span aria-hidden="true" className="w-px h-3.5 mx-0.5 shrink-0 bg-ui-default" />
+          <IconButton
+            size="xs"
+            active={Boolean(activeLayer.locked)}
+            onClick={() => onToggleLock(activeLayer.id)}
+            title={activeLayer.locked ? t('Unlock Layer') : t('Lock Layer')}
+            icon={
+              activeLayer.locked ? (
+                <Lock className="w-3 h-3" />
+              ) : (
+                <Unlock className="w-3 h-3" />
+              )
+            }
+          />
+          {activeLayer.id !== 'layer-bg' && (
+            <IconButton
+              size="xs"
+              active={Boolean(activeLayer.clipped)}
+              onClick={() => onToggleClipping?.(activeLayer.id)}
+              title={t('Clip to Layer Below')}
+              icon={<ClipToLayerIcon />}
+            />
+          )}
+          {activeLayerCanHaveMask && (
+            <IconButton
+              size="xs"
+              active={Boolean(activeLayer.alphaLocked)}
+              onClick={() => onToggleAlphaLock?.(activeLayer.id)}
+              title={t('Lock Transparent Pixels (Alpha Lock)')}
+              icon={<AlphaLockIcon />}
+            />
+          )}
+          <IconButton
+            size="xs"
+            active={Boolean(activeLayer.isReference)}
+            onClick={() => onToggleReferenceLayer?.(activeLayer.id)}
+            title={t('Reference Layer')}
+            icon={<Compass className="w-3 h-3" />}
+          />
+          {onSetLayerColorLabel && (
+            <div ref={colorLabelPickerRef} className="relative">
+              <IconButton
+                size="xs"
+                data-testid="active-layer-color-label-btn"
+                active={Boolean(activeLayerColorPreset) || isColorLabelPickerOpen}
+                onClick={() => {
+                  if (!isColorLabelPickerOpen) {
+                    setColorLabelPopoverPos(computeColorLabelPopoverPos());
+                    setIsColorLabelPickerOpen(true);
+                  } else {
+                    setIsColorLabelPickerOpen(false);
+                  }
+                }}
+                title={
+                  activeLayerColorPreset
+                    ? t('Layer Color Label: {name}', {
+                        name: td(activeLayerColorPreset.name),
+                      })
+                    : t('Set Layer Color Label')
+                }
+                icon={
+                  activeLayerColorPreset ? (
+                    <span
+                      className="w-2.5 h-2.5 rounded-full border border-white/40 shrink-0"
+                      style={{ backgroundColor: activeLayerColorPreset.swatchHex }}
+                    />
+                  ) : (
+                    <Tag className="w-3 h-3" />
+                  )
+                }
+              />
+              {isColorLabelPickerOpen && (
+                <div
+                  ref={colorLabelPopoverRef}
+                  data-testid="active-layer-color-label-popover"
+                  data-native-occluder="true"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onWheel={(e) => e.stopPropagation()}
+                  style={{
+                    top: colorLabelPopoverPos.top,
+                    left: colorLabelPopoverPos.left,
+                  }}
+                  className="fixed z-50 p-1.5 rounded-ui-md bg-ui-elevated border border-ui-default shadow-ui-popover flex items-center gap-1"
+                >
+                  {LAYER_COLOR_LABEL_PRESETS.map((preset) => {
+                    const currentLabel: LayerColorLabel =
+                      activeLayer.colorLabel && activeLayer.colorLabel !== 'none'
+                        ? activeLayer.colorLabel
+                        : 'none';
+                    const isPicked = currentLabel === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        data-testid={`active-color-label-option-${preset.id}`}
+                        onClick={() => {
+                          onSetLayerColorLabel(activeLayer.id, preset.id);
+                          setIsColorLabelPickerOpen(false);
+                        }}
+                        title={td(preset.name)}
+                        className={`w-4 h-4 rounded-full flex items-center justify-center transition-transform hover:scale-110 cursor-pointer ${
+                          isPicked
+                            ? 'ring-2 ring-ui-accent ring-offset-1 ring-offset-[var(--ui-bg-elevated)]'
+                            : 'border border-ui-default'
+                        }`}
+                        style={
+                          preset.id !== 'none'
+                            ? { backgroundColor: preset.swatchHex }
+                            : undefined
+                        }
+                      >
+                        {preset.id === 'none' && (
+                          <Ban className="w-2.5 h-2.5 text-ui-muted" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+          {isCollabActive && onToggleOwnerLock && activeLayer.id !== 'layer-bg' && (
+            <IconButton
+              size="xs"
+              variant="warning"
+              active={Boolean(activeLayer.reservedByPeerId)}
+              onClick={() => onToggleOwnerLock(activeLayer.id)}
+              title={
+                activeLayer.reservedByPeerId
+                  ? t('Owner-Locked by {owner} (click to unlock)', {
+                      owner: activeLayer.reservedByPeerName || t('Owner'),
+                    })
+                  : t('Lock Layer to Owner (prevents edits by other peers)')
+              }
+              icon={<Shield className="w-3 h-3" />}
+            />
+          )}
+          {isFolderLikeLayer(activeLayer) && onMergeFolder && (
+            <IconButton
+              size="xs"
+              disabled={activeLayer.locked}
+              onClick={() => onMergeFolder(activeLayer.id)}
+              title={
+                activeLayer.locked
+                  ? t('Unlock folder to merge')
+                  : t('Merge Folder into Single Layer')
+              }
+              icon={<Layers className="w-3 h-3" />}
+            />
+          )}
+          {isFolderLikeLayer(activeLayer) && onTransformLayer && (
+            <IconButton
+              size="xs"
+              disabled={activeLayer.locked}
+              onClick={() => onTransformLayer()}
+              title={
+                activeLayer.locked
+                  ? t('Unlock folder to transform')
+                  : t('Transform Folder (Ctrl+T)')
+              }
+              icon={<Scaling className="w-3 h-3" />}
+            />
+          )}
+        </>
+      )}
+
+      <div className="ml-auto shrink-0 flex items-center gap-0.5">
+        <IconButton
+          size="xs"
+          data-testid="layer-filter-toggle"
+          active={isSearchBarVisible}
+          onClick={toggleSearchBar}
+          title={t('Search and filter layers')}
+          icon={<Search className="w-3 h-3" />}
+        />
         {activeLayer && (
           <IconButton
             size="xs"
@@ -1412,58 +1650,53 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
         data-drop-zone={effectiveTab === 'layers' && hasOpenDocument ? 'layers' : undefined}
         className={`relative flex-1 ${isDockedSingle ? 'min-h-0' : 'min-h-[70%]'} flex flex-col bg-ui-panel overflow-hidden`}
       >
-        {/* Header Bar: Layers / History Switch + Count Readout */}
-        <div className="h-7 px-1.5 flex items-center justify-between shrink-0 border-b border-ui-subtle bg-ui-header">
-          {isDockedSingle ? (
-            <span className="text-[10px] uppercase tracking-[0.06em] text-ui-muted font-medium tabular-nums px-1">
-              {effectiveTab === 'layers'
-                ? filterResult.isActive
-                  ? t('{match}/{total} Layers', {
-                      match: filterResult.matchCount,
-                      total: layers.length,
-                    })
-                  : t('{count} Layers', { count: layers.length })
-                : t('{count} Steps', { count: safeHistoryList.length })}
-            </span>
-          ) : (
-            <HairlineTabs<'layers' | 'history'>
-              size="xs"
-              bordered={false}
-              aria-label={t('Layers and History')}
-              value={effectiveTab}
-              onChange={setBottomTab}
-              tabs={[
-                { value: 'layers', label: t('Layers') },
-                { value: 'history', label: t('History') },
-              ]}
-            />
-          )}
-
-          {effectiveTab === 'layers' && hasOpenDocument && !isDockedSingle && (
-            <span className="text-[9.5px] font-ui-mono tabular-nums text-ui-muted px-1">
-              {filterResult.isActive ? `${filterResult.matchCount}/${layers.length}` : layers.length}
-            </span>
-          )}
-
-          {effectiveTab === 'history' && (
-            <div className="flex items-center gap-0.5">
-              <IconButton
+        {/* Header Bar: Layers / History Switch. A docked layer panel has nothing to show here */}
+        {!(isDockedSingle && effectiveTab === 'layers') && (
+          <div className="h-7 px-1.5 flex items-center justify-between shrink-0 border-b border-ui-subtle bg-ui-header">
+            {isDockedSingle ? (
+              <span className="text-[10px] uppercase tracking-[0.06em] text-ui-muted font-medium tabular-nums px-1">
+                {t('{count} Steps', { count: safeHistoryList.length })}
+              </span>
+            ) : (
+              <HairlineTabs<'layers' | 'history'>
                 size="xs"
-                onClick={onUndo}
-                disabled={!hasOpenDocument || !canUndo}
-                title={t('Undo')}
-                icon={<Undo2 className="w-3 h-3" />}
+                bordered={false}
+                aria-label={t('Layers and History')}
+                value={effectiveTab}
+                onChange={setBottomTab}
+                tabs={[
+                  { value: 'layers', label: t('Layers') },
+                  { value: 'history', label: t('History') },
+                ]}
               />
-              <IconButton
-                size="xs"
-                onClick={onRedo}
-                disabled={!hasOpenDocument || !canRedo}
-                title={t('Redo')}
-                icon={<Redo2 className="w-3 h-3" />}
-              />
-            </div>
-          )}
-        </div>
+            )}
+
+            {effectiveTab === 'layers' && hasOpenDocument && !isDockedSingle && (
+              <span className="text-[9.5px] font-ui-mono tabular-nums text-ui-muted px-1">
+                {filterResult.isActive ? `${filterResult.matchCount}/${layers.length}` : layers.length}
+              </span>
+            )}
+
+            {effectiveTab === 'history' && (
+              <div className="flex items-center gap-0.5">
+                <IconButton
+                  size="xs"
+                  onClick={onUndo}
+                  disabled={!hasOpenDocument || !canUndo}
+                  title={t('Undo')}
+                  icon={<Undo2 className="w-3 h-3" />}
+                />
+                <IconButton
+                  size="xs"
+                  onClick={onRedo}
+                  disabled={!hasOpenDocument || !canRedo}
+                  title={t('Redo')}
+                  icon={<Redo2 className="w-3 h-3" />}
+                />
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Layers Content */}
         {effectiveTab === 'layers' ? (
@@ -1496,13 +1729,13 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
               <>
                 {layerActionBarPosition === 'top' && layerActionBarNode}
 
-                {/* Sticky Layer Properties Header: Blend Mode + Opacity + Quick Flags Strip */}
+                {/* Sticky Layer Properties Header: Blend Mode + Opacity */}
                 {activeLayer && (
                   <div
                     data-testid="layers-sticky-header"
                     className="px-2 py-1.5 space-y-1.5 shrink-0 bg-ui-panel border-b border-ui-subtle"
                   >
-                    {/* Row 1: Custom Accessible Blend Mode Popover (live hover preview + wheel cycling) + Opacity */}
+                    {/* Custom Accessible Blend Mode Popover (live hover preview + wheel cycling) + Opacity */}
                     <div className="flex items-center gap-1.5">
                       {(() => {
                         const currentBlendEntry =
@@ -1716,271 +1949,60 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                       />
                     </div>
 
-                    {/* Row 2: Lock / Clip / Alpha-Lock / Mask / Reference Quick Strip */}
-                    <div className="flex items-center justify-between gap-1 pt-0.5">
-                      <div className="flex items-center gap-0.5">
-                        <IconButton
-                          size="xs"
-                          active={Boolean(activeLayer.locked)}
-                          onClick={() => onToggleLock(activeLayer.id)}
-                          title={activeLayer.locked ? t('Unlock Layer') : t('Lock Layer')}
-                          icon={
-                            activeLayer.locked ? (
-                              <Lock className="w-3 h-3" />
-                            ) : (
-                              <Unlock className="w-3 h-3" />
-                            )
-                          }
-                        />
-                        {activeLayer.id !== 'layer-bg' && (
-                          <IconButton
-                            size="xs"
-                            active={Boolean(activeLayer.clipped)}
-                            onClick={() => onToggleClipping?.(activeLayer.id)}
-                            title={t('Clip to Layer Below')}
-                            icon={<ClipToLayerIcon />}
-                          />
-                        )}
-                        {activeLayerCanHaveMask && (
-                          <IconButton
-                            size="xs"
-                            active={Boolean(activeLayer.alphaLocked)}
-                            onClick={() => onToggleAlphaLock?.(activeLayer.id)}
-                            title={t('Lock Transparent Pixels (Alpha Lock)')}
-                            icon={<AlphaLockIcon />}
-                          />
-                        )}
-                        {activeLayerCanHaveMask && (onAddLayerMask || onToggleLayerMask) && (
-                          <IconButton
-                            size="xs"
-                            active={activeLayerHasMask && activeLayer.maskEnabled !== false}
-                            onClick={(e) => {
-                              if (activeLayerHasMask) {
-                                onToggleLayerMask?.(activeLayer.id);
-                              } else {
-                                onAddLayerMask?.(activeLayer.id, { invert: e.altKey });
-                              }
-                            }}
-                            title={
-                              activeLayerHasMask
-                                ? activeLayer.maskEnabled === false
-                                  ? t('Enable Layer Mask')
-                                  : t('Disable Layer Mask')
-                                : t('Add Layer Mask (Alt+click to invert)')
-                            }
-                            icon={<LayerMaskIcon className="w-3 h-3" />}
-                          />
-                        )}
-                        <IconButton
-                          size="xs"
-                          active={Boolean(activeLayer.isReference)}
-                          onClick={() => onToggleReferenceLayer?.(activeLayer.id)}
-                          title={t('Reference Layer')}
-                          icon={<Compass className="w-3 h-3" />}
-                        />
-                        {onSetLayerColorLabel && (
-                          <div ref={colorLabelPickerRef} className="relative">
-                            <IconButton
-                              size="xs"
-                              data-testid="active-layer-color-label-btn"
-                              active={Boolean(activeLayerColorPreset) || isColorLabelPickerOpen}
-                              onClick={() => {
-                                if (!isColorLabelPickerOpen) {
-                                  setColorLabelPopoverPos(computeColorLabelPopoverPos());
-                                  setIsColorLabelPickerOpen(true);
-                                } else {
-                                  setIsColorLabelPickerOpen(false);
-                                }
-                              }}
-                              title={
-                                activeLayerColorPreset
-                                  ? t('Layer Color Label: {name}', {
-                                      name: td(activeLayerColorPreset.name),
-                                    })
-                                  : t('Set Layer Color Label')
-                              }
-                              icon={
-                                activeLayerColorPreset ? (
-                                  <span
-                                    className="w-2.5 h-2.5 rounded-full border border-white/40 shrink-0"
-                                    style={{ backgroundColor: activeLayerColorPreset.swatchHex }}
-                                  />
-                                ) : (
-                                  <Tag className="w-3 h-3" />
-                                )
-                              }
-                            />
-                            {isColorLabelPickerOpen && (
-                              <div
-                                ref={colorLabelPopoverRef}
-                                data-testid="active-layer-color-label-popover"
-                                data-native-occluder="true"
-                                onPointerDown={(e) => e.stopPropagation()}
-                                onWheel={(e) => e.stopPropagation()}
-                                style={{
-                                  top: colorLabelPopoverPos.top,
-                                  left: colorLabelPopoverPos.left,
-                                }}
-                                className="fixed z-50 p-1.5 rounded-ui-md bg-ui-elevated border border-ui-default shadow-ui-popover flex items-center gap-1"
-                              >
-                                {LAYER_COLOR_LABEL_PRESETS.map((preset) => {
-                                  const currentLabel: LayerColorLabel =
-                                    activeLayer.colorLabel && activeLayer.colorLabel !== 'none'
-                                      ? activeLayer.colorLabel
-                                      : 'none';
-                                  const isPicked = currentLabel === preset.id;
-                                  return (
-                                    <button
-                                      key={preset.id}
-                                      type="button"
-                                      data-testid={`active-color-label-option-${preset.id}`}
-                                      onClick={() => {
-                                        onSetLayerColorLabel(activeLayer.id, preset.id);
-                                        setIsColorLabelPickerOpen(false);
-                                      }}
-                                      title={td(preset.name)}
-                                      className={`w-4 h-4 rounded-full flex items-center justify-center transition-transform hover:scale-110 cursor-pointer ${
-                                        isPicked
-                                          ? 'ring-2 ring-ui-accent ring-offset-1 ring-offset-[var(--ui-bg-elevated)]'
-                                          : 'border border-ui-default'
-                                      }`}
-                                      style={
-                                        preset.id !== 'none'
-                                          ? { backgroundColor: preset.swatchHex }
-                                          : undefined
-                                      }
-                                    >
-                                      {preset.id === 'none' && (
-                                        <Ban className="w-2.5 h-2.5 text-ui-muted" />
-                                      )}
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            )}
-                          </div>
-                        )}
-                        {isCollabActive && onToggleOwnerLock && activeLayer.id !== 'layer-bg' && (
-                          <IconButton
-                            size="xs"
-                            variant="warning"
-                            active={Boolean(activeLayer.reservedByPeerId)}
-                            onClick={() => onToggleOwnerLock(activeLayer.id)}
-                            title={
-                              activeLayer.reservedByPeerId
-                                ? t('Owner-Locked by {owner} (click to unlock)', {
-                                    owner: activeLayer.reservedByPeerName || t('Owner'),
-                                  })
-                                : t('Lock Layer to Owner (prevents edits by other peers)')
-                            }
-                            icon={<Shield className="w-3 h-3" />}
-                          />
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-0.5">
-                        {onOpen3DLayer && (
-                          <IconButton
-                            size="xs"
-                            onClick={onOpen3DLayer}
-                            title={t('3D Reference Layer')}
-                            icon={<Box className="w-3 h-3" />}
-                          />
-                        )}
-                        {isFolderLikeLayer(activeLayer) && onMergeFolder && (
-                          <IconButton
-                            size="xs"
-                            disabled={activeLayer.locked}
-                            onClick={() => onMergeFolder(activeLayer.id)}
-                            title={
-                              activeLayer.locked
-                                ? t('Unlock folder to merge')
-                                : t('Merge Folder into Single Layer')
-                            }
-                            icon={<Layers className="w-3 h-3" />}
-                          />
-                        )}
-                        {isFolderLikeLayer(activeLayer) && onTransformLayer && (
-                          <IconButton
-                            size="xs"
-                            disabled={activeLayer.locked}
-                            onClick={() => onTransformLayer()}
-                            title={
-                              activeLayer.locked
-                                ? t('Unlock folder to transform')
-                                : t('Transform Folder (Ctrl+T)')
-                            }
-                            icon={<Scaling className="w-3 h-3" />}
-                          />
-                        )}
-                      </div>
-                    </div>
                   </div>
                 )}
 
-                {/* Layer Search & Filter Organization Bar */}
-                <div
-                  data-testid="layers-search-bar"
-                  className="shrink-0 px-1.5 py-1 border-b border-ui-subtle bg-ui-panel space-y-1"
-                >
-                  <div className="flex items-center gap-1">
-                    <div className="relative flex-1 min-w-0 flex items-center">
-                      <Search className="w-3 h-3 text-ui-muted absolute left-1.5 pointer-events-none" />
-                      <input
-                        type="text"
-                        data-testid="layer-search-input"
-                        value={layerFilter.query}
-                        onChange={(e) =>
-                          setLayerFilter((prev) => ({ ...prev, query: e.target.value }))
-                        }
-                        onKeyDown={(e) => {
-                          e.stopPropagation();
-                          if (isImeComposing(e)) return;
-                          if (e.key === 'Escape') {
-                            setLayerFilter((prev) => ({ ...prev, query: '' }));
-                            e.currentTarget.blur();
+                {/* Layer Search & Filter, opened with the magnifier on the layer bar */}
+                {isSearchBarVisible && (
+                  <div
+                    data-testid="layers-search-bar"
+                    className="shrink-0 px-1.5 py-1 border-b border-ui-subtle bg-ui-panel space-y-1"
+                  >
+                    <div className="flex items-center gap-1">
+                      <div className="relative flex-1 min-w-0 flex items-center">
+                        <Search className="w-3 h-3 text-ui-muted absolute left-1.5 pointer-events-none" />
+                        <input
+                          ref={searchInputRef}
+                          type="text"
+                          data-testid="layer-search-input"
+                          value={layerFilter.query}
+                          onChange={(e) =>
+                            setLayerFilter((prev) => ({ ...prev, query: e.target.value }))
                           }
-                        }}
-                        placeholder={t('Search layers...')}
-                        aria-label={t('Search layers')}
-                        autoComplete="off"
-                        spellCheck={false}
-                        className="w-full h-5 pl-5 pr-4 rounded-ui-xs bg-ui-input border border-ui-subtle focus:border-ui-focus focus:outline-none text-[10.5px] text-ui-primary placeholder:text-ui-muted"
-                      />
-                      {layerFilter.query && (
-                        <button
-                          type="button"
-                          data-testid="layer-search-clear"
-                          onClick={() => setLayerFilter((prev) => ({ ...prev, query: '' }))}
-                          title={t('Clear search')}
-                          className="absolute right-1 text-ui-muted hover:text-ui-primary cursor-pointer"
-                        >
-                          <X className="w-2.5 h-2.5" />
-                        </button>
-                      )}
+                          onKeyDown={(e) => {
+                            e.stopPropagation();
+                            if (isImeComposing(e)) return;
+                            if (e.key === 'Escape') {
+                              if (layerFilter.query) {
+                                setLayerFilter((prev) => ({ ...prev, query: '' }));
+                              } else if (!hasSecondaryFilter) {
+                                setIsFilterStripOpen(false);
+                              }
+                              e.currentTarget.blur();
+                            }
+                          }}
+                          placeholder={t('Search layers...')}
+                          aria-label={t('Search layers')}
+                          autoComplete="off"
+                          spellCheck={false}
+                          className="w-full h-5 pl-5 pr-4 rounded-ui-xs bg-ui-input border border-ui-subtle focus:border-ui-focus focus:outline-none text-[10.5px] text-ui-primary placeholder:text-ui-muted"
+                        />
+                        {layerFilter.query && (
+                          <button
+                            type="button"
+                            data-testid="layer-search-clear"
+                            onClick={() => setLayerFilter((prev) => ({ ...prev, query: '' }))}
+                            title={t('Clear search')}
+                            className="absolute right-1 text-ui-muted hover:text-ui-primary cursor-pointer"
+                          >
+                            <X className="w-2.5 h-2.5" />
+                          </button>
+                        )}
+                      </div>
+
                     </div>
 
-                    <button
-                      type="button"
-                      data-testid="layer-filter-toggle"
-                      aria-pressed={isFilterStripOpen || hasSecondaryFilter}
-                      onClick={() => setIsFilterStripOpen((p) => !p)}
-                      title={t('Filter layers by color label or type')}
-                      className={`relative h-5 w-5 rounded-ui-xs border flex items-center justify-center shrink-0 transition-colors cursor-pointer ${
-                        isFilterStripOpen || hasSecondaryFilter
-                          ? 'bg-ui-accent-subtle text-ui-accent border-ui-accent-border'
-                          : 'bg-ui-input text-ui-icon-muted hover:text-ui-primary border-ui-subtle hover:bg-ui-control-hover'
-                      }`}
-                    >
-                      <Filter className="w-3 h-3" />
-                      {hasSecondaryFilter && (
-                        <span className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-ui-accent" />
-                      )}
-                    </button>
-                  </div>
-
-                  {/* Collapsible Color Label & Kind Filter Strip */}
-                  {(isFilterStripOpen || hasSecondaryFilter) && (
+                    {/* Color Label & Kind Filter Strip */}
                     <div data-testid="layer-filter-strip" className="space-y-1 pt-0.5">
                       <div className="flex items-center justify-between gap-0.5 flex-wrap">
                         <button
@@ -2069,6 +2091,17 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                           <option value="hidden" className="bg-ui-elevated text-ui-primary">{t('Hidden')}</option>
                         </select>
                         {filterResult.isActive && (
+                          <span
+                            title={t('{match}/{total} Layers', {
+                              match: filterResult.matchCount,
+                              total: layers.length,
+                            })}
+                            className="text-[9.5px] font-ui-mono tabular-nums text-ui-muted shrink-0"
+                          >
+                            {filterResult.matchCount}/{layers.length}
+                          </span>
+                        )}
+                        {filterResult.isActive && (
                           <button
                             type="button"
                             data-testid="layer-filter-reset"
@@ -2080,8 +2113,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                         )}
                       </div>
                     </div>
-                  )}
-                </div>
+                  </div>
+                )}
 
                 {/* Solo / Isolate Layer Active Banner */}
                 {soloedLayer && (
@@ -2865,16 +2898,6 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                         checked={Boolean(activeLayer.toneEnabled)}
                         onChange={() => onToggleTone?.(activeLayer.id)}
                       />
-                      {onCreateToneLayer && (
-                        <button
-                          type="button"
-                          onClick={onCreateToneLayer}
-                          className="w-full h-6 px-2 rounded-ui-xs bg-ui-control hover:bg-ui-control-hover text-[10px] text-ui-primary border border-ui-subtle transition-colors cursor-pointer"
-                        >
-                          {t('New Screentone Layer...')}
-                        </button>
-                      )}
-
                       {activeLayer.toneEnabled && onSetToneSettings && (
                         <ToneSettingsPanel
                           value={activeLayer}
@@ -3286,41 +3309,6 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                 </button>
               )}
 
-              {onCreateToneLayer && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onCreateToneLayer();
-                      setContextMenu(null);
-                    }}
-                    className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover cursor-pointer"
-                  >
-                    {t('New Screentone Layer...')}
-                  </button>
-                  <div className="my-0.5 border-t border-ui-subtle" />
-                </>
-              )}
-
-              {onOpenAdjustmentModal && (
-                <>
-                  {ADJUSTMENT_TYPES.map((adjType) => (
-                    <button
-                      key={adjType}
-                      type="button"
-                      onClick={() => {
-                        onOpenAdjustmentModal(undefined, adjType);
-                        setContextMenu(null);
-                      }}
-                      className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover capitalize cursor-pointer"
-                    >
-                      {t(`New ${adjType.replace('-', ' ')}...`)}
-                    </button>
-                  ))}
-                  <div className="my-0.5 border-t border-ui-subtle" />
-                </>
-              )}
-
               {targetLayer.type === 'text' && onEditVectorLayer && (
                 <button
                   type="button"
@@ -3532,6 +3520,88 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
             document.body
           );
         })()}
+
+      {/* New Layer dropdown */}
+      {isNewLayerMenuOpen &&
+        createPortal(
+          <div
+            ref={newLayerMenuRef}
+            role="menu"
+            data-testid="layers-new-menu"
+            data-native-occluder="true"
+            className="fixed z-[1000] flex flex-col *:shrink-0 w-max min-w-44 max-w-72 overflow-x-hidden overflow-y-auto overscroll-contain bg-ui-elevated border border-ui-default rounded-ui-md shadow-ui-popover p-1 text-[11px] text-ui-primary select-none"
+            onContextMenu={(e) => e.preventDefault()}
+          >
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setIsNewLayerMenuOpen(false);
+                onAddLayer('raster');
+              }}
+              className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover cursor-pointer"
+            >
+              {t('New Raster Layer')}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setIsNewLayerMenuOpen(false);
+                onAddLayer('folder');
+              }}
+              className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover cursor-pointer"
+            >
+              {t('New Folder')}
+            </button>
+            {onCreateToneLayer && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setIsNewLayerMenuOpen(false);
+                  onCreateToneLayer();
+                }}
+                className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover cursor-pointer"
+              >
+                {t('New Screentone Layer...')}
+              </button>
+            )}
+            {onOpen3DLayer && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setIsNewLayerMenuOpen(false);
+                  onOpen3DLayer();
+                }}
+                className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover cursor-pointer"
+              >
+                {t('New 3D Reference Layer...')}
+              </button>
+            )}
+            {onOpenAdjustmentModal && (
+              <>
+                <div className="my-0.5 border-t border-ui-subtle" />
+                {ADJUSTMENT_TYPES.map((adjType) => (
+                  <button
+                    key={adjType}
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setIsNewLayerMenuOpen(false);
+                      onOpenAdjustmentModal(undefined, adjType);
+                    }}
+                    className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover capitalize cursor-pointer"
+                  >
+                    {t(`New ${adjType.replace('-', ' ')}...`)}
+                  </button>
+                ))}
+              </>
+            )}
+          </div>,
+          document.body
+        )}
 
       {/* Layer Action Bar Context Menu (Move to Top / Move to Bottom) */}
       {actionBarMenu &&
