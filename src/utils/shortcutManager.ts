@@ -14,6 +14,8 @@ import {
 } from './presetBrushes';
 import { isBuiltinBrushDeleted } from './brushStorage';
 import { HeldCanvasAction, getHeldCanvasAction } from './heldCanvasAction';
+import { isWebKitGtkRuntime } from './interfaceScale';
+import { isPenNearby } from './penActivity';
 import { CustomSubToolGroup, buildBrushToCustomGroupMap } from './subToolGroups';
 import { t, td } from '../i18n';
 import { ALL_DOCK_PANEL_IDS, DOCK_PANEL_META, DockPanelId } from '../types/workspace';
@@ -1892,6 +1894,23 @@ export interface ResolvedPointerModifier {
 }
 
 /**
+ * Tablet drivers often send the side buttons of the pen as right and middle clicks of a mouse.
+ * Such a click follows the setting of the pen button once that was changed from its default, and
+ * the setting of the mouse button until then.
+ */
+function resolvePenSideButtonSentAsMouse(
+  button: number,
+  settings: ModifierKeySettings
+): ResolvedPointerModifier | null {
+  if ((button !== 1 && button !== 2) || !isPenNearby()) return null;
+  // GDK numbers the lower button 2 (middle), Windows drivers use the right click for it.
+  const lowerButton = isWebKitGtkRuntime() ? 1 : 2;
+  const slot = button === lowerButton ? 'stylusButton1' : 'stylusButton2';
+  const action = settings[slot];
+  return action !== DEFAULT_MODIFIER_KEY_SETTINGS[slot] ? { slot, action } : null;
+}
+
+/**
  * Resolves the highest-specificity modifier action for a pointerdown event on the canvas.
  * When `activeTool` is provided, slots inherently reserved by that tool take priority over global settings.
  */
@@ -1920,6 +1939,11 @@ export function resolvePointerModifierAction(
       return action !== 'none' ? { slot: 'stylusButton2', action } : null;
     }
   } else {
+    const penButton =
+      ctx.pointerType === 'mouse'
+        ? resolvePenSideButtonSentAsMouse(ctx.button, effectiveSettings)
+        : null;
+    if (penButton) return penButton.action !== 'none' ? penButton : null;
     if (ctx.button === 2) {
       const action = effectiveSettings.rightClick;
       return action !== 'none' ? { slot: 'rightClick', action } : null;

@@ -1027,6 +1027,10 @@ mod win_host {
         )
     }
 
+    /// A click this soon after the last pen packet is a side button of the pen. Matches
+    /// `PEN_SIDE_BUTTON_WINDOW_MS` in `penActivity.ts`.
+    const PEN_SIDE_BUTTON_WINDOW_MS: f64 = 1500.0;
+
     /// Low-level mouse hook callback running on dedicated high-priority `inkstudio-native-mouse`
     /// thread. Strictly non-blocking (`try_read` + wait-free SPSC `rtrb` push) and returns in
     /// nanoseconds. NEVER swallows `WM_MOUSEMOVE` so the OS cursor stays smooth.
@@ -1284,7 +1288,11 @@ mod win_host {
                             }
                         }
                         let mk = hit_test.try_modifier_keys();
-                        let Some(base_gesture) = mk.middle_click.to_nav_gesture() else {
+                        let pen_nearby = tablet_input::is_wintab_in_proximity_recently()
+                            || tablet_input::is_stylus_recently_active(PEN_SIDE_BUTTON_WINDOW_MS);
+                        let Some(base_gesture) =
+                            mk.middle_click_action(pen_nearby).to_nav_gesture()
+                        else {
                             // User remapped middle-click away from navigation: let React handle it
                             return false;
                         };

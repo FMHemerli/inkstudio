@@ -460,6 +460,17 @@ impl ModifierKeyBindings {
         ModifierAction::None
     }
 
+    /// The action of a middle click. Tablet drivers often send the second side button of the pen
+    /// as a middle click, so with the pen nearby a changed `stylus_button2` wins.
+    #[inline]
+    pub fn middle_click_action(&self, pen_nearby: bool) -> ModifierAction {
+        if pen_nearby && self.stylus_button2 != Self::default().stylus_button2 {
+            self.stylus_button2
+        } else {
+            self.middle_click
+        }
+    }
+
     /// Returns whether 15-degree rotation snapping should be active for `(space, ctrl, alt)`.
     /// Alt/Ctrl snap rotation to 15° unless that modifier is itself bound to activate Rotate
     /// (e.g. `alt_space = Rotate` or `ctrl_space = Rotate`).
@@ -1297,5 +1308,21 @@ mod modifier_key_tests {
 
         // Default Shift+Space Rotate still snaps when Alt is held.
         assert!(defaults.should_snap_rotation_15_deg(true, false, true));
+    }
+}
+
+#[cfg(test)]
+mod pen_side_button_tests {
+    use super::*;
+
+    #[test]
+    fn middle_click_of_the_pen_follows_a_changed_pen_setting() {
+        let default = ModifierKeyBindings::default();
+        assert_eq!(default.middle_click_action(true), ModifierAction::Pan);
+        let mouse_changed = ModifierKeyBindings { middle_click: ModifierAction::Rotate, ..default };
+        assert_eq!(mouse_changed.middle_click_action(true), ModifierAction::Rotate);
+        let pen_changed = ModifierKeyBindings { stylus_button2: ModifierAction::BrushSize, ..default };
+        assert_eq!(pen_changed.middle_click_action(true), ModifierAction::BrushSize);
+        assert_eq!(pen_changed.middle_click_action(false), ModifierAction::Pan);
     }
 }

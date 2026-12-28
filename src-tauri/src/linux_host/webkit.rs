@@ -250,6 +250,22 @@ fn enable_webrtc(settings: &webkit2gtk::Settings) -> bool {
     settings.property::<bool>("enable-webrtc")
 }
 
+/// Turns off WebKit's own pinch gesture: it magnifies the page, and so the whole interface.
+/// WebKitGTK has no setting for it. It keeps the gesture as object data of the view under this
+/// name (`webkitWebViewBaseConstructed`, unchanged from 2.40 to 2.52).
+#[cfg(target_os = "linux")]
+fn disable_pinch_zoom(webview: &webkit2gtk::WebView) -> bool {
+    use gtk::glib::prelude::ObjectExt;
+    // SAFETY: the data is either missing or the live GtkGestureZoom that the view owns.
+    unsafe {
+        let Some(gesture) = webview.data::<gtk::ffi::GtkEventController>("wk-view-zoom-gesture") else {
+            return false;
+        };
+        gtk::ffi::gtk_event_controller_set_propagation_phase(gesture.as_ptr(), gtk::ffi::GTK_PHASE_NONE);
+    }
+    true
+}
+
 #[cfg(target_os = "linux")]
 pub fn configure_webview(webview: &webkit2gtk::WebView) {
     use webkit2gtk::{HardwareAccelerationPolicy, SettingsExt, WebViewExt};
@@ -274,13 +290,14 @@ pub fn configure_webview(webview: &webkit2gtk::WebView) {
         webrtc_enabled = enable_webrtc(&settings);
         disabled_damage = disable_damage_compositing(&settings);
     }
+    let pinch_zoom_off = disable_pinch_zoom(webview);
     let version_str = match runtime_webkit_version() {
         Some((maj, min, mic)) => format!("{maj}.{min}.{mic}"),
         None => "unknown".to_string(),
     };
     super::log_engine_line(&format!(
-        "WebKitGTK configured (version={}, nvidia={}, dmabuf_disabled={}, dmabuf_force_shm={}, dmabuf_forced={}, hw_accel={:?}, webrtc={}, disabled_damage_features={:?})",
-        version_str, nvidia_driver_loaded(), dmabuf_disabled, dmabuf_force_shm, dmabuf_forced, policy, webrtc_enabled, disabled_damage
+        "WebKitGTK configured (version={}, nvidia={}, dmabuf_disabled={}, dmabuf_force_shm={}, dmabuf_forced={}, hw_accel={:?}, webrtc={}, pinch_zoom_off={}, disabled_damage_features={:?})",
+        version_str, nvidia_driver_loaded(), dmabuf_disabled, dmabuf_force_shm, dmabuf_forced, policy, webrtc_enabled, pinch_zoom_off, disabled_damage
     ));
     if !cfg!(debug_assertions) {
         // `true` = handled: no native menu (the app draws its own).
