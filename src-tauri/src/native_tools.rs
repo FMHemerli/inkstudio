@@ -375,6 +375,9 @@ where
                 &stroke_list(&src_layer),
             );
             dst_layer.grid = src_layer.grid;
+            if src_layer.meta.mask_version != dst_layer.meta.mask_version {
+                dst_layer.meta.mask_version = src_layer.meta.mask_version;
+            }
             if let Some(delta) = stroke_delta {
                 doc.apply_stroke_list_delta(&delta, false);
             }

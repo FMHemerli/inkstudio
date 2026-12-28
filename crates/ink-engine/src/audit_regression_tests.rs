@@ -1116,3 +1116,211 @@ fn test_clear_layer_mask_clears_to_zero_with_undo_collab_locks_and_selection() {
     assert!(!locked_sel.modified);
     assert_eq!(doc.layer("child-mask").unwrap().grid.mask_default_value, 255);
 }
+
+#[test]
+fn test_lasso_fill_on_layer_mask_luminance_erase_selection_undo_and_locks() {
+    use crate::selection::{select_rect, SelectionCombineMode};
+    use crate::tools::{lasso_fill_document, LassoFillParams};
+
+    let mut doc = Document::new_blank(
+        "doc-lasso-mask",
+        "Lasso Mask Doc",
+        CanvasDimensions {
+            width: 64,
+            height: 64,
+            dpi: 300,
+        },
+        CanvasColorMode::Color,
+        "transparent",
+        60.0,
+        20,
+    );
+    let lid = doc.active_layer_id.clone().unwrap();
+    // Paint solid red onto raster layer + enable alpha_locked (must NOT block mask edits!)
+    {
+        let node = doc.layer_mut(&lid).unwrap();
+        let mut rgba = vec![0u8; 64 * 64 * 4];
+        for px in rgba.chunks_exact_mut(4) {
+            px.copy_from_slice(&[220, 40, 40, 255]);
+        }
+        node.grid
+            .write_rgba8_rect(&rgba, RectI32::new(0, 0, 64, 64), 128, None)
+            .unwrap();
+        node.meta.alpha_locked = Some(true);
+    }
+    doc.add_layer_mask(&lid, 255, false).unwrap();
+
+    let read_mask_px = |d: &Document, id: &str, x: i32, y: i32| -> u8 {
+        d.layer(id)
+            .unwrap()
+            .grid
+            .read_mask8_rect(RectI32::new(x, y, 1, 1), None)
+            .unwrap()[0]
+    };
+
+    // 1. No-op white fill on an all-white (255) mask returns modified=false and pushes no history
+    let hist_before = doc.history.entries().len();
+    let noop = lasso_fill_document(
+        &mut doc,
+        &LassoFillParams {
+            points: vec![[10.0, 10.0], [30.0, 10.0], [30.0, 30.0], [10.0, 30.0]],
+            color: "#ffffff".to_string(),
+            opacity: 1.0,
+            anti_alias: false,
+            layer_id: Some(lid.clone()),
+            target_mask: true,
+        },
+        None,
+    )
+    .unwrap();
+    assert!(!noop.modified);
+    assert_eq!(doc.history.entries().len(), hist_before);
+
+    // 2. Black Lasso Fill hides inside the polygon; raster pixels remain untouched; collab detects mask-only change
+    let probe = crate::collab::probe_layer_pixels(&doc, Some(std::slice::from_ref(&lid)));
+    let mask_ver_before = doc.layer(&lid).unwrap().grid.mask_version;
+    let hide_res = lasso_fill_document(
+        &mut doc,
+        &LassoFillParams {
+            points: vec![[10.0, 10.0], [30.0, 10.0], [30.0, 30.0], [10.0, 30.0]],
+            color: "#000000".to_string(),
+            opacity: 1.0,
+            anti_alias: false,
+            layer_id: Some(lid.clone()),
+            target_mask: true,
+        },
+        None,
+    )
+    .unwrap();
+    assert!(hide_res.modified);
+    assert_eq!(read_mask_px(&doc, &lid, 20, 20), 0);
+    assert_eq!(read_mask_px(&doc, &lid, 5, 5), 255);
+    assert_eq!(
+        doc.layer(&lid).unwrap().grid.get_pixel_rgba8(20, 20, None),
+        [220, 40, 40, 255]
+    );
+    assert_ne!(doc.layer(&lid).unwrap().grid.mask_version, mask_ver_before);
+    assert_eq!(
+        doc.layer(&lid).unwrap().meta.mask_version,
+        Some(doc.layer(&lid).unwrap().grid.mask_version)
+    );
+    assert_eq!(
+        doc.history.entries().last().map(|e| e.meta.label.as_str()),
+        Some("Lasso Fill Mask")
+    );
+    let diff = crate::collab::diff_layer_pixels(&doc, &probe, None);
+    assert!(diff.changed_mask_layer_ids.contains(&lid));
+    assert!(diff.changed_tiles.is_empty());
+
+    // 3. Undo restores mask to 255; Redo re-applies 0
+    assert!(doc.undo().changed_mask_layer_ids.contains(&lid));
+    assert_eq!(read_mask_px(&doc, &lid, 20, 20), 255);
+    assert!(doc.redo().changed_mask_layer_ids.contains(&lid));
+    assert_eq!(read_mask_px(&doc, &lid, 20, 20), 0);
+
+    // 4. White Lasso Fill reveals back to 255 on a cleared (0) area; partial opacity gray blends luminance
+    let reveal_res = lasso_fill_document(
+        &mut doc,
+        &LassoFillParams {
+            points: vec![[12.0, 12.0], [28.0, 12.0], [28.0, 28.0], [12.0, 28.0]],
+            color: "#ffffff".to_string(),
+            opacity: 1.0,
+            anti_alias: false,
+            layer_id: Some(lid.clone()),
+            target_mask: true,
+        },
+        None,
+    )
+    .unwrap();
+    assert!(reveal_res.modified);
+    assert_eq!(read_mask_px(&doc, &lid, 20, 20), 255);
+
+    // 5. Lasso Erase (#00000000) at 50% opacity halves mask value (255 -> 128) and ignores alpha_locked
+    let erase_res = lasso_fill_document(
+        &mut doc,
+        &LassoFillParams {
+            points: vec![[14.0, 14.0], [26.0, 14.0], [26.0, 26.0], [14.0, 26.0]],
+            color: "#00000000".to_string(),
+            opacity: 0.5,
+            anti_alias: false,
+            layer_id: Some(lid.clone()),
+            target_mask: true,
+        },
+        None,
+    )
+    .unwrap();
+    assert!(erase_res.modified);
+    assert!((i32::from(read_mask_px(&doc, &lid, 20, 20)) - 128).abs() <= 1);
+    assert_eq!(
+        doc.history.entries().last().map(|e| e.meta.label.as_str()),
+        Some("Lasso Erase Mask")
+    );
+
+    // 6. Active selection clips Lasso Fill on the mask to the intersection of polygon & selection
+    select_rect(&mut doc, RectI32::new(40, 40, 10, 10), SelectionCombineMode::Replace);
+    let sel_res = lasso_fill_document(
+        &mut doc,
+        &LassoFillParams {
+            points: vec![[35.0, 35.0], [55.0, 35.0], [55.0, 55.0], [35.0, 55.0]],
+            color: "#000000".to_string(),
+            opacity: 1.0,
+            anti_alias: false,
+            layer_id: Some(lid.clone()),
+            target_mask: true,
+        },
+        None,
+    )
+    .unwrap();
+    assert!(sel_res.modified);
+    assert_eq!(read_mask_px(&doc, &lid, 45, 45), 0); // inside both polygon and selection
+    assert_eq!(read_mask_px(&doc, &lid, 37, 37), 255); // inside polygon but outside selection
+    doc.selection = None;
+
+    // 7. Non-raster (Adjustment / Folder) layer with a mask succeeds
+    let mut adj_meta = LayerNodeMeta::new_raster("adj-lasso-mask", "Adj");
+    adj_meta.layer_type = LayerType::Adjustment;
+    doc.add_layer(adj_meta, None, false, false);
+    doc.add_layer_mask("adj-lasso-mask", 255, false).unwrap();
+    let adj_res = lasso_fill_document(
+        &mut doc,
+        &LassoFillParams {
+            points: vec![[5.0, 5.0], [20.0, 5.0], [20.0, 20.0], [5.0, 20.0]],
+            color: "#000000".to_string(),
+            opacity: 1.0,
+            anti_alias: false,
+            layer_id: Some("adj-lasso-mask".to_string()),
+            target_mask: true,
+        },
+        None,
+    )
+    .unwrap();
+    assert!(adj_res.modified);
+    assert_eq!(read_mask_px(&doc, "adj-lasso-mask", 10, 10), 0);
+
+    // 8. Child inside a locked parent folder is rejected
+    let folder = doc.add_layer(
+        LayerNodeMeta::new_folder("locked-folder-lasso", "Locked Folder"),
+        None,
+        false,
+        false,
+    );
+    let mut child_meta = LayerNodeMeta::new_raster("child-lasso-mask", "Child Mask");
+    child_meta.parent_id = Some(folder.id.clone());
+    doc.add_layer(child_meta, None, false, false);
+    doc.add_layer_mask("child-lasso-mask", 255, false).unwrap();
+    doc.layer_mut(&folder.id).unwrap().meta.locked = true;
+    assert!(lasso_fill_document(
+        &mut doc,
+        &LassoFillParams {
+            points: vec![[5.0, 5.0], [20.0, 5.0], [20.0, 20.0], [5.0, 20.0]],
+            color: "#000000".to_string(),
+            opacity: 1.0,
+            anti_alias: false,
+            layer_id: Some("child-lasso-mask".to_string()),
+            target_mask: true,
+        },
+        None,
+    )
+    .is_err());
+    assert_eq!(read_mask_px(&doc, "child-lasso-mask", 10, 10), 255);
+}

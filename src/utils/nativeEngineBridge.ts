@@ -3992,6 +3992,7 @@ export async function nativeLassoFillDoc(
     opacity?: number;
     antiAlias?: boolean;
     layerId?: string | null;
+    targetMask?: boolean;
   },
   docId?: string | null
 ): Promise<NativeFillOutcome | null> {
@@ -4004,6 +4005,7 @@ export async function nativeLassoFillDoc(
       opacity: params.opacity ?? 1.0,
       antiAlias: params.antiAlias ?? true,
       layerId: params.layerId ?? null,
+      targetMask: Boolean(params.targetMask),
     },
   });
 }

@@ -660,6 +660,7 @@ fn test_phase6_flood_fill_smart_line_fill_and_eyedropper() {
             opacity: 1.0,
             anti_alias: true,
             layer_id: Some(color_layer.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -676,6 +677,7 @@ fn test_phase6_flood_fill_smart_line_fill_and_eyedropper() {
             opacity: 1.0,
             anti_alias: true,
             layer_id: Some(color_layer.clone()),
+            target_mask: false,
         },
         None,
     )

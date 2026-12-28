@@ -19,6 +19,9 @@ import {
 } from '../../types/editor';
 import {
   isBackgroundLayerId,
+  isLayerEffectivelyLocked,
+  isMaskEditTargetActive,
+  layerHasMask,
   resolveLiquifyTargetLayers,
 } from '../layerManager/layerTreeOps';
 import {
@@ -73,7 +76,13 @@ import {
 } from '../../utils/textSettings';
 import { ensureTextFont } from '../../utils/privateFonts';
 import { deepEqualWireValue } from '../../utils/collabSyncUtils';
-import { interactiveToolBridge, useDocumentStore, useToolStore, toolStoreActions } from '../../stores';
+import {
+  documentStoreActions,
+  interactiveToolBridge,
+  useDocumentStore,
+  useToolStore,
+  toolStoreActions,
+} from '../../stores';
 import { t } from '../../i18n';
 import { liquifyNeedsGpuMessage } from '../../utils/nativeGpuApi';
 import { PushHistoryStepFn } from './types';
@@ -217,6 +226,30 @@ export function lassoPreviewOpacity(
 ): number {
   const tool = Math.max(0, Math.min(1, toolOpacity ?? 1));
   return isErase ? tool : tool * Math.max(0, Math.min(1, layerOpacity ?? 1));
+}
+
+/**
+ * Resolves the SVG preview fill color for Lasso Fill. On a Layer Mask, converts the primary
+ * color to its Rec.601 grayscale luminance (matching Rust `pack_rgba8_to_mask8`).
+ */
+export function resolveLassoPreviewColor(color: string, targetMask: boolean): string {
+  if (!targetMask) return color;
+  const trimmed = color.trim().replace(/^#/, '');
+  const hex =
+    trimmed.length === 3 || trimmed.length === 4
+      ? trimmed
+          .slice(0, 3)
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : trimmed.slice(0, 6);
+  if (hex.length !== 6 || !/^[0-9a-fA-F]{6}$/.test(hex)) return '#000000';
+  const r = parseInt(hex.slice(0, 2), 16);
+  const g = parseInt(hex.slice(2, 4), 16);
+  const b = parseInt(hex.slice(4, 6), 16);
+  const lum = Math.min(255, Math.floor((r * 299 + g * 587 + b * 114 + 500) / 1000));
+  const h = lum.toString(16).padStart(2, '0');
+  return `#${h}${h}${h}`;
 }
 
 /** Fills that are dragged over the canvas and applied on release. */
@@ -437,6 +470,7 @@ export function useShapeAndFillTools({
   activeLayerIdRef.current = activeLayerId;
   const lassoFillPointsRef = useRef<Array<{ x: number; y: number }>>([]);
   const lassoFillLayerOpacityRef = useRef(1);
+  const lassoFillTargetMaskRef = useRef(false);
   const activeSmartFillModeRef = useRef<DragFillMode | null>(null);
   const easyFillSessionRef = useRef<EasyFillPreviewSession | null>(null);
   const frameStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -612,6 +646,7 @@ export function useShapeAndFillTools({
     const cancelLassoFill = () => {
       if (lassoFillPointsRef.current.length > 0 || activeSmartFillModeRef.current !== null) {
         lassoFillPointsRef.current = [];
+        lassoFillTargetMaskRef.current = false;
         activeSmartFillModeRef.current = null;
         setLassoFillPreview(null);
         cancelFillAreaPreview();
@@ -1333,19 +1368,30 @@ export function useShapeAndFillTools({
         if (selection?.floating) {
           onCommitFloatingSelection?.();
         }
+        const dragMode = resolveDragFillMode(tool, fillSettings);
+        const isLassoMode = dragMode === 'lasso' || dragMode === 'lasso-erase';
+        const targetMask =
+          isLassoMode &&
+          isMaskEditTargetActive(
+            useDocumentStore.getState().activeEditTarget,
+            activeLayer,
+            selectedLayerIds
+          );
         if (!activeLayerId || !activeLayer) {
           showToast?.(t('Select a raster layer to use the Fill tool'));
           return true;
         }
-        if (activeLayer.type === 'frame-folder') {
-          showToast?.(t('Select a child layer inside the Frame Border Folder to fill'));
-          return true;
+        if (!targetMask) {
+          if (activeLayer.type === 'frame-folder') {
+            showToast?.(t('Select a child layer inside the Frame Border Folder to fill'));
+            return true;
+          }
+          if (activeLayer.type !== 'raster') {
+            showToast?.(t('Select a raster layer to use the Fill tool'));
+            return true;
+          }
         }
-        if (activeLayer.type !== 'raster') {
-          showToast?.(t('Select a raster layer to use the Fill tool'));
-          return true;
-        }
-        if (activeLayer.locked) {
+        if (isLayerEffectivelyLocked(layers, activeLayerId)) {
           showToast?.(t('Active layer is locked'));
           return true;
         }
@@ -1355,7 +1401,6 @@ export function useShapeAndFillTools({
         }
         if (!guardCollabEdit(activeLayerId)) return true;
 
-        const dragMode = resolveDragFillMode(tool, fillSettings);
         if (dragMode) {
           const isTransparentInk = useToolStore.getState().isTransparentColor;
           const isEraseMode = dragMode === 'lasso-erase' || isTransparentInk;
@@ -1371,11 +1416,16 @@ export function useShapeAndFillTools({
           }
           activeSmartFillModeRef.current = dragMode;
           lassoFillPointsRef.current = [pt];
-          lassoFillLayerOpacityRef.current = activeLayer.opacity;
+          lassoFillTargetMaskRef.current = targetMask;
+          lassoFillLayerOpacityRef.current = targetMask ? 1 : activeLayer.opacity;
           setLassoFillPreview({
             points: [pt],
-            color: primaryColor,
-            opacity: lassoPreviewOpacity(fillSettings.opacity, activeLayer.opacity, isEraseMode),
+            color: resolveLassoPreviewColor(primaryColor, targetMask),
+            opacity: lassoPreviewOpacity(
+              fillSettings.opacity,
+              targetMask ? 1 : activeLayer.opacity,
+              isEraseMode
+            ),
             isTransparentInk: isEraseMode,
             mode: dragMode,
             brushSize: usesFillBrush(tool, fillSettings)
@@ -1622,7 +1672,7 @@ export function useShapeAndFillTools({
             const isErase = dragMode === 'lasso-erase' || ts.isTransparentColor;
             setLassoFillPreview({
               points: [...curPts],
-              color: ts.primaryColor,
+              color: resolveLassoPreviewColor(ts.primaryColor, lassoFillTargetMaskRef.current),
               opacity: lassoPreviewOpacity(
                 ts.fillSettings.opacity,
                 lassoFillLayerOpacityRef.current,
@@ -1797,7 +1847,9 @@ export function useShapeAndFillTools({
         const activeMethod = activeSmartFillModeRef.current ?? dragMode;
         const isBrush = activeMethod === 'paint-unfilled' || activeMethod === 'easy-fill';
         const pts: [number, number][] = lassoFillPointsRef.current.map((p) => [p.x, p.y]);
+        const targetMask = lassoFillTargetMaskRef.current;
         lassoFillPointsRef.current = [];
+        lassoFillTargetMaskRef.current = false;
         activeSmartFillModeRef.current = null;
         setLassoFillPreview(null);
         if (isCancel) {
@@ -1808,13 +1860,13 @@ export function useShapeAndFillTools({
           return true;
         }
         flushPendingHistoryTasks?.();
-        if (
+        const isInvalidTarget =
           !activeLayerId ||
           !activeLayer ||
-          activeLayer.type !== 'raster' ||
-          activeLayer.locked ||
-          !isLayerEffectivelyVisible(activeLayer)
-        ) {
+          isLayerEffectivelyLocked(layers, activeLayerId) ||
+          !isLayerEffectivelyVisible(activeLayer) ||
+          (targetMask ? !layerHasMask(activeLayer) : activeLayer.type !== 'raster');
+        if (isInvalidTarget) {
           cancelFillAreaPreview();
           return true;
         }
@@ -1872,6 +1924,7 @@ export function useShapeAndFillTools({
                     opacity: fillOpacity,
                     antiAlias: fillSettings.antiAlias ?? true,
                     layerId: targetLayerId,
+                    targetMask,
                   },
                   docId
                 );
@@ -1882,6 +1935,7 @@ export function useShapeAndFillTools({
           .then((res) => {
             if (res?.modified) {
               updateLayerThumbnail(targetLayerId, true);
+              if (docId) documentStoreActions.markDocumentDirty(docId, true);
             } else if (activeMethod === 'enclose-and-fill') {
               showToast?.(
                 t('No closed outline found — try increasing Close Gap or check Reference Layer')
