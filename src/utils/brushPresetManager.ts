@@ -571,6 +571,8 @@ export const NEUTRAL_BRUSH_DEFAULTS: Partial<BrushSettings> = {
 
 let _memorySettingsCache: Record<string, BrushPersistentSettings> | null = null;
 let _saveDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+/** Saved settings of built-in brushes from before their first Brush Studio edit of this session. */
+const _settingsBeforeStudioEdit = new Map<string, BrushPersistentSettings | null>();
 
 /**
  * Clears the in-memory settings cache so subsequent reads re-load from localStorage.
@@ -582,6 +584,7 @@ export function resetBrushSettingsCache(): void {
     _saveDebounceTimer = null;
   }
   _memorySettingsCache = null;
+  _settingsBeforeStudioEdit.clear();
 }
 
 const SENSOR_KEYS = [
@@ -991,8 +994,33 @@ export function flushPendingBrushSettingsSave(): void {
   }
 }
 
+/**
+ * Brush Studio edits are saved into the brush right away. Call this before each edit, so that
+ * `undoStudioEditsOfBuiltinBrush` can give a built-in brush its own look back.
+ */
+export function rememberBuiltinBrushBeforeStudioEdit(presetId: string): void {
+  if (_settingsBeforeStudioEdit.has(presetId) || !getBuiltinBrushConfig(presetId)) return;
+  _settingsBeforeStudioEdit.set(presetId, getSavedBrushSettings(presetId));
+}
+
+/**
+ * Puts a built-in brush back to how it was before it was edited in Brush Studio, once the edits
+ * are saved as a new brush. Returns its settings, or null when there was nothing to undo.
+ */
+export function undoStudioEditsOfBuiltinBrush(presetId: string): Partial<BrushSettings> | null {
+  const before = _settingsBeforeStudioEdit.get(presetId);
+  if (before === undefined) return null;
+  _settingsBeforeStudioEdit.delete(presetId);
+  const all = loadAllSavedBrushSettings();
+  if (before) all[presetId] = before;
+  else delete all[presetId];
+  flushMemoryCacheToStorage();
+  return getEffectiveBrushSettings(presetId);
+}
+
 export function deleteSavedBrushSettings(presetId: string): void {
   if (!presetId) return;
+  _settingsBeforeStudioEdit.delete(presetId);
   const all = loadAllSavedBrushSettings();
   if (all[presetId]) {
     delete all[presetId];
@@ -1005,6 +1033,7 @@ export function resetBrushSettingsToDefault(
   presetId: string,
   customBrushes?: CspBrush[]
 ): Partial<BrushSettings> {
+  _settingsBeforeStudioEdit.delete(presetId);
   const all = loadAllSavedBrushSettings();
   if (all[presetId]) {
     delete all[presetId];

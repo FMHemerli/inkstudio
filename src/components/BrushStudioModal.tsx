@@ -27,8 +27,10 @@ import {
   DEFAULT_BRUSH_PRESET_ID,
   NEUTRAL_BRUSH_DEFAULTS,
   getFactoryBrushDefaults,
+  rememberBuiltinBrushBeforeStudioEdit,
   resetBrushSettingsToDefault,
   saveActivePresetId,
+  undoStudioEditsOfBuiltinBrush,
 } from '../utils/brushPresetManager';
 import { hasCustomPenPressure } from '../utils/pressureCurve';
 import { PenPressurePanel } from './PenPressurePanel';
@@ -170,6 +172,7 @@ export const BrushStudioModal: React.FC<BrushStudioModalProps> = ({
 
   const handlePatchSettings = useCallback(
     (patch: Partial<BrushSettings>) => {
+      rememberBuiltinBrushBeforeStudioEdit(activePreset);
       toolStoreActions.updateBrushSettings(patch);
       const custom = getCachedCustomBrushes().find((b) => b.id === activePreset);
       if (custom) {
@@ -204,6 +207,15 @@ export const BrushStudioModal: React.FC<BrushStudioModalProps> = ({
       importedAt: Date.now(),
     };
     await saveCustomBrush(newBrush);
+    // The edits now belong to the new brush. A duplicate leaves the original as it is.
+    const original = suffix ? null : undoStudioEditsOfBuiltinBrush(activePreset);
+    if (original && useToolStore.getState().brushSettings.preset === activePreset) {
+      toolStoreActions.updateBrushSettings({
+        ...NEUTRAL_BRUSH_DEFAULTS,
+        ...original,
+        preset: activePreset,
+      });
+    }
     if (isEraser) {
       subToolGroupStoreActions.moveBrushToGroup(newBrush.id, 'eraser');
       toolStoreActions.selectEraserPreset(newBrush.id);
