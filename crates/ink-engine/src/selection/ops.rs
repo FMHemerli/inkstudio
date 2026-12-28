@@ -251,7 +251,7 @@ pub fn build_reference_rgba8(
     let rect = RectI32::new(0, 0, w, h);
 
     match refer_mode {
-        WandReferMode::All => compositor_cpu::composite_document_full_rgba(doc, scratch),
+        WandReferMode::All => compositor_cpu::composite_shown_layers_rgba(doc, scratch),
         WandReferMode::Active => {
             if let Some(aid) = doc.active_layer_id.as_deref() {
                 if let Some(layer) = doc.layer(aid) {
@@ -267,7 +267,7 @@ pub fn build_reference_rgba8(
                 .filter(|l| {
                     l.meta.is_reference.unwrap_or(false)
                         && l.meta.layer_type.has_tiles()
-                        && doc.is_layer_effectively_visible(&l.meta.id)
+                        && doc.is_layer_shown(&l.meta.id)
                 })
                 .map(|l| l.meta.id.as_str())
                 .collect();

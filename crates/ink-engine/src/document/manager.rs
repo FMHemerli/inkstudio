@@ -389,6 +389,15 @@ impl DocumentManager {
         self.documents.get_mut(doc_id)
     }
 
+    /// Sets [`Document::hidden_on_canvas`]. Layer ids are unique, so all open documents get the
+    /// same set, no matter which of them is active yet.
+    pub fn set_hidden_on_canvas(&mut self, hidden: HashSet<String>) {
+        let hidden = Arc::new(hidden);
+        for doc in self.documents.values_mut() {
+            doc.hidden_on_canvas = Arc::clone(&hidden);
+        }
+    }
+
     pub fn document_ids(&self) -> Vec<DocumentId> {
         self.documents.keys().cloned().collect()
     }

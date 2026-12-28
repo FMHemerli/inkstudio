@@ -878,3 +878,53 @@ fn easy_fill_timing() {
         println!("{name}: release {:?}", t.elapsed());
     }
 }
+
+#[test]
+fn cels_of_other_frames_do_not_cut_the_fill() {
+    use crate::selection::{ops::build_reference_rgba8, WandReferMode};
+    use crate::tools::pick_color_document;
+
+    for (mode, in_folder) in [
+        (FillReferMode::ReferAll, false),
+        (FillReferMode::ReferAll, true),
+        (FillReferMode::ReferReference, false),
+    ] {
+        let mut doc = make_doc(240, 240);
+        draw(&mut doc, "line", &ring(120.0, 120.0, 80.0), 5.0, BLACK);
+        doc.add_layer(LayerNodeMeta::new_raster("other", "Other"), Some(0), false, false);
+        draw(&mut doc, "other", &ring(190.0, 120.0, 80.0), 5.0, BLACK);
+        for id in ["line", "other"] {
+            let reference = mode == FillReferMode::ReferReference;
+            doc.layer_mut(id).unwrap().meta.is_reference = Some(reference);
+        }
+        let hidden = if in_folder {
+            let mut folder = LayerNodeMeta::new_raster("cel", "Cel");
+            folder.layer_type = crate::document::LayerType::Folder;
+            doc.add_layer(folder, Some(0), false, false);
+            doc.layer_mut("other").unwrap().meta.parent_id = Some("cel".into());
+            "cel"
+        } else {
+            "other"
+        };
+
+        // One cache for both frames: changing the frame has to be noticed
+        let mut cache = EasyFillCache::default();
+        let mut p = params(&[[60.0, 118.0], [80.0, 122.0]], 6.0, RED);
+        p.refer_mode = mode;
+        let both = preview(&doc, &p, &mut cache, (false, 0));
+        doc.hidden_on_canvas = std::sync::Arc::new([hidden.to_string()].into());
+        let one = preview(&doc, &p, &mut cache, (false, both.serial));
+        assert_ne!(one.serial, both.serial, "{mode:?}");
+
+        // On the line of the other cel
+        let at = (110, 120);
+        assert_eq!(pick_color_document(&doc, at.0, at.1, true, None).hex.to_lowercase(), "#ffffff");
+        let wand = build_reference_rgba8(&doc, WandReferMode::All, None).unwrap();
+        let i = ((at.1 * 240 + at.0) * 4) as usize;
+        assert_eq!(wand[i..i + 4], [255; 4]);
+
+        easy_fill_document(&mut doc, &p, &mut cache, None).unwrap();
+        assert_eq!(holes(&doc, (120.0, 120.0, 76.0), RED, false), 0, "{mode:?}");
+        assert_eq!(spill(&doc, "flat", (120.0, 120.0, 80.0)), 0, "{mode:?}");
+    }
+}

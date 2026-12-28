@@ -4295,6 +4295,18 @@ impl EngineThreadState {
                     }
                 }
                 EngineCommand::SetDisplayConfig(cfg) => {
+                    let hidden: std::collections::HashSet<String> = cfg
+                        .cel_visibility_overrides
+                        .iter()
+                        .filter(|(_, visible)| !**visible)
+                        .map(|(id, _)| id.clone())
+                        .collect();
+                    // Also with an unchanged configuration: the document can be a new one
+                    let is_new = (self.documents.read().active_document())
+                        .is_some_and(|doc| *doc.hidden_on_canvas != hidden);
+                    if is_new {
+                        self.documents.write().set_hidden_on_canvas(hidden);
+                    }
                     if self.display_config != cfg {
                         self.show_checkerboard = cfg.show_checkerboard;
                         self.matte_color = cfg.matte_color;

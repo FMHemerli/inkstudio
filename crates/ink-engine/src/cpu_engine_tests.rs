@@ -184,6 +184,8 @@ fn drawing_on_an_empty_frame_adds_a_cel_to_its_folder() {
             ..Default::default()
         }));
         std::thread::sleep(Duration::from_millis(60));
+        // Tools that read the drawing leave out the same cels as the canvas
+        assert!(!handle.documents().read().active_document().unwrap().is_layer_shown(hidden));
         push_samples(&mut producers, &horizontal_stroke(200.0, true));
 
         let deadline = Instant::now() + Duration::from_secs(5);

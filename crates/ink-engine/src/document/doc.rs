@@ -118,6 +118,9 @@ pub struct Document {
     pub selection: Option<crate::selection::SparseSelectionMask>,
     pub dirty_for_render: bool,
     pub last_accessed_ms: u64,
+    /// Layers the canvas does not show although they are visible: cels of other animation frames.
+    /// Follows the display configuration, is never saved.
+    pub hidden_on_canvas: Arc<HashSet<LayerId>>,
 }
 
 impl Document {
@@ -218,6 +221,7 @@ impl Document {
             selection: None,
             dirty_for_render: true,
             last_accessed_ms: now,
+            hidden_on_canvas: Arc::default(),
         };
 
         // Generate tiny 64×64 PNG thumbnail for the background layer immediately
@@ -271,6 +275,7 @@ impl Document {
             selection: None,
             dirty_for_render: true,
             last_accessed_ms: now,
+            hidden_on_canvas: Arc::default(),
         }
     }
 
@@ -384,6 +389,26 @@ impl Document {
                 return false;
             }
             cur_id = node.meta.parent_id.as_deref();
+        }
+        true
+    }
+
+    /// Whether the canvas shows the layer: visible, and neither it nor a folder around it is a cel
+    /// of another animation frame. For tools that work with what the user sees.
+    pub fn is_layer_shown(&self, layer_id: &str) -> bool {
+        if !self.is_layer_effectively_visible(layer_id) {
+            return false;
+        }
+        if self.hidden_on_canvas.is_empty() {
+            return true;
+        }
+        let mut cur_id = Some(layer_id);
+        for _ in 0..=64 {
+            let Some(id) = cur_id else { break };
+            if self.hidden_on_canvas.contains(id) {
+                return false;
+            }
+            cur_id = self.layer(id).and_then(|l| l.meta.parent_id.as_deref());
         }
         true
     }
@@ -3223,6 +3248,7 @@ impl Document {
             selection: None,
             dirty_for_render: false,
             last_accessed_ms: self.last_accessed_ms,
+            hidden_on_canvas: Arc::clone(&self.hidden_on_canvas),
         }
     }
 
