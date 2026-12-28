@@ -941,6 +941,8 @@ export const JA_MANGA_AND_3D: TranslationDictionary = {
     'このフレームは空です。セルを追加するか、別のレイヤーを選んで描いてください',
   'Cel name':
     'セル名',
+  'Drag or use the wheel to move between frames':
+    'ドラッグまたはホイールでフレームを移動',
   'Timeline zoom (Ctrl+wheel)':
     'タイムラインのズーム（Ctrl+ホイール）',
 

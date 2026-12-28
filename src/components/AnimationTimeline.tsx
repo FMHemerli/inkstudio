@@ -385,6 +385,7 @@ export const AnimationTimeline: React.FC<AnimationTimelineProps> = ({
     totalFrames: displayTimeline.totalFrames,
     currentFrame: displayTimeline.currentFrame,
     isPlaying,
+    onSeek: (frame) => seekToFrame(frame),
   });
   const celSpans = useMemo(
     () => getCelSpans(displayTimeline, validLayerIds),
@@ -2379,6 +2380,7 @@ export const AnimationTimeline: React.FC<AnimationTimelineProps> = ({
                 <div
                   data-testid="animation-frame-ruler"
                   onPointerDown={handleRulerPointerDown}
+                  title={t('Drag or use the wheel to move between frames')}
                   className="relative h-5 border-b border-ui-subtle bg-ui-header shrink-0 cursor-pointer"
                 >
                   {rulerFrames.map((f) => (

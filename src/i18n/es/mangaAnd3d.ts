@@ -941,6 +941,8 @@ export const ES_MANGA_AND_3D: TranslationDictionary = {
     'Este fotograma está vacío. Añade un cel o selecciona otra capa para dibujar aquí',
   'Cel name':
     'Nombre del cel',
+  'Drag or use the wheel to move between frames':
+    'Arrastra o usa la rueda para moverte entre fotogramas',
   'Timeline zoom (Ctrl+wheel)':
     'Zoom de la línea de tiempo (Ctrl+rueda)',
 

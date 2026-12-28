@@ -429,6 +429,60 @@ describe('AnimationTimeline UI — Cel Rearrangement & Individual Frame Counts',
     return { Harness, getLatest: () => latest };
   }
 
+  it('moves between frames with the wheel over the ruler and scrolls over the tracks', async () => {
+    const initial = { ...createDefaultAnimationTimeline(), totalFrames: 24, currentFrame: 5 };
+    const { Harness, getLatest } = createHarness(initial);
+    await act(async () => {
+      root = createRoot(dom.container as unknown as Element);
+      root.render(<Harness />);
+      await Promise.resolve();
+    });
+
+    const ruler = dom.container.findByTestId('animation-frame-ruler')!;
+    let viewport: MiniNode | null = ruler;
+    while (viewport && !(viewport as MiniEl).listeners?.has('wheel')) viewport = viewport.parentNode;
+    const wheelListeners = [...(viewport as MiniEl).listeners.get('wheel')!];
+    const wheel = (deltaY: number, overRuler = true, ctrlKey = false) => {
+      const event = {
+        deltaY,
+        deltaX: 0,
+        deltaMode: 0,
+        clientX: 0,
+        ctrlKey,
+        target: {
+          closest: (selector: string) =>
+            overRuler && selector.includes('animation-frame-ruler') ? ruler : null,
+        },
+        preventDefault: vi.fn(),
+      };
+      wheelListeners.forEach((fn) => fn(event));
+      expect(event.preventDefault).toHaveBeenCalled();
+    };
+
+    act(() => wheel(100));
+    expect(getLatest().currentFrame).toBe(6);
+    // Several notches before the next render all count
+    act(() => {
+      wheel(-100);
+      wheel(-100);
+      wheel(-100);
+    });
+    expect(getLatest().currentFrame).toBe(3);
+    // Small touchpad deltas add up
+    act(() => {
+      for (let i = 0; i < 4; i++) wheel(10);
+    });
+    expect(getLatest().currentFrame).toBe(4);
+    act(() => wheel(-5000));
+    expect(getLatest().currentFrame).toBe(0);
+
+    act(() => {
+      wheel(100, false);
+      wheel(100, true, true);
+    });
+    expect(getLatest().currentFrame).toBe(0);
+  });
+
   it('displays per-cel frame counts and lets users adjust exposure with +/- buttons and numeric input', async () => {
     let initial = createDefaultAnimationTimeline();
     initial = { ...initial, totalFrames: 24, currentFrame: 0 };

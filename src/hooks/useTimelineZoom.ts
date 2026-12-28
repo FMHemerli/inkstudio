@@ -7,18 +7,29 @@ const SCROLL_STEP = 256;
 /** Assumed until the track has been measured */
 const UNMEASURED_WIDTH = 2000;
 const WHEEL_LINE_PX = 28;
+/** One notch of a mouse wheel */
+const WHEEL_NOTCH_PX = 100;
+/** Touchpads send many small deltas: this many pixels of them move by one frame */
+const SCRUB_STEP_PX = 40;
 
 interface UseTimelineZoomParams {
   totalFrames: number;
   currentFrame: number;
   isPlaying: boolean;
+  /** Moves the playhead when the wheel is turned over the frame ruler */
+  onSeek: (frame: number) => void;
 }
 
 /**
  * Horizontal zoom and scrolling of the cel track: which frames need drawing, Ctrl+wheel zoom
- * around the pointer, and keeping the playhead in view.
+ * around the pointer, wheel scrubbing over the ruler, and keeping the playhead in view.
  */
-export function useTimelineZoom({ totalFrames, currentFrame, isPlaying }: UseTimelineZoomParams) {
+export function useTimelineZoom({
+  totalFrames,
+  currentFrame,
+  isPlaying,
+  onSeek,
+}: UseTimelineZoomParams) {
   const viewportRef = useRef<HTMLDivElement | null>(null);
   const [zoomWidth, setZoomWidth] = useState(DEFAULT_FRAME_WIDTH);
   const [view, setView] = useState({ left: 0, width: 0 });
@@ -28,8 +39,8 @@ export function useTimelineZoom({ totalFrames, currentFrame, isPlaying }: UseTim
   const maxWidth = Math.max(MAX_FRAME_WIDTH, fitWidth);
   const frameWidth = Math.max(zoomWidth, fitWidth);
 
-  const latest = useRef({ frameWidth, fitWidth, maxWidth, currentFrame });
-  latest.current = { frameWidth, fitWidth, maxWidth, currentFrame };
+  const latest = useRef({ frameWidth, fitWidth, maxWidth, currentFrame, totalFrames, onSeek });
+  latest.current = { frameWidth, fitWidth, maxWidth, currentFrame, totalFrames, onSeek };
   /** Last requested zoom: several wheel events can arrive before the next render */
   const requestedWidth = useRef(zoomWidth);
   const pendingAnchor = useRef<{ frame: number; x: number } | null>(null);
@@ -100,6 +111,26 @@ export function useTimelineZoom({ totalFrames, currentFrame, isPlaying }: UseTim
   useEffect(() => {
     const el = viewportRef.current;
     if (!el) return;
+    /** Touchpad movement that hasn't added up to a frame yet */
+    let scrubRest = 0;
+    const scrubByWheel = (delta: number) => {
+      let frames: number;
+      if (Math.abs(delta) >= SCRUB_STEP_PX) {
+        frames = Math.sign(delta) * Math.max(1, Math.round(Math.abs(delta) / WHEEL_NOTCH_PX));
+        scrubRest = 0;
+      } else {
+        if (scrubRest * delta < 0) scrubRest = 0;
+        scrubRest += delta;
+        frames = Math.trunc(scrubRest / SCRUB_STEP_PX);
+        scrubRest -= frames * SCRUB_STEP_PX;
+      }
+      const { currentFrame: from, totalFrames: total, onSeek: seek } = latest.current;
+      const frame = Math.max(0, Math.min(total - 1, from + frames));
+      if (frame === from) return;
+      // The next wheel event can arrive before the render
+      latest.current.currentFrame = frame;
+      seek(frame);
+    };
     const handleWheel = (e: WheelEvent) => {
       const lines = e.deltaMode === 0 ? 1 : WHEEL_LINE_PX;
       if (e.ctrlKey || e.metaKey) {
@@ -107,6 +138,11 @@ export function useTimelineZoom({ totalFrames, currentFrame, isPlaying }: UseTim
         const x = e.clientX - el.getBoundingClientRect().left;
         zoomBy(Math.exp(-e.deltaY * lines * 0.002), x);
       } else if (!e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        if ((e.target as Element).closest?.('[data-testid="animation-frame-ruler"]')) {
+          e.preventDefault();
+          scrubByWheel(e.deltaY * lines);
+          return;
+        }
         // More sounds than fit: over their rows the wheel scrolls through them
         const overflows = el.scrollHeight > el.clientHeight + 1;
         if (overflows && (e.target as Element).closest?.('[data-testid="animation-audio-rows"]')) return;
