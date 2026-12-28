@@ -1845,6 +1845,13 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
             disabled: !hasProject,
             onClick: () => void projectManager.stepPage(1),
           },
+          {
+            id: 'view-read-comic',
+            label: t('Read Comic'),
+            shortcut: sc('page.read'),
+            disabled: !hasProject,
+            onClick: () => uiStoreActions.openReader(),
+          },
           { id: 'view-div-ruler', label: '', divider: true },
           {
             id: 'view-straight-ruler',

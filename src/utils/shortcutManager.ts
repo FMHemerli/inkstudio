@@ -632,6 +632,13 @@ export const DEFAULT_COMMANDS: readonly CommandDefinition[] = [
     defaultShortcut: 'Ctrl+PageDown',
   },
   {
+    id: 'page.read',
+    label: 'Read Comic',
+    description: 'Show the comic project on the whole screen, as its readers see it',
+    category: 'Canvas View',
+    defaultShortcut: 'Ctrl+Shift+B',
+  },
+  {
     id: 'view.rotateLeft',
     label: 'Rotate View Left',
     description: 'Rotate the canvas view 15° counter-clockwise',

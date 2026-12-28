@@ -39,6 +39,9 @@ const NewProjectModal = React.lazy(() =>
 const ExportPagesModal = React.lazy(() =>
   import('./ExportPagesModal').then((m) => ({ default: m.ExportPagesModal }))
 );
+const ComicReader = React.lazy(() =>
+  import('./reader/ComicReader').then((m) => ({ default: m.ComicReader }))
+);
 const PageNumbersModal = React.lazy(() =>
   import('./PageNumbersModal').then((m) => ({ default: m.PageNumbersModal }))
 );
@@ -275,6 +278,7 @@ export const ModalHost: React.FC<ModalHostProps> = React.memo(
     const isNewCanvasModalOpen = useUiStore((s) => s.isNewCanvasModalOpen);
     const isNewProjectModalOpen = useUiStore((s) => s.isNewProjectModalOpen);
     const isExportPagesModalOpen = useUiStore((s) => s.isExportPagesModalOpen);
+    const isReaderOpen = useUiStore((s) => s.isReaderOpen);
     const isPageNumbersModalOpen = useUiStore((s) => s.isPageNumbersModalOpen);
     const isProjectSettingsModalOpen = useUiStore((s) => s.isProjectSettingsModalOpen);
     const project = useProjectStore((s) => s.project);
@@ -354,6 +358,12 @@ export const ModalHost: React.FC<ModalHostProps> = React.memo(
         {isExportPagesModalOpen && (
           <React.Suspense fallback={null}>
             <ExportPagesModal onClose={() => uiStoreActions.setExportPagesModalOpen(false)} />
+          </React.Suspense>
+        )}
+
+        {isReaderOpen && (
+          <React.Suspense fallback={null}>
+            <ComicReader onClose={uiStoreActions.closeReader} />
           </React.Suspense>
         )}
 

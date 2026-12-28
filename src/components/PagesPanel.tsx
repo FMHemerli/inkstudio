@@ -401,6 +401,15 @@ export const PagesPanel: React.FC<PagesPanelProps> = React.memo(({ onOpenFile })
             <X className="w-3 h-3" />
           </button>
         </div>
+        <button
+          type="button"
+          onClick={() => uiStoreActions.openReader()}
+          title={t('Read Comic')}
+          className="w-full flex items-center justify-center gap-1.5 py-1 text-[11px] font-medium rounded-ui-xs bg-ui-control hover:bg-ui-control-hover border border-ui-subtle cursor-pointer transition-colors"
+        >
+          <BookOpen className="w-3 h-3" />
+          {t('Read')}
+        </button>
         <div className="grid grid-cols-[repeat(auto-fit,minmax(70px,1fr))] gap-1">
           <div className="col-span-full flex items-center gap-1">
             <select

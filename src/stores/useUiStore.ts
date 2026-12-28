@@ -36,6 +36,7 @@ import {
 } from '../utils/canvasResizeCrop';
 import { createStore } from './createStore';
 import { useDocumentStore } from './useDocumentStore';
+import { useProjectStore } from './useProjectStore';
 import { useUpdaterStore } from './useUpdaterStore';
 
 const PIGMENT_TO_LEGACY_ACCENT: Record<AccentPigmentId, ModernAccentColor> = {
@@ -176,6 +177,8 @@ export interface UiStoreState {
   isNewCanvasModalOpen: boolean;
   isNewProjectModalOpen: boolean;
   isExportPagesModalOpen: boolean;
+  /** The comic project is shown on the whole screen. */
+  isReaderOpen: boolean;
   isPageNumbersModalOpen: boolean;
   isProjectSettingsModalOpen: boolean;
   isCanvasTextureModalOpen: boolean;
@@ -259,6 +262,7 @@ const createInitialUiState = (): UiStoreState => {
     isNewCanvasModalOpen: false,
     isNewProjectModalOpen: false,
     isExportPagesModalOpen: false,
+    isReaderOpen: false,
     isPageNumbersModalOpen: false,
     isProjectSettingsModalOpen: false,
     isCanvasTextureModalOpen: false,
@@ -562,6 +566,15 @@ export const uiStoreActions = {
 
   setExportPagesModalOpen(open: boolean): void {
     useUiStore.setState({ isExportPagesModalOpen: open });
+  },
+
+  /** Without a comic project there is nothing to read. */
+  openReader(): void {
+    if (useProjectStore.getState().project) useUiStore.setState({ isReaderOpen: true });
+  },
+
+  closeReader(): void {
+    useUiStore.setState({ isReaderOpen: false });
   },
 
   setPageNumbersModalOpen(open: boolean): void {
@@ -896,6 +909,7 @@ export function selectIsAnyModalOpen(
     state.isNewCanvasModalOpen ||
     state.isNewProjectModalOpen ||
     state.isExportPagesModalOpen ||
+    state.isReaderOpen ||
     state.isPageNumbersModalOpen ||
     state.isProjectSettingsModalOpen ||
     state.isCanvasTextureModalOpen ||

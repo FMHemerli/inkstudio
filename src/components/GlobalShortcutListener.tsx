@@ -176,6 +176,7 @@ const NON_REPEATABLE_COMMANDS = new Set<string>([
   'view.selectionOutline',
   'page.previous',
   'page.next',
+  'page.read',
   'layer.toggleClipping',
   'layer.toggleAlphaLock',
   'layer.toggleLock',
@@ -634,6 +635,7 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
         ),
         'page.previous': () => void projectManager.stepPage(-1),
         'page.next': () => void projectManager.stepPage(1),
+        'page.read': () => uiStoreActions.openReader(),
         'view.grid': () => {
           const p = propsRef.current;
           if (!p.hasOpenDocument) return;

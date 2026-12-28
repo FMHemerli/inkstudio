@@ -1002,6 +1002,24 @@ async fn project_page_previews(
     run_project_op(&app, &path, move |p| project::page_previews(p, &ids)).await
 }
 
+/// One page for the reading mode, as a JPEG file.
+#[tauri::command]
+async fn project_read_page(
+    app: tauri::AppHandle,
+    path: String,
+    id: String,
+    doc_id: Option<String>,
+    width: u32,
+) -> Result<tauri::ipc::Response, String> {
+    native_engine::wait_for_init().await;
+    let width = width.clamp(64, 8192);
+    run_project_op(&app, &path, move |p| {
+        project_export::render_for_reading(p, &id, doc_id.as_deref(), width)
+    })
+    .await
+    .map(tauri::ipc::Response::new)
+}
+
 #[tauri::command]
 fn take_pending_open_files() -> Vec<String> {
     file_open::mark_frontend_ready_and_take_pending()
@@ -3877,6 +3895,7 @@ pub fn run() {
             project_remove_pages,
             project_reorder_pages,
             project_page_previews,
+            project_read_page,
             project_export,
             project_export_cancel,
             take_pending_open_files,
