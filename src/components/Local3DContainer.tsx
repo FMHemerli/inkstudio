@@ -41,6 +41,7 @@ import {
 } from '../utils/mannequinBody';
 import { loadSkeleton, skeletonFile } from '../utils/figureSkeleton';
 import { modelAssetUrl } from '../utils/materials3D';
+import { addOutline } from '../utils/outline3D';
 import {
   createJointHandles,
   JOINT_HANDLE_PREFIX,
@@ -771,10 +772,13 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
     return true;
   }, [restoreSceneSnapshot, syncHistoryFlagsToStore]);
 
-  // Apply shading mode, material roughness, and optional inverted-hull manga outline
+  // Apply shading mode, material roughness, and optional outline
   const applyShadingAndStyle = useCallback(
     (mode: Shading3DMode, roughness: number, enableOutline: boolean) => {
       const roots = [...objectPoolRef.current.values()].map((o) => o.root);
+      const figureMeshes = new Set<THREE.Mesh | undefined>(
+        [...objectPoolRef.current.values()].flatMap(({ body }) => (body ? [body.mesh, body.skeleton?.mesh] : []))
+      );
       const gradTex = toonGradientTexRef.current;
 
       // Remove existing outline children before rebuilding if needed
@@ -945,19 +949,7 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
           }
         }
 
-        // Optional inverted-hull manga outline preview (for non-skinned meshes)
-        if (enableOutline && !isSkinned && mode !== 'wireframe') {
-          const outlineMat = new THREE.MeshBasicMaterial({
-            color: 0x0f172a,
-            side: THREE.BackSide,
-          });
-          const outlineMesh = new THREE.Mesh(mesh.geometry, outlineMat);
-          outlineMesh.scale.setScalar(1.022);
-          outlineMesh.userData.is3DOutline = true;
-          outlineMesh.castShadow = false;
-          outlineMesh.receiveShadow = false;
-          mesh.add(outlineMesh);
-        }
+        if (enableOutline && mode !== 'wireframe') addOutline(mesh, figureMeshes.has(mesh));
       }
       requestRender();
     },

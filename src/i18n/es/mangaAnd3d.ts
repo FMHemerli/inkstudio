@@ -458,7 +458,6 @@ export const ES_MANGA_AND_3D: TranslationDictionary = {
   '3dShading::Wire': 'Alambre',
   '3dShading::Silh': 'Silueta',
   'Roughness': 'Rugosidad',
-  'Manga Outline Preview': 'Vista previa del contorno de manga',
   'Perspective (FOV)': 'Perspectiva (FOV)',
   'Stage Opacity': 'Opacidad del escenario',
   'Floor Grid': 'Cuadrícula del suelo',

@@ -458,7 +458,6 @@ export const JA_MANGA_AND_3D: TranslationDictionary = {
   '3dShading::Wire': 'ワイヤー',
   '3dShading::Silh': 'シルエット',
   'Roughness': '粗さ',
-  'Manga Outline Preview': '輪郭線プレビュー',
   'Perspective (FOV)': 'パース (視野角)',
   'Stage Opacity': 'ステージ不透明度',
   'Floor Grid': '床グリッド',

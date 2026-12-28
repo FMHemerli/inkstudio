@@ -738,7 +738,7 @@ export const Tool3DPropertyInspector: React.FC = () => {
               )}
 
               <label className="flex items-center justify-between text-[10px] text-ui-secondary pt-1 cursor-pointer">
-                <span>{t('Manga Outline Preview')}</span>
+                <span>{t('3D Outline')}</span>
                 <input
                   type="checkbox"
                   checked={toonOutline}
