@@ -28,7 +28,7 @@ import { GifWriter } from './gifEncoder';
 import { sanitizeAudioClips } from './animationAudioClips';
 import { getActiveCamera, getCameraFlattenView, sanitizeAnimationCamera } from './animationCamera';
 import { getLayerPoses, sanitizeLayerMotions } from './layerMotion';
-import { getDrawingVisibility, sanitizeLayerSymbols } from './layerSymbols';
+import { getDrawingVisibility, isInSymbol, sanitizeLayerSymbols } from './layerSymbols';
 import { getMotionBlurMoments } from './motionBlur';
 
 /** Every drawing is a layer, so memory runs out long before a higher limit would be useful. */
@@ -1295,6 +1295,17 @@ export function isActiveLayerHiddenOnEmptyFrame(
   const tracks = getAllCelTracks(timeline);
   if (tracks.some((track) => track.cels[timeline.currentFrame] === activeLayerId)) return false;
   return getAllCelIds(timeline).has(activeLayerId);
+}
+
+/** The current frame, if it has no cel yet and a stroke may make one */
+export function getFrameForNewCel(
+  timeline: AnimationTimeline | null | undefined,
+  layers: LayerItem[],
+  activeLayerId: string | undefined
+): number | null {
+  if (!timeline || timeline.isPlaying || isInSymbol(timeline, layers, activeLayerId)) return null;
+  const celId = timeline.cels[timeline.currentFrame];
+  return celId && layers.some((l) => l.id === celId) ? null : timeline.currentFrame;
 }
 
 /**

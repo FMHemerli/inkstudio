@@ -92,6 +92,8 @@ export interface UseNativeEngineViewportParams {
   brushSettings: BrushSettings;
   primaryColor: string;
   activeLayer?: LayerItem | null;
+  /** The active layer is a folder, but a stroke makes a new cel to draw on */
+  drawsOnNewCel?: boolean;
   isMaskMode?: boolean;
   isSquare: boolean;
   thicknessRatio: number;
@@ -615,6 +617,7 @@ export function useNativeEngineViewport({
   brushSettings,
   primaryColor,
   activeLayer,
+  drawsOnNewCel = false,
   isMaskMode = false,
   isSquare,
   thicknessRatio,
@@ -657,7 +660,8 @@ export function useNativeEngineViewport({
       selectIsAnyModalOpen(s) ||
       s.isBrushStudioModalOpen ||
       s.isAppearanceStudioOpen ||
-      s.is3DLayerOpen
+      // With any other tool the 3D stage lets the pointer through, so one can draw over the model
+      (s.is3DLayerOpen && tool === '3d')
   );
   const isModalOpen = isUiModalOpen || isUpdaterModalOpen || hasDomModal;
   const isWorkspaceVisible = hasOpenDocument && appView === 'workspace';
@@ -704,7 +708,12 @@ export function useNativeEngineViewport({
   const nativeStrokeOwned =
     nativeActive &&
     isWorkspaceVisible &&
-    canNativeEngineHandleBrush(tool, brushSettings, activeLayer, isMaskMode);
+    canNativeEngineHandleBrush(
+      tool,
+      brushSettings,
+      drawsOnNewCel ? undefined : activeLayer,
+      isMaskMode
+    );
 
   // Detect native Windows DX12 DirectComposition engine once on desktop
   useEffect(() => {

@@ -217,12 +217,15 @@ fn drawing_on_an_empty_frame_adds_a_cel_to_its_folder() {
     handle.documents().write().active_document_mut().unwrap().active_layer_id = Some(first.clone());
     let second = draw(1, &first);
     let third = draw(2, &second);
-    let expected = ["ink", "cels", third.as_str(), second.as_str(), first.as_str()];
-    assert_eq!(ids()[..5], expected);
+    // With the folder itself selected, as after adding a track
+    handle.documents().write().active_document_mut().unwrap().active_layer_id = Some("cels".into());
+    let fourth = draw(3, &third);
+    let expected = ["ink", "cels", &fourth, &third, &second, &first];
+    assert_eq!(ids()[..6], expected);
 
     // The stroke, then the cel together with the folder
     let undo = || handle.documents().write().active_document_mut().unwrap().undo();
-    for _ in 0..4 {
+    for _ in 0..6 {
         undo();
     }
     assert_eq!(ids()[..2], ["ink", first.as_str()]);

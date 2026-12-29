@@ -2,7 +2,7 @@ import React, { useState, useRef } from 'react';
 import { t } from '../i18n';
 import { useDocumentStore, useToolStore, useUiStore, useWorkspaceStore, uiStoreActions } from '../stores';
 import { resolveSelectionCombineMode } from '../utils/toolParams';
-import { isActiveLayerHiddenOnEmptyFrame } from '../utils/animationEngine';
+import { getFrameForNewCel, isActiveLayerHiddenOnEmptyFrame } from '../utils/animationEngine';
 import { isInSymbol } from '../utils/layerSymbols';
 import {
   getEffectiveLockReason,
@@ -96,6 +96,13 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
   const activeLayer = Array.isArray(layers)
     ? layers.find((l) => l.id === activeLayerId)
     : undefined;
+  const autoCreateCels = useUiStore((s) => s.appSettings.autoCreateAnimationCels);
+  // An empty track has its folder selected. The engine makes the cel and draws the same stroke on it
+  const drawsOnNewCel =
+    autoCreateCels &&
+    activeLayer?.type === 'folder' &&
+    !isLayerEffectivelyLocked(layers, activeLayer.id) &&
+    getFrameForNewCel(animationTimeline, layers, activeLayer.id) !== null;
   const isMaskMode = activeEditTarget === 'mask' && Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas);
 
   // Dynamic cursor dimensions according to brush tip shape, aspect ratio, and thickness
@@ -169,6 +176,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
     brushSettings,
     primaryColor,
     activeLayer,
+    drawsOnNewCel,
     isMaskMode,
     isSquare: isNativeBrushOrEraser && brushSettings.preset === 'square-digital',
     thicknessRatio: isNativeBrushOrEraser ? (brushSettings.thickness ?? 1.0) : 1.0,

@@ -8,9 +8,13 @@ import {
 } from '../../types/editor';
 import { CanvasNavigationHandle } from '../../hooks/useCanvasNavigation';
 import { computeTipStampDimensions } from '../../utils/brushMath';
-import { buildCelVisibilityOverrides, getOnionSkinFrames } from '../../utils/animationEngine';
+import {
+  buildCelVisibilityOverrides,
+  getFrameForNewCel,
+  getOnionSkinFrames,
+} from '../../utils/animationEngine';
 import { planCelFolder } from '../../utils/celFolder';
-import { getDrawingVisibility, isInSymbol } from '../../utils/layerSymbols';
+import { getDrawingVisibility } from '../../utils/layerSymbols';
 import { getCanvasPoses } from '../../utils/layerMotion';
 import {
   RuntimePerformanceConfig,
@@ -237,13 +241,10 @@ export function useCompositorViewport({
   }, [animationTimeline, layers, activeLayerId, selectedMotionLayerId, motionDraft]);
 
   const autoCreateCels = useUiStore((s) => s.appSettings.autoCreateAnimationCels);
-  const autoCreateCelForFrame = useMemo<number | null>(() => {
-    if (!autoCreateCels || !animationTimeline || animationTimeline.isPlaying) return null;
-    if (isInSymbol(animationTimeline, layers, activeLayerId)) return null;
-    const currentCelId = animationTimeline.cels[animationTimeline.currentFrame];
-    if (currentCelId && validLayerIds.has(currentCelId)) return null;
-    return animationTimeline.currentFrame;
-  }, [autoCreateCels, animationTimeline, layers, activeLayerId, validLayerIds]);
+  const autoCreateCelForFrame = useMemo<number | null>(
+    () => (autoCreateCels ? getFrameForNewCel(animationTimeline, layers, activeLayerId) : null),
+    [autoCreateCels, animationTimeline, layers, activeLayerId]
+  );
   const groupCels = useUiStore((s) => s.appSettings.groupAnimationCels);
   const autoCreateCelFolder = useMemo(
     () =>
