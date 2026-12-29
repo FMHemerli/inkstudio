@@ -1,6 +1,5 @@
 import { createStore } from './createStore';
 import {
-  Camera3DPreset,
   DEFAULT_3D_LIGHTING,
   Gizmo3DMode,
   Gizmo3DSpace,
@@ -12,6 +11,7 @@ import {
 import type { BodyShape, HandSide, MannequinState } from '../utils/mannequinBody';
 import type { TrackedHand } from '../utils/handTracking';
 import type { Preset3DChoice, Preset3DData } from '../utils/presets3D';
+import { DEFAULT_CAMERA_VIEW, type Camera3DView } from '../utils/camera3D';
 import type { Primitive3DType } from '../utils/primitives3D';
 import { LTConversionSettings } from '../types/editor';
 
@@ -84,8 +84,8 @@ export interface Scene3DStoreState {
   toonOutline: boolean;
   opacity: number; // 0.1..1.0
   showGrid: boolean;
-  perspective: number; // 0.3..2.5 dolly zoom factor
-  fov: number; // 18..95 deg
+  /** Change it through `scene3DBridge.setCamera`, which also moves the real camera */
+  camera: Camera3DView;
   syncCameraPerspective: boolean;
   previousToolBefore3D: string | null;
 }
@@ -137,8 +137,7 @@ const createInitial3DState = (): Scene3DStoreState => ({
   toonOutline: false,
   opacity: 0.92,
   showGrid: true,
-  perspective: 1.0,
-  fov: 45,
+  camera: DEFAULT_CAMERA_VIEW,
   syncCameraPerspective: false,
   previousToolBefore3D: null,
 });
@@ -299,15 +298,8 @@ export const store3DActions = {
     use3DStore.setState({ showGrid });
   },
 
-  setPerspective(perspective: number, fov?: number): void {
-    use3DStore.setState((prev) => ({
-      perspective,
-      fov: fov ?? prev.fov,
-    }));
-  },
-
-  setFov(fov: number): void {
-    use3DStore.setState({ fov: Math.max(15, Math.min(105, fov)) });
+  setCamera(camera: Camera3DView): void {
+    use3DStore.setState({ camera });
   },
 
   setSyncCameraPerspective(syncCameraPerspective: boolean): void {
@@ -377,9 +369,11 @@ export interface Scene3DCommandBridge {
   rotateModelYaw?: (degrees: number) => void;
   snapToGround?: () => void;
   resetModelTransform?: () => void;
+  /** Models keep their size in the picture when only the lens or the projection changes */
+  setCamera?: (patch: Partial<Camera3DView>) => void;
+  /** Moves the camera to the selected model or to all of them, without turning it */
+  frameCamera?: (what: 'selected' | 'all') => void;
   resetCamera?: () => void;
-  setCameraPreset?: (preset: Camera3DPreset) => void;
-  applyPerspectiveDollyZoom?: (factor: number) => void;
   resetPose?: (scope: 'joint' | 'all') => void;
   mirrorPose?: () => void;
   /** Starts posing hands of the selected model with the camera. A scan that is still running is undone. */

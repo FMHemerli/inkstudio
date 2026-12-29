@@ -115,4 +115,5 @@ export {
   studio3DStoreActions,
   STUDIO_3D_STORAGE_KEY,
 } from './useStudio3DStore';
+export { savedCameras3DActions, useSavedCameras3DStore } from './useSavedCameras3DStore';
 export type { Studio3DStoreState } from './useStudio3DStore';

@@ -44,7 +44,7 @@ xattr -cr "/Applications/Ink Studio.app"
 | **Color** | Pigment mixing, impasto, color wheel, 3D color sphere, color sets |
 | **Editing** | Vector and adjustment layers, filters with live preview, Liquify, Puppet Warp, Mesh and Cage transforms, gap-closing fill |
 | **Comics** | Multi-page projects, spreads, print guides, page numbers, panels, vertical text, screentones, perspective rulers |
-| **3D** | Poseable figures, hands and heads, face and body sliders, skeleton view, hand scanner for your camera, custom models, lighting studio |
+| **3D** | Poseable figures, hands and heads, face and body sliders, skeleton view, hand scanner for your camera, custom models, camera with perspective control, lighting studio |
 | **Animation** | Tracks, onion skin, motion keys, symbols, camera, sound, motion blur |
 | **Collaboration** | Shared canvas by room code, live strokes, chat, roles, layer locking |
 | **Clip Studio** | Import of brushes, fonts, `.clip` files and `.cmc` projects, saving raster layers back to `.clip` |

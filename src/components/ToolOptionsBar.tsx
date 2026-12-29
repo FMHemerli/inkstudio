@@ -1,3 +1,4 @@
+import { DEFAULT_FOV, MAX_FOV, MIN_FOV } from '../utils/camera3D';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -81,6 +82,7 @@ import { activateQuickBrush, resolveQuickBrush } from '../utils/quickBrushUtils'
 import { Gizmo3DMode, Shading3DMode, Tool3DMode } from '../utils/tool3DRules';
 import { FontFamilySelect } from './FontFamilySelect';
 import {
+  scene3DBridge,
   store3DActions,
   toolStoreActions,
   uiStoreActions,
@@ -1413,7 +1415,7 @@ const Scene3DOptionsSegment: React.FC = React.memo(() => {
   const gizmoSpace = use3DStore((s) => s.gizmoSpace);
   const shadingMode = use3DStore((s) => s.shadingMode);
   const opacity = use3DStore((s) => s.opacity);
-  const fov = use3DStore((s) => s.fov);
+  const fov = use3DStore((s) => s.camera.fov);
   const snapEnabled = use3DStore((s) => s.snapEnabled);
   const showGrid = use3DStore((s) => s.showGrid);
   const toonOutline = use3DStore((s) => s.toonOutline);
@@ -1431,6 +1433,7 @@ const Scene3DOptionsSegment: React.FC = React.memo(() => {
         <option value="smart">{t('Smart')}</option>
         <option value="camera-orbit">{t('Camera Orbit')}</option>
         <option value="camera-pan">{t('Camera Pan')}</option>
+        <option value="camera-zoom">{t('Camera Zoom')}</option>
         <option value="model-rotate">{t('Model Rotate')}</option>
         <option value="model-move">{t('Model Move')}</option>
         <option value="model-scale">{t('Model Scale')}</option>
@@ -1500,13 +1503,13 @@ const Scene3DOptionsSegment: React.FC = React.memo(() => {
         <ScrubSlider
           label={t('FOV')}
           size="xs"
-          min={18}
-          max={95}
+          min={MIN_FOV}
+          max={MAX_FOV}
           step={1}
-          defaultValue={45}
+          defaultValue={DEFAULT_FOV}
           unit="°"
           value={Math.round(fov)}
-          onChange={(v) => store3DActions.setFov(v)}
+          onChange={(v) => scene3DBridge.setCamera?.({ fov: v, parallel: false })}
         />
       </div>
 

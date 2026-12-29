@@ -59,6 +59,15 @@ import {
   placeBeside,
   StageObject,
 } from '../utils/stageObjects3D';
+import {
+  applyCameraView,
+  DEFAULT_CAMERA_VIEW,
+  frameBox,
+  normalizeCameraView,
+  orbitView,
+  panView,
+  type Camera3DView,
+} from '../utils/camera3D';
 import { jointBend, limitJoint, startLimbDrag, type LimbDrag } from '../utils/jointLimits';
 import { faceGroupAt } from '../utils/faceShape';
 import { presetThumbnail } from '../services/preset3DLibrary';
@@ -79,7 +88,6 @@ import {
   Primitive3DType,
 } from '../utils/primitives3D';
 import {
-  Camera3DPreset,
   mapScreenDeltaToCanvasDelta,
   resolve3DPointerAction,
   resolve3DWheelAction,
@@ -131,9 +139,6 @@ export interface Local3DContainerProps {
   perspectiveRuler?: PerspectiveRuler | null;
   onUpdatePerspectiveRuler?: (ruler: PerspectiveRuler | null) => void;
 }
-
-const DEFAULT_CAMERA_POS = new THREE.Vector3(0, 1.35, 3.8);
-const DEFAULT_CAMERA_TARGET = new THREE.Vector3(0, 0.85, 0);
 
 function createToonGradientTexture(): THREE.DataTexture {
   // 3-step crisp manga cel shading ramp
@@ -250,7 +255,6 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
   // Three.js scene references
   const sceneRef = useRef<THREE.Scene | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
-  const cameraTargetRef = useRef<THREE.Vector3>(DEFAULT_CAMERA_TARGET.clone());
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const transformControlsRef = useRef<TransformControls | null>(null);
   const transformHelperRef = useRef<THREE.Object3D | null>(null);
@@ -418,6 +422,20 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
       }
     });
   }, [navigation]);
+
+  // The only place that moves the camera
+  const moveCamera = useCallback(
+    (next: Camera3DView) => {
+      const camera = cameraRef.current;
+      if (!camera) return;
+      const view = normalizeCameraView(next);
+      applyCameraView(camera, view);
+      store3DActions.setCamera(view);
+      schedulePerspectiveRulerSync();
+      requestRender();
+    },
+    [requestRender, schedulePerspectiveRulerSync]
+  );
 
   // Dispose cached procedural materials, smoothed geometries, and outline meshes
   const disposeMeshUserData = useCallback((obj: THREE.Object3D) => {
@@ -610,18 +628,13 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
   }, []);
 
   const captureSceneSnapshot = useCallback((): Scene3DSnapshot | null => {
-    const camera = cameraRef.current;
-    if (!camera) return null;
-    const target = cameraTargetRef.current;
+    if (!cameraRef.current) return null;
     const s = use3DStore.getState();
 
     return {
       objects: objectsRef.current.map(captureStageObject),
       activeObjectId: activeObjectRef.current?.id ?? null,
-      cameraPosition: [camera.position.x, camera.position.y, camera.position.z],
-      cameraTarget: [target.x, target.y, target.z],
-      cameraFov: camera.fov,
-      perspective: s.perspective,
+      camera: s.camera,
       lighting: {
         keyLight: { ...s.lighting.keyLight },
         rimLight: { ...s.lighting.rimLight },
@@ -706,16 +719,7 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
           );
         }
 
-        if (cameraRef.current) {
-          cameraTargetRef.current.set(...snap.cameraTarget);
-          cameraRef.current.position.set(...snap.cameraPosition);
-          cameraRef.current.fov = snap.cameraFov;
-          cameraRef.current.updateProjectionMatrix();
-          cameraRef.current.lookAt(cameraTargetRef.current);
-          schedulePerspectiveRulerSync();
-        }
-
-        store3DActions.setPerspective(snap.perspective, Math.round(snap.cameraFov));
+        moveCamera(snap.camera);
         store3DActions.updateLighting({
           keyLight: { ...snap.lighting.keyLight },
           rimLight: { ...snap.lighting.rimLight },
@@ -739,9 +743,9 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
       requestRender();
     },
     [
+      moveCamera,
       publishObjects,
       requestRender,
-      schedulePerspectiveRulerSync,
       setActiveObject,
       syncFigureViews,
       syncGizmoAttachment,
@@ -1017,10 +1021,9 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
     sceneRef.current = scene;
 
     // 2. Perspective Camera
-    const camera = new THREE.PerspectiveCamera(use3DStore.getState().fov || 45, docAspect, 0.05, 500);
-    camera.position.copy(DEFAULT_CAMERA_POS);
-    cameraTargetRef.current.copy(DEFAULT_CAMERA_TARGET);
-    camera.lookAt(cameraTargetRef.current);
+    const camera = new THREE.PerspectiveCamera(DEFAULT_CAMERA_VIEW.fov, docAspect);
+    applyCameraView(camera, DEFAULT_CAMERA_VIEW);
+    store3DActions.setCamera(DEFAULT_CAMERA_VIEW);
     cameraRef.current = camera;
 
     // 3. Configure WebGL Renderer (Shadows + Filmic Tone Mapping + DrawingBuffer verification)
@@ -1404,13 +1407,19 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
     (mode: Tool3DMode | Resolved3DPointerAction, rawDx: number, rawDy: number, snap = false) => {
       const camera = cameraRef.current;
       const model = modelRootRef.current;
-      const target = cameraTargetRef.current;
       if (!camera) return;
+      const view = use3DStore.getState().camera;
 
       const meta = viewportMetaRef.current;
       const camState = navigation
         ? navigation.getCameraState()
-        : { rotation: meta.rotation, flipX: meta.flipX, flipY: meta.flipY };
+        : { zoom: meta.zoom, rotation: meta.rotation, flipX: meta.flipX, flipY: meta.flipY };
+      // How far one screen pixel reaches at a point, so that what is dragged stays under the cursor
+      const unitsPerPixel = (at: THREE.Vector3) => {
+        const depth = camera.getWorldDirection(new THREE.Vector3()).dot(at.clone().sub(camera.position));
+        const height = 2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) * Math.max(0.1, depth);
+        return height / Math.max(1, meta.dimensions.height * camState.zoom);
+      };
       const { dx, dy } = mapScreenDeltaToCanvasDelta(
         rawDx,
         rawDy,
@@ -1420,52 +1429,25 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
       );
 
       switch (mode) {
-        case 'camera-orbit': {
-          const offset = new THREE.Vector3().subVectors(camera.position, target);
-          const spherical = new THREE.Spherical().setFromVector3(offset);
-          const orbitSpeed = 0.0075;
-          spherical.theta -= dx * orbitSpeed;
-          spherical.phi = Math.max(0.02, Math.min(Math.PI - 0.02, spherical.phi - dy * orbitSpeed));
-          offset.setFromSpherical(spherical);
-          camera.position.copy(target).add(offset);
-          camera.lookAt(target);
-          schedulePerspectiveRulerSync();
+        case 'camera-orbit':
+          moveCamera(orbitView(view, dx * 0.43, dy * 0.43));
           break;
-        }
 
         case 'camera-pan': {
-          const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion).normalize();
-          const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion).normalize();
-          const dist = camera.position.distanceTo(target);
-          const panSpeed = 0.0015 * dist;
-          const panOffset = new THREE.Vector3()
-            .addScaledVector(camRight, -dx * panSpeed)
-            .addScaledVector(camUp, dy * panSpeed);
-          camera.position.add(panOffset);
-          target.add(panOffset);
-          camera.lookAt(target);
-          schedulePerspectiveRulerSync();
+          const speed = unitsPerPixel(new THREE.Vector3(...view.target));
+          moveCamera(panView(view, camera, -dx * speed, dy * speed));
           break;
         }
 
-        case 'camera-zoom': {
-          const zoomSpeed = 0.009;
-          const toCam = new THREE.Vector3().subVectors(camera.position, target);
-          const currentDist = toCam.length();
-          const newDist = Math.max(0.45, Math.min(45, currentDist * (1 + dy * zoomSpeed)));
-          toCam.setLength(newDist);
-          camera.position.copy(target).add(toCam);
-          camera.lookAt(target);
-          schedulePerspectiveRulerSync();
+        case 'camera-zoom':
+          moveCamera({ ...view, size: view.size * Math.exp(dy * 0.009) });
           break;
-        }
 
         case 'model-move': {
           if (!model) return;
           const camUp = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion).normalize();
           const camRight = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion).normalize();
-          const dist = camera.position.distanceTo(model.position);
-          const moveSpeed = 0.0018 * Math.max(1, dist);
+          const moveSpeed = unitsPerPixel(model.position);
           model.position.addScaledVector(camRight, dx * moveSpeed);
           model.position.addScaledVector(camUp, -dy * moveSpeed);
           if (snap) {
@@ -1489,8 +1471,7 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
           if (forward.lengthSq() > 0.0001) forward.normalize();
           else forward.set(0, 0, -1);
           const right = new THREE.Vector3().crossVectors(forward, new THREE.Vector3(0, 1, 0)).normalize();
-          const dist = camera.position.distanceTo(model.position);
-          const planeSpeed = 0.002 * Math.max(1, dist);
+          const planeSpeed = unitsPerPixel(model.position);
           model.position.addScaledVector(right, dx * planeSpeed);
           model.position.addScaledVector(forward, -dy * planeSpeed);
           if (snap) {
@@ -1564,7 +1545,7 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
       }
       requestRender();
     },
-    [navigation, requestRender, schedulePerspectiveRulerSync, scheduleTransformSyncToStore]
+    [moveCamera, navigation, requestRender, scheduleTransformSyncToStore]
   );
 
   // Apply numeric transform directly from Tool Property Inspector
@@ -1647,99 +1628,34 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
     [commitHistoryNow, requestRender, scheduleTransformSyncToStore]
   );
 
-  // Perspective (Dolly Zoom) Adjustment
-  const applyPerspectiveDollyZoom = useCallback(
-    (factor: number) => {
-      const camera = cameraRef.current;
-      if (!camera) return;
-      const target = cameraTargetRef.current;
-      const clampedFactor = Math.max(0.3, Math.min(2.5, factor));
-
-      const baseFovRad = THREE.MathUtils.degToRad(45);
-      const newTan = clampedFactor * Math.tan(baseFovRad / 2);
-      const newFovDeg = Math.min(100, Math.max(16, THREE.MathUtils.radToDeg(2 * Math.atan(newTan))));
-
-      const toCam = new THREE.Vector3().subVectors(camera.position, target);
-      const currentDist = toCam.length();
-      const oldFovRad = THREE.MathUtils.degToRad(camera.fov) / 2;
-      const newFovRad = THREE.MathUtils.degToRad(newFovDeg) / 2;
-      const targetDist = Math.max(0.55, Math.min(45, (currentDist * Math.tan(oldFovRad)) / Math.tan(newFovRad)));
-
-      toCam.setLength(targetDist);
-      camera.position.copy(target).add(toCam);
-      camera.fov = newFovDeg;
-      camera.updateProjectionMatrix();
-      camera.lookAt(target);
-      store3DActions.setPerspective(clampedFactor, Math.round(newFovDeg));
-      requestRender();
-      schedulePerspectiveRulerSync();
+  const setCamera = useCallback(
+    (patch: Partial<Camera3DView>) => {
+      moveCamera({ ...use3DStore.getState().camera, ...patch });
       scheduleDebouncedHistoryCommit();
     },
-    [requestRender, scheduleDebouncedHistoryCommit, schedulePerspectiveRulerSync]
+    [moveCamera, scheduleDebouncedHistoryCommit]
   );
 
-  // Front view of everything on the stage
-  const frameAllObjects = useCallback(() => {
-    const camera = cameraRef.current;
-    if (!camera) return;
+  // Everything on the stage from the front, with some room around small models
+  const frontView = useCallback((view: Camera3DView): Camera3DView => {
     const box = boundsOf(objectsRef.current.filter((o) => o.visible));
-    const center = DEFAULT_CAMERA_TARGET.clone();
-    const size = new THREE.Vector3();
-    if (!box.isEmpty()) {
-      box.getCenter(center);
-      box.getSize(size);
-    }
-    const extent = Math.max(size.y, size.x / Math.max(0.2, camera.aspect), 2);
-    cameraTargetRef.current.copy(center);
-    camera.position.set(center.x, center.y + 0.35, center.z + size.z / 2 + extent * 1.65);
-    camera.fov = 45;
-    camera.updateProjectionMatrix();
-    camera.lookAt(center);
-    store3DActions.setPerspective(1.0, 45);
+    const framed = frameBox(view, box, cameraRef.current?.aspect ?? 1);
+    return { ...framed, size: Math.max(framed.size, 1.2) };
   }, []);
 
   const handleResetCamera = useCallback(() => {
-    const camera = cameraRef.current;
-    if (!camera) return;
-    frameAllObjects();
-    requestRender();
-    schedulePerspectiveRulerSync();
+    moveCamera(frontView(DEFAULT_CAMERA_VIEW));
     commitHistoryNow();
-  }, [commitHistoryNow, frameAllObjects, requestRender, schedulePerspectiveRulerSync]);
+  }, [commitHistoryNow, frontView, moveCamera]);
 
-  const setCameraPreset = useCallback(
-    (presetName: Camera3DPreset) => {
-      const camera = cameraRef.current;
-      if (!camera) return;
-      const target = cameraTargetRef.current;
-      const dist = Math.max(2.0, camera.position.distanceTo(target));
-
-      switch (presetName) {
-        case 'front':
-          camera.position.set(target.x, target.y + 0.12, target.z + dist);
-          break;
-        case 'side':
-          camera.position.set(target.x - dist, target.y + 0.12, target.z);
-          break;
-        case 'top':
-          camera.position.set(target.x, target.y + dist, target.z + 0.05);
-          break;
-        case 'threeQuarter':
-          camera.position.set(target.x + dist * 0.68, target.y + dist * 0.42, target.z + dist * 0.68);
-          break;
-        case 'lowAngle':
-          camera.position.set(target.x + dist * 0.48, Math.max(0.15, target.y - dist * 0.35), target.z + dist * 0.8);
-          break;
-        case 'back':
-          camera.position.set(target.x, target.y + 0.12, target.z - dist);
-          break;
-      }
-      camera.lookAt(target);
-      requestRender();
-      schedulePerspectiveRulerSync();
+  const frameCamera = useCallback(
+    (what: 'selected' | 'all') => {
+      const active = activeObjectRef.current;
+      const shown = what === 'selected' && active ? [active] : objectsRef.current.filter((o) => o.visible);
+      moveCamera(frameBox(use3DStore.getState().camera, boundsOf(shown), cameraRef.current?.aspect ?? 1));
       commitHistoryNow();
     },
-    [commitHistoryNow, requestRender, schedulePerspectiveRulerSync]
+    [commitHistoryNow, moveCamera]
   );
 
   // Put a prepared model on the stage and select it (scale 1 = 100% of the normalized size)
@@ -1780,13 +1696,14 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
         obj.joints = createJointHandles(body ? mannequinHandleBones(body) : obj.bones);
       }
 
+      const s = use3DStore.getState();
       const others = objectsRef.current.filter((o) => o.visible);
       if (copyOf) applyStageObjectSnapshot(obj, { ...copyOf, visible: true });
       if (preset) applyPreset(obj, preset);
       root.updateMatrixWorld(true);
       if (dropAt) {
         root.position.copy(
-          floorPointAt(camera, cameraTargetRef.current, clientToNDC(dropAt.clientX, dropAt.clientY))
+          floorPointAt(camera, new THREE.Vector3(...s.camera.target), clientToNDC(dropAt.clientX, dropAt.clientY))
         );
         root.updateMatrixWorld(true);
       } else {
@@ -1797,7 +1714,6 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
       objectsRef.current = [...objectsRef.current, obj];
       attachStageObject(scene, obj);
       syncIKHandlesToBones(obj.bones, obj.ikHandles);
-      const s = use3DStore.getState();
       applyShadingAndStyle(s.shadingMode, s.materialRoughness, s.toonOutline);
       setActiveObject(obj);
 
@@ -1805,12 +1721,17 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
       if (!dropAt) {
         const seen = boundsOf([obj]).getCenter(new THREE.Vector3()).project(camera);
         const outOfSight = Math.abs(seen.x) > 0.85 || Math.abs(seen.y) > 0.85 || seen.z > 1;
-        if (others.length === 0 || outOfSight) frameAllObjects();
+        if (others.length === 0) {
+          const { fov, parallel, roll } = s.camera;
+          moveCamera(frontView({ ...DEFAULT_CAMERA_VIEW, fov, parallel, roll }));
+        } else if (outOfSight) {
+          moveCamera(frameBox(s.camera, boundsOf([...others, obj]), camera.aspect));
+        }
       }
       commitHistoryNow();
       requestRender();
     },
-    [applyShadingAndStyle, clientToNDC, commitHistoryNow, frameAllObjects, requestRender, setActiveObject]
+    [applyShadingAndStyle, clientToNDC, commitHistoryNow, frontView, moveCamera, requestRender, setActiveObject]
   );
 
   // Create a built-in 3D primitive (cube, sphere, capsule, cylinder, pyramid)
@@ -2376,8 +2297,8 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
     scene3DBridge.snapToGround = handleSnapToGround;
     scene3DBridge.resetModelTransform = handleResetModelTransform;
     scene3DBridge.resetCamera = handleResetCamera;
-    scene3DBridge.setCameraPreset = setCameraPreset;
-    scene3DBridge.applyPerspectiveDollyZoom = applyPerspectiveDollyZoom;
+    scene3DBridge.setCamera = setCamera;
+    scene3DBridge.frameCamera = frameCamera;
     scene3DBridge.resetPose = handleResetPose;
     scene3DBridge.mirrorPose = handleMirrorPose;
     scene3DBridge.startHandScan = startHandScan;
@@ -2418,8 +2339,8 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
       scene3DBridge.snapToGround = undefined;
       scene3DBridge.resetModelTransform = undefined;
       scene3DBridge.resetCamera = undefined;
-      scene3DBridge.setCameraPreset = undefined;
-      scene3DBridge.applyPerspectiveDollyZoom = undefined;
+      scene3DBridge.setCamera = undefined;
+      scene3DBridge.frameCamera = undefined;
       scene3DBridge.resetPose = undefined;
       scene3DBridge.mirrorPose = undefined;
       scene3DBridge.startHandScan = undefined;
@@ -2452,8 +2373,8 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
     handleSnapToGround,
     handleResetModelTransform,
     handleResetCamera,
-    setCameraPreset,
-    applyPerspectiveDollyZoom,
+    setCamera,
+    frameCamera,
     handleResetPose,
     handleMirrorPose,
     startHandScan,
