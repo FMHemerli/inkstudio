@@ -3323,6 +3323,36 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                         <span>{targetLayer.maskLinked === false ? t('Link Mask') : t('Unlink Mask')}</span>
                         <Link2 className="w-3 h-3 text-ui-icon-muted" />
                       </button>
+                      {(() => {
+                        const isNonRaster = targetLayer.type !== 'raster';
+                        const applyDisabled = targetEffectivelyLocked || isNonRaster;
+                        const applyTitle = targetEffectivelyLocked
+                          ? t('Unlock layer to apply mask')
+                          : targetLayer.type === 'vector' || targetLayer.type === 'text'
+                            ? t('Rasterize layer to apply mask')
+                            : isNonRaster
+                              ? t('Only available on raster layers')
+                              : undefined;
+                        return (
+                          <button
+                            type="button"
+                            disabled={applyDisabled}
+                            title={applyTitle}
+                            onClick={() => {
+                              if (applyDisabled) return;
+                              onRemoveLayerMask?.(targetLayer.id, true);
+                              setContextMenu(null);
+                            }}
+                            className={`w-full text-left px-2.5 py-1 rounded-ui-xs ${
+                              applyDisabled
+                                ? 'text-ui-disabled cursor-not-allowed'
+                                : 'hover:bg-ui-control-hover cursor-pointer'
+                            }`}
+                          >
+                            {t('Apply Mask')}
+                          </button>
+                        );
+                      })()}
                       <button
                         type="button"
                         disabled={targetEffectivelyLocked}

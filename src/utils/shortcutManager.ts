@@ -746,6 +746,13 @@ export const DEFAULT_COMMANDS: readonly CommandDefinition[] = [
     defaultShortcut: '',
   },
   {
+    id: 'layer.applyMask',
+    label: 'Apply Layer Mask',
+    description: 'Apply the active layer mask onto the raster layer and remove the mask',
+    category: 'Layer',
+    defaultShortcut: '',
+  },
+  {
     id: 'layer.delete',
     label: 'Delete Layer',
     description: 'Delete the active or selected unlocked layers',

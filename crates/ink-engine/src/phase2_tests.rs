@@ -272,6 +272,257 @@ fn test_per_layer_non_destructive_mask_tiles_and_apply_undo() {
 }
 
 #[test]
+fn test_apply_layer_mask_disabled_preserves_pixels_and_undo_restores_disabled_state() {
+    let mut doc = Document::new_blank(
+        "doc-mask-disabled",
+        "Disabled Mask",
+        CanvasDimensions {
+            width: 64,
+            height: 64,
+            dpi: 300,
+        },
+        CanvasColorMode::Color,
+        "#ffffff",
+        60.0,
+        50,
+    );
+    let lid = doc.active_layer_id.clone().unwrap();
+
+    // Paint opaque green square
+    let green = vec![0u8, 200, 50, 255].repeat(16 * 16);
+    doc.ingest_dirty_rect(
+        &lid,
+        RectI32::new(0, 0, 16, 16),
+        &green,
+        false,
+        true,
+        "brush",
+        "Green Square",
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+
+    // Add hide-all (0) mask and disable it -> visually full green square is shown
+    doc.add_layer_mask(&lid, 0, true).unwrap();
+    doc.update_layer_props(
+        &lid,
+        LayerPropsPatch {
+            mask_enabled: Some(false),
+            ..Default::default()
+        },
+        None,
+    )
+    .unwrap();
+
+    // Apply disabled mask: visual state is unmasked, so pixels stay untouched and mask is removed
+    doc.remove_layer_mask(&lid, true, true, None).unwrap();
+    let layer = doc.layer(&lid).unwrap();
+    assert!(!layer.grid.has_mask);
+    assert!(!layer.meta.has_mask);
+    assert_eq!(layer.meta.mask_enabled, None);
+    assert_eq!(layer.meta.mask_version, None);
+    let px = layer
+        .grid
+        .read_rgba8_rect(RectI32::new(4, 4, 1, 1), false, None)
+        .unwrap();
+    assert_eq!(px, [0, 200, 50, 255], "Disabled mask apply must preserve unmasked pixels");
+    assert_eq!(
+        doc.history.entries().last().map(|e| e.meta.label.as_str()),
+        Some("Apply Layer Mask")
+    );
+
+    // Undo restores the disabled mask
+    doc.undo();
+    let restored = doc.layer(&lid).unwrap();
+    assert!(restored.grid.has_mask);
+    assert_eq!(restored.meta.mask_enabled, Some(false));
+    assert_eq!(restored.grid.mask_default_value, 0);
+}
+
+#[test]
+fn test_apply_layer_mask_off_canvas_impasto_alpha_lock_and_background() {
+    let mut doc = Document::new_blank(
+        "doc-mask-edge",
+        "Mask Edge Cases",
+        CanvasDimensions {
+            width: 256,
+            height: 256,
+            dpi: 300,
+        },
+        CanvasColorMode::Color,
+        "#ffffff",
+        60.0,
+        50,
+    );
+    let lid = doc.active_layer_id.clone().unwrap();
+
+    // Enable alpha lock on raster layer (Apply Layer Mask must still succeed)
+    doc.layer_mut(&lid).unwrap().meta.alpha_locked = Some(true);
+
+    // Populate an in-canvas tile (0,0) and two off-canvas tiles (-1,0) and (2,0)
+    let solid_red = Arc::new(TileData::from_raw_auto_compact(
+        TileFormat::Color32Bit,
+        TileKind::Raster,
+        [255u8, 0, 0, 255].repeat(TILE_PIXELS),
+    ));
+    let mut impasto_raw = vec![0u8; TILE_PIXELS * 2];
+    let h1 = f16::from_f32(1.0).to_le_bytes();
+    for chunk in impasto_raw.chunks_exact_mut(2) {
+        chunk[0] = h1[0];
+        chunk[1] = h1[1];
+    }
+    let solid_impasto = Arc::new(TileData::from_raw_auto_compact(
+        TileFormat::Height16Float,
+        TileKind::ImpastoHeight,
+        impasto_raw,
+    ));
+
+    {
+        let grid = &mut doc.layer_mut(&lid).unwrap().grid;
+        grid.set_tile(TileCoord::new(0, 0), Arc::clone(&solid_red));
+        grid.set_tile(TileCoord::new(-1, 0), Arc::clone(&solid_red));
+        grid.set_tile(TileCoord::new(2, 0), Arc::clone(&solid_red));
+        grid.set_impasto_tile(TileCoord::new(0, 0), Arc::clone(&solid_impasto));
+        grid.set_impasto_tile(TileCoord::new(-1, 0), Arc::clone(&solid_impasto));
+    }
+
+    // Add hide-all (default = 0) mask, then paint 50% (128) on tile (0,0) and 255 on off-canvas tile (2,0)
+    doc.add_layer_mask(&lid, 0, true).unwrap();
+    {
+        let grid = &mut doc.layer_mut(&lid).unwrap().grid;
+        grid.set_mask_tile(
+            TileCoord::new(0, 0),
+            Arc::new(TileData::from_raw_auto_compact(
+                TileFormat::Grayscale8Bit,
+                TileKind::Mask,
+                vec![128u8; BYTES_8BIT],
+            )),
+        );
+        grid.set_mask_tile(
+            TileCoord::new(2, 0),
+            Arc::new(TileData::from_raw_auto_compact(
+                TileFormat::Grayscale8Bit,
+                TileKind::Mask,
+                vec![255u8; BYTES_8BIT],
+            )),
+        );
+    }
+
+    doc.remove_layer_mask(&lid, true, true, None).unwrap();
+    let grid = &doc.layer(&lid).unwrap().grid;
+    assert!(!grid.has_mask);
+    // Off-canvas tile (-1,0) had default mask 0 -> pruned (both raster and impasto)
+    assert!(!grid.tiles.contains_key(&TileCoord::new(-1, 0)));
+    assert!(!grid.impasto_tiles.contains_key(&TileCoord::new(-1, 0)));
+    // Off-canvas tile (2,0) had explicit mask 255 -> preserved
+    assert!(grid.tiles.contains_key(&TileCoord::new(2, 0)));
+    // In-canvas tile (0,0) had mask 128 -> alpha ~128 and impasto height ~0.5
+    let px = grid
+        .read_rgba8_rect(RectI32::new(0, 0, 1, 1), false, None)
+        .unwrap();
+    assert_eq!(px, [255, 0, 0, 128]);
+    let imp_raw = grid
+        .impasto_tiles
+        .get(&TileCoord::new(0, 0))
+        .unwrap()
+        .to_format_raw(TileFormat::Height16Float, 128, false, None)
+        .unwrap();
+    let imp_h = f16::from_le_bytes([imp_raw[0], imp_raw[1]]).to_f32();
+    assert!((imp_h - (128.0 / 255.0)).abs() < 0.01);
+
+    // Undo restores off-canvas tiles and impasto heightfield
+    doc.undo();
+    let grid_undo = &doc.layer(&lid).unwrap().grid;
+    assert!(grid_undo.has_mask);
+    assert!(grid_undo.tiles.contains_key(&TileCoord::new(-1, 0)));
+    assert!(grid_undo.impasto_tiles.contains_key(&TileCoord::new(-1, 0)));
+
+    // Background layer transparency sync
+    let bg_id = doc.layers.last().unwrap().meta.id.clone();
+    assert!(Document::is_background_layer_id(&bg_id));
+    doc.layer_mut(&bg_id).unwrap().meta.locked = false;
+    doc.add_layer_mask(&bg_id, 255, true).unwrap();
+    let zero_half = vec![0u8; 32 * 32];
+    doc.ingest_dirty_rect(
+        &bg_id,
+        RectI32::new(0, 0, 32, 32),
+        &zero_half,
+        true,
+        true,
+        "mask",
+        "Mask BG",
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    doc.remove_layer_mask(&bg_id, true, true, None).unwrap();
+    assert_eq!(
+        doc.layer(&bg_id).unwrap().meta.background_color.as_deref(),
+        Some("transparent")
+    );
+    doc.undo();
+    assert_eq!(
+        doc.layer(&bg_id).unwrap().meta.background_color.as_deref(),
+        Some("#ffffff")
+    );
+}
+
+#[test]
+fn test_apply_layer_mask_rejects_non_raster_and_locked_layers() {
+    let mut doc = Document::new_blank(
+        "doc-mask-reject",
+        "Mask Reject",
+        CanvasDimensions {
+            width: 64,
+            height: 64,
+            dpi: 300,
+        },
+        CanvasColorMode::Color,
+        "#ffffff",
+        60.0,
+        50,
+    );
+
+    for (id, layer_type) in [
+        ("vec-1", LayerType::Vector),
+        ("txt-1", LayerType::Text),
+        ("adj-1", LayerType::Adjustment),
+        ("fld-1", LayerType::Folder),
+    ] {
+        let mut meta = LayerNodeMeta::new_raster(id, id);
+        meta.layer_type = layer_type;
+        doc.add_layer(meta, Some(0), false, false);
+        doc.add_layer_mask(id, 255, false).unwrap();
+
+        let err = doc.remove_layer_mask(id, true, true, None);
+        assert!(err.is_err(), "apply_to_raster must fail for {layer_type:?}");
+        assert!(
+            doc.layer(id).unwrap().grid.has_mask,
+            "failed apply must not remove mask for {layer_type:?}"
+        );
+
+        // Deleting (apply_to_raster = false) still works on non-raster layers
+        doc.remove_layer_mask(id, false, false, None).unwrap();
+        assert!(!doc.layer(id).unwrap().grid.has_mask);
+    }
+
+    // Locked folder prevents applying mask on child raster layer
+    let mut folder = LayerNodeMeta::new_raster("locked-folder", "Locked Folder");
+    folder.layer_type = LayerType::Folder;
+    folder.locked = true;
+    doc.add_layer(folder, Some(0), false, false);
+    let mut child = LayerNodeMeta::new_raster("child-raster", "Child");
+    child.parent_id = Some("locked-folder".to_string());
+    doc.add_layer(child, Some(1), false, false);
+    doc.add_layer_mask("child-raster", 255, false).unwrap();
+    assert!(doc.remove_layer_mask("child-raster", true, true, None).is_err());
+    assert!(doc.layer("child-raster").unwrap().grid.has_mask);
+}
+
+#[test]
 fn test_cow_arc_sharing_undo_redo_coalescing_and_canvas_resize() {
     let mut doc = Document::new_blank(
         "doc-cow",

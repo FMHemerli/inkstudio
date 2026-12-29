@@ -3143,6 +3143,7 @@ export function App() {
         handleMoveActiveLayer={handleMoveActiveLayer}
         handleToggleActiveLayerProperty={handleToggleActiveLayerProperty}
         handleSelectLayerPixels={selectionTools.handleSelectLayerPixels}
+        removeLayerMask={handleGuardedRemoveLayerMask}
         handleQuickTransformLayer={selectionTools.handleQuickTransformLayer}
         handleFillSelectionColor={selectionTools.handleFillSelectionColor}
         handleCropToSelection={handleCropToSelection}

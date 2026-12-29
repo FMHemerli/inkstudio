@@ -11,7 +11,8 @@ import { useCollabSync } from '../../hooks/useCollabSync';
 import { useDrawingHistory } from '../../hooks/drawing/useDrawingHistory';
 import { useAppMenuSections } from '../../hooks/useAppMenuSections';
 import { RightSidebar } from '../../components/RightSidebar';
-import { documentStoreActions, useDocumentStore } from '../../stores';
+import { DEFAULT_COMMANDS, ShortcutManager } from '../shortcutManager';
+import { documentStoreActions, useDocumentStore, useUiStore } from '../../stores';
 import { multiplayerService } from '../../services/multiplayerService';
 
 const mockNative = vi.hoisted(() => ({
@@ -698,5 +699,297 @@ describe('Layer Mask Clear & Delete targeting', () => {
     });
     expect(removeLayerMask).toHaveBeenCalledWith('layer-1');
     expect(deleteLayer).not.toHaveBeenCalled();
+  });
+
+  it('useLayerManager.removeLayerMask(id, true) applies on raster layers and ignores non-raster layers', () => {
+    const raster = makeLayer({ id: 'r1', name: 'Raster', type: 'raster', hasMask: true, maskEnabled: true });
+    const vector = makeLayer({ id: 'v1', name: 'Vector', type: 'vector', hasMask: true, maskEnabled: true });
+    const adj = makeLayer({ id: 'a1', name: 'Adj', type: 'adjustment', hasMask: true, maskEnabled: true });
+    let api!: ReturnType<typeof useLayerManager>;
+
+    function Harness() {
+      api = useLayerManager({
+        dimensions: { width: 256, height: 256, dpi: 72 },
+        activeSessionId: 'doc-1',
+      });
+      return null;
+    }
+
+    root = createRoot(dom.container as unknown as Element);
+    act(() => {
+      root!.render(<Harness />);
+    });
+    act(() => {
+      api.setLayers([raster, vector, adj]);
+      api.layersRef.current = [raster, vector, adj];
+      api.setActiveLayerId('r1');
+      documentStoreActions.setActiveEditTarget('mask');
+    });
+
+    // Non-raster layers are ignored when apply === true
+    act(() => {
+      api.removeLayerMask('v1', true);
+      api.removeLayerMask('a1', true);
+    });
+    expect(mockNative.removeNativeLayerMask).not.toHaveBeenCalled();
+    expect(api.layersRef.current.find((l) => l.id === 'v1')?.hasMask).toBe(true);
+    expect(api.layersRef.current.find((l) => l.id === 'a1')?.hasMask).toBe(true);
+
+    // Raster layer applies mask, calls native bridge with apply=true, and resets edit target
+    act(() => {
+      api.removeLayerMask('r1', true);
+    });
+    expect(useDocumentStore.getState().activeEditTarget).toBe('layer');
+    expect(api.layersRef.current.find((l) => l.id === 'r1')?.hasMask).toBeUndefined();
+    expect(mockNative.removeNativeLayerMask).toHaveBeenCalledWith('doc-1', 'r1', true, true);
+  });
+
+  it('RightSidebar context menu places Apply Mask directly above Delete Mask and disables it on non-raster/locked layers', () => {
+    const onRemoveLayerMask = vi.fn();
+    const raster = makeLayer({ id: 'r1', name: 'Raster 1', type: 'raster', hasMask: true });
+    const vector = makeLayer({ id: 'v1', name: 'Vector 1', type: 'vector', hasMask: true });
+    const adj = makeLayer({ id: 'a1', name: 'Adj 1', type: 'adjustment', hasMask: true });
+    const locked = makeLayer({ id: 'lk1', name: 'Locked 1', type: 'raster', hasMask: true, locked: true });
+
+    root = createRoot(dom.container as unknown as Element);
+    const renderAndOpenContextMenu = (layers: LayerItem[], targetId: string) => {
+      act(() => {
+        root!.render(
+          <RightSidebar
+            dockedMode="layers"
+            hideColorPanel
+            hasOpenDocument
+            layers={layers}
+            activeLayerId={layers[0].id}
+            selectedLayerIds={[layers[0].id]}
+            activeEditTarget="layer"
+            historyList={[]}
+            historyIndex={-1}
+            onJumpToHistory={vi.fn()}
+            canUndo={false}
+            canRedo={false}
+            onUndo={vi.fn()}
+            onRedo={vi.fn()}
+            onSelectLayer={vi.fn()}
+            onAddLayer={vi.fn()}
+            onDuplicateLayer={vi.fn()}
+            onDeleteLayer={vi.fn()}
+            onToggleVisibility={vi.fn()}
+            onToggleLock={vi.fn()}
+            onToggleAlphaLock={vi.fn()}
+            onToggleClipping={vi.fn()}
+            onToggleCollapse={vi.fn()}
+            onSetOpacity={vi.fn()}
+            onSetBlendMode={vi.fn()}
+            onRenameLayer={vi.fn()}
+            onMoveLayerToFolder={vi.fn()}
+            onRemoveLayerMask={onRemoveLayerMask}
+            onToggleLayerMask={vi.fn()}
+            onToggleMaskLinked={vi.fn()}
+            onAddLayerMask={vi.fn()}
+            onOpenAdjustmentModal={vi.fn()}
+            onOpenLayerStylesModal={vi.fn()}
+          />
+        );
+      });
+
+      const findByAttr = (node: MiniEl, attr: string, val: string): MiniEl | null => {
+        if (node.getAttribute(attr) === val) return node;
+        for (const c of node.childNodes) {
+          if (c instanceof MiniEl) {
+            const hit = findByAttr(c, attr, val);
+            if (hit) return hit;
+          }
+        }
+        return null;
+      };
+      const rowEl = findByAttr(dom.container, 'data-layer-id', targetId);
+      expect(rowEl).not.toBeNull();
+      act(() => {
+        const propsKey = Object.keys(rowEl!).find((k) => k.startsWith('__reactProps$'));
+        const onContextMenu = propsKey
+          ? (rowEl as unknown as Record<string, { onContextMenu?: (e: unknown) => void }>)[
+              propsKey
+            ]?.onContextMenu
+          : undefined;
+        expect(typeof onContextMenu).toBe('function');
+        onContextMenu!({
+          preventDefault: () => {},
+          stopPropagation: () => {},
+          clientX: 40,
+          clientY: 40,
+        });
+      });
+    };
+
+    // 1. Unlocked raster layer -> Apply Mask sits directly above Delete Mask and calls onRemoveLayerMask(id, true)
+    renderAndOpenContextMenu([raster], 'r1');
+    const buttons = findButtons(dom.doc.body);
+    const applyIdx = buttons.findIndex((b) => b.textContent === 'Apply Mask');
+    const deleteIdx = buttons.findIndex((b) => b.textContent === 'Delete Mask');
+    expect(applyIdx).toBeGreaterThanOrEqual(0);
+    expect(deleteIdx).toBe(applyIdx + 1);
+    expect(buttons[applyIdx].disabled).toBe(false);
+    act(() => {
+      buttons[applyIdx].click();
+    });
+    expect(onRemoveLayerMask).toHaveBeenCalledWith('r1', true);
+
+    // 2. Vector layer -> Apply Mask disabled with rasterize tooltip
+    onRemoveLayerMask.mockClear();
+    renderAndOpenContextMenu([vector], 'v1');
+    const vecApply = findButtons(dom.doc.body).find((b) => b.textContent === 'Apply Mask');
+    expect(vecApply?.disabled).toBe(true);
+    expect(vecApply?.getAttribute('title')).toBe('Rasterize layer to apply mask');
+
+    // 3. Adjustment layer -> Apply Mask disabled with raster-only tooltip
+    renderAndOpenContextMenu([adj], 'a1');
+    const adjApply = findButtons(dom.doc.body).find((b) => b.textContent === 'Apply Mask');
+    expect(adjApply?.disabled).toBe(true);
+    expect(adjApply?.getAttribute('title')).toBe('Only available on raster layers');
+
+    // 4. Locked raster layer -> Apply Mask disabled with unlock tooltip
+    renderAndOpenContextMenu([locked], 'lk1');
+    const lockedApply = findButtons(dom.doc.body).find((b) => b.textContent === 'Apply Mask');
+    expect(lockedApply?.disabled).toBe(true);
+    expect(lockedApply?.getAttribute('title')).toBe('Unlock layer to apply mask');
+  });
+
+  it('Layer > Layer Mask places Apply Layer Mask above Delete Layer Mask and exposes layer.applyMask shortcut defaulting to None', () => {
+    const cmd = DEFAULT_COMMANDS.find((c) => c.id === 'layer.applyMask');
+    expect(cmd).toBeDefined();
+    expect(cmd?.category).toBe('Layer');
+    expect(cmd?.label).toBe('Apply Layer Mask');
+    expect(cmd?.defaultShortcut).toBe('');
+
+    const mgr = new ShortcutManager(DEFAULT_COMMANDS);
+    expect(mgr.getShortcut('layer.applyMask')).toBe('');
+    mgr.setOverrides({ 'layer.applyMask': 'Ctrl+Alt+M' });
+    expect(mgr.getShortcut('layer.applyMask')).toBe('Ctrl+Alt+M');
+
+    const prevSettings = useUiStore.getState().appSettings;
+    useUiStore.setState({
+      appSettings: {
+        ...prevSettings,
+        shortcuts: { ...prevSettings.shortcuts, 'layer.applyMask': 'Ctrl+Alt+M' },
+      },
+    });
+    try {
+      const removeLayerMask = vi.fn();
+      const raster = makeLayer({ id: 'r1', name: 'Raster 1', type: 'raster', hasMask: true });
+      const vector = makeLayer({ id: 'v1', name: 'Vector 1', type: 'vector', hasMask: true });
+
+      let sections!: ReturnType<typeof useAppMenuSections>;
+      function Harness({ active }: { active: LayerItem }) {
+        sections = useAppMenuSections({
+          hasOpenDocument: true,
+          dimensions: { width: 256, height: 256, dpi: 72 },
+          layers: [raster, vector],
+          selectedLayerIds: [active.id],
+          activeLayer: active,
+          activeLayerId: active.id,
+          selection: null,
+          canUndo: false,
+          canRedo: false,
+          flipX: false,
+          flipY: false,
+          perspectiveRuler: null,
+          softProofSettings: {
+            enabled: false,
+            standard: 'japan-color-2001',
+            gamutWarning: false,
+            gamutWarningColor: '#00ff00',
+          },
+          activeAnimationTimeline: null,
+          clearCanvas: vi.fn(),
+          handleUndo: vi.fn(),
+          redo: vi.fn(),
+          handleTriggerOpenFile: vi.fn(),
+          handleTriggerImport3DFile: vi.fn(),
+          handleSave: vi.fn(),
+          handleSaveAs: vi.fn(),
+          handleExportImage: vi.fn(),
+          handleCutSelection: vi.fn(),
+          handleCopySelection: vi.fn(),
+          handleMoveSelectionToNewLayer: vi.fn(),
+          handleClearSelection: vi.fn(),
+          handleDeleteOutsideSelection: vi.fn(),
+          handleCopySelectedLayer: vi.fn(),
+          handlePasteSelectedLayer: vi.fn(),
+          handleTriggerPasteFromFile: vi.fn(),
+          handleDeleteSelectedLayer: vi.fn(),
+          handleClearActiveLayer: vi.fn(),
+          handleStartTransform: vi.fn(),
+          handleDeselect: vi.fn(),
+          handleFillSelectionColor: vi.fn(),
+          handleOpenTonalModal: vi.fn(),
+          handleApplyReverseGradient: vi.fn(),
+          handleSelectAll: vi.fn(),
+          handleInvertSelection: vi.fn(),
+          handleExpandSelection: vi.fn(),
+          handleContractSelection: vi.fn(),
+          handleFeatherSelection: vi.fn(),
+          handleAddLayer: vi.fn(),
+          handleOpenAdjustmentModal: vi.fn(),
+          addLayerMask: vi.fn(),
+          removeLayerMask,
+          toggleLayerMask: vi.fn(),
+          toggleMaskLinked: vi.fn(),
+          duplicateLayer: vi.fn(),
+          handleMergeDown: vi.fn(),
+          handleOpenLayerStylesModal: vi.fn(),
+          toggleLayerColor: vi.fn(),
+          handleConvertLayer: vi.fn(),
+          deleteLayer: vi.fn(),
+          handleOpenFilter: vi.fn(),
+          zoomIn: vi.fn(),
+          zoomOut: vi.fn(),
+          resetZoomAndCenter: vi.fn(),
+          resetZoomTo100: vi.fn(),
+          resetRotation: vi.fn(),
+          toggleFlipHorizontal: vi.fn(),
+          toggleFlipVertical: vi.fn(),
+          resetViewFlip: vi.fn(),
+          handleUpdateAnimationTimeline: vi.fn(),
+          handleAddAnimationCel: vi.fn(),
+          showToast: vi.fn(),
+        });
+        return null;
+      }
+
+      root = createRoot(dom.container as unknown as Element);
+      act(() => {
+        root!.render(<Harness active={raster} />);
+      });
+
+      const layerMenu = sections.find((s) => s.id === 'layer');
+      const maskSub = layerMenu?.items.find((i) => i.id === 'layer-mask-submenu')?.submenu ?? [];
+      const applyIdx = maskSub.findIndex((i) => i.id === 'layer-mask-apply');
+      const deleteIdx = maskSub.findIndex((i) => i.id === 'layer-mask-delete');
+      expect(applyIdx).toBeGreaterThanOrEqual(0);
+      expect(deleteIdx).toBe(applyIdx + 1);
+      expect(maskSub[applyIdx].label).toBe('Apply Layer Mask');
+      expect(maskSub[applyIdx].shortcut).toBe('Ctrl+Alt+M');
+      expect(maskSub[applyIdx].disabled).toBe(false);
+
+      act(() => {
+        maskSub[applyIdx].onClick?.();
+      });
+      expect(removeLayerMask).toHaveBeenCalledWith('r1', true);
+
+      // Non-raster vector layer -> Apply Layer Mask disabled, Delete Layer Mask still enabled
+      act(() => {
+        root!.render(<Harness active={vector} />);
+      });
+      const vecMaskSub =
+        sections.find((s) => s.id === 'layer')?.items.find((i) => i.id === 'layer-mask-submenu')
+          ?.submenu ?? [];
+      expect(vecMaskSub.find((i) => i.id === 'layer-mask-apply')?.disabled).toBe(true);
+      expect(vecMaskSub.find((i) => i.id === 'layer-mask-delete')?.disabled).toBe(false);
+    } finally {
+      act(() => {
+        useUiStore.setState({ appSettings: prevSettings });
+      });
+    }
   });
 });

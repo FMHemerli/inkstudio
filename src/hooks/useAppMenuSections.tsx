@@ -149,7 +149,7 @@ export interface UseAppMenuSectionsParams {
     initialType?: AdjustmentType
   ) => void;
   addLayerMask: (layerId: string, options?: { invert?: boolean }) => void;
-  removeLayerMask: (layerId: string) => void;
+  removeLayerMask: (layerId: string, apply?: boolean) => void;
   toggleLayerMask: (layerId: string) => void;
   toggleMaskLinked: (layerId: string) => void;
   duplicateLayer: (layerId: string) => void;
@@ -941,7 +941,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
           {
             id: 'layer-mask-submenu',
             label: t('Layer Mask'),
-            disabled: !hasOpenDocument || !activeLayer || activeLayer.type === 'folder',
+            disabled: !hasOpenDocument || !activeLayer || isFolderLikeLayer(activeLayer),
             submenu: [
               {
                 id: 'layer-mask-add',
@@ -958,6 +958,16 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
                 label: t('Add Inverted Layer Mask'),
                 disabled: Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas),
                 onClick: () => addLayerMask(activeLayerId, { invert: true }),
+              },
+              {
+                id: 'layer-mask-apply',
+                label: t('Apply Layer Mask'),
+                shortcut: sc('layer.applyMask'),
+                disabled:
+                  !Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas) ||
+                  activeLayer?.type !== 'raster' ||
+                  isLayerEffectivelyLocked(layers, activeLayer?.id),
+                onClick: () => removeLayerMask(activeLayerId, true),
               },
               {
                 id: 'layer-mask-delete',

@@ -133,6 +133,7 @@ export interface GlobalShortcutListenerProps {
   handleMoveActiveLayer?: (direction: 'up' | 'down') => void;
   handleToggleActiveLayerProperty?: (prop: 'clipping' | 'alphaLock' | 'lock' | 'visibility') => void;
   handleSelectLayerPixels?: (layerId?: string) => void;
+  removeLayerMask?: (layerId: string, apply?: boolean) => void;
   handleQuickTransformLayer?: (
     op: 'flip-h' | 'flip-v' | 'rotate-cw' | 'rotate-ccw' | 'rotate-180'
   ) => void;
@@ -180,6 +181,7 @@ const NON_REPEATABLE_COMMANDS = new Set<string>([
   'layer.toggleLock',
   'layer.toggleVisibility',
   'layer.selectPixels',
+  'layer.applyMask',
   'layer.mergeDown',
   'layer.mergeVisibleToNew',
   'edit.flipLayerHorizontal',
@@ -568,6 +570,13 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
         },
         'layer.selectPixels': () => {
           if (propsRef.current.hasOpenDocument) propsRef.current.handleSelectLayerPixels?.();
+        },
+        'layer.applyMask': () => {
+          const p = propsRef.current;
+          if (!p.hasOpenDocument || p.transformSession?.active || !p.activeLayer) return;
+          if (!p.activeLayer.hasMask && !p.activeLayer.maskCanvas) return;
+          if (p.activeLayer.type !== 'raster') return;
+          p.removeLayerMask?.(p.activeLayerId, true);
         },
         'layer.delete': () => {
           const p = propsRef.current;
