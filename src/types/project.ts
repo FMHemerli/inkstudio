@@ -2,6 +2,14 @@ import type { CanvasColorMode } from './editor';
 
 export type PageSide = 'left' | 'right';
 
+/** Distances of the safe area from the trim edge, in millimetres. Inside is the side of the binding. */
+export interface SafetyMargins {
+  topMm: number;
+  bottomMm: number;
+  insideMm: number;
+  outsideMm: number;
+}
+
 /** Print guides in millimetres, centered on the paper. */
 export interface PrintGuides {
   trimWidthMm: number;
@@ -9,6 +17,7 @@ export interface PrintGuides {
   bleedMm: number;
   innerWidthMm: number;
   innerHeightMm: number;
+  safety?: SafetyMargins | null;
 }
 
 /** Settings every new page of a project is created with. */

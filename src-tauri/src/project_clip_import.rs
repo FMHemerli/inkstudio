@@ -168,6 +168,7 @@ fn page_spec(work: &ClipWork) -> PageSpec {
             bleed_mm: g.bleed,
             inner_width_mm: g.inner.0,
             inner_height_mm: g.inner.1,
+            safety: None,
         }),
     }
 }

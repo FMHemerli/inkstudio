@@ -898,6 +898,7 @@ mod tests {
             bleed_mm: 2.54,
             inner_width_mm: 10.0,
             inner_height_mm: 10.0,
+            safety: None,
         };
         let dims = CanvasDimensions { width: 200, height: 300, dpi: 100 };
         let crop = |c| crop_rect(&dims, false, Some(&guides), c).unwrap();
@@ -1057,6 +1058,7 @@ mod tests {
             bleed_mm: 0.0,
             inner_width_mm: 10.0,
             inner_height_mm: 10.0,
+            safety: None,
         };
         // Trim size 200 x 300 px, 50 px inside the paper
         let dims = CanvasDimensions { width: 300, height: 400, dpi: 100 };

@@ -1,4 +1,4 @@
-import { act } from 'react';
+import { act, cloneElement } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, MockInstance, vi } from 'vitest';
 import { useAppMenuSections, UseAppMenuSectionsParams } from '../../hooks/useAppMenuSections';
@@ -588,6 +588,29 @@ describe('NewProjectModal', () => {
     }
     expect(create).not.toHaveBeenCalled();
   });
+
+  it('keeps decimals and changes safety margins without touching the pages', async () => {
+    const save = vi.spyOn(projectManager, 'setSettings').mockResolvedValue(true);
+    const confirm = vi.spyOn(uiStoreActions, 'confirmDialog');
+    const open = project(2);
+    open.page.guides = { ...guides, trimWidthMm: 121.81, innerWidthMm: 98.987 };
+    await render(<NewProjectModal project={open} onClose={() => {}} />);
+    expect(input('Trim Width (mm)').value).toBe('121.81');
+    const labels = container.all((el) => el.nodeName === 'LABEL' && el.textContent === 'Safety Margin');
+    const box = labels[0].childNodes[0] as El & { checked?: boolean };
+    box.checked = true;
+    await toggle(box);
+    await type(input('Inside (mm)'), '200');
+    expect(container.textContent).toContain('The safety margins have to fit');
+    await type(input('Inside (mm)'), '20.95');
+    await type(input('Top (mm)'), '17,49');
+    await click('Apply');
+    expect(confirm).not.toHaveBeenCalled();
+    expect(save).toHaveBeenCalledWith(open.layout, {
+      ...open.page,
+      guides: { ...open.page.guides, safety: { topMm: 17.49, bottomMm: 5, insideMm: 20.95, outsideMm: 5 } },
+    });
+  });
 });
 
 describe('PagesPanel', () => {
@@ -769,6 +792,27 @@ describe('PrintGuidesOverlay', () => {
     expect(boxes()).toHaveLength(3);
     await act(async () => useProjectStore.setState({ showPrintGuides: false }));
     expect(boxes()).toEqual([]);
+  });
+
+  it('draws the safety margins with the inside at the binding', async () => {
+    const safety = { topMm: 25.4, bottomMm: 12.7, insideMm: 50.8, outsideMm: 25.4 };
+    const base = project(3);
+    base.page.guides = { ...guides, safety };
+    base.pages[2].spread = true;
+    useProjectStore.setState({ project: base });
+    const show = async (pageId: string, node = overlay) => {
+      documentStoreActions.commitDocumentState({ documents: [tab(pageId)], activeDocumentId: `tab-${pageId}` });
+      await render(node);
+      return boxes().filter((_, i) => i % 4 === 3);
+    };
+    // Trim size 500 x 1000 px at (50, 100). Page 1 is a right page, bound on its left.
+    expect(await show('p1')).toEqual([[250, 200, 200, 850]]);
+    expect(await show('p2')).toEqual([[150, 200, 200, 850]]);
+    const spread = cloneElement(overlay, { dimensions: { width: 1200, height: 1200, dpi: 100 } });
+    expect(await show('p3', spread)).toEqual([
+      [850, 200, 200, 850],
+      [150, 200, 200, 850],
+    ]);
   });
 
   it('shows the page number at the outer trim edge, also without the guides', async () => {
