@@ -476,6 +476,16 @@ const DENSITY_SCALES: Record<
   },
 };
 
+/** The simplified design has larger text, so everything that holds it is taller. */
+const SIMPLIFIED_DENSITY_SCALES: typeof DENSITY_SCALES = {
+  compact: { panelPadding: '8px', controlHeight: '28px', rowHeight: '28px', islandsGap: '4px' },
+  balanced: { panelPadding: '8px', controlHeight: '32px', rowHeight: '32px', islandsGap: '6px' },
+  comfortable: { panelPadding: '12px', controlHeight: '36px', rowHeight: '36px', islandsGap: '8px' },
+};
+
+/** Lighter fields on panels above this lightness would leave their text too little contrast. */
+const MAX_RAISED_FIELD_PANEL_L = 0.4;
+
 // Linux (WebKitGTK) fallbacks sit after every Windows / macOS family, so those platforms
 // resolve exactly the fonts they did before.
 const FONT_STACKS: Record<FontProfile, { sans: string; mono: string }> = {
@@ -608,13 +618,20 @@ function computeResolvedAppearanceTokens(config: AppearanceConfig): ResolvedAppe
     controlActiveL = clamp(panelL + 0.07 * spreadLighter, controlHoverL + 0.01, 0.562);
     elevatedL = clamp(panelL + 0.042 * spreadLighter, controlL + 0.006, 0.548);
   } else {
+    const step = contrast * (anchor.surfaceSpread?.darker ?? 1);
     voidL = clamp(panelL - 0.048 * contrast, 0.575, panelL - 0.022);
     headerL = clamp(panelL - 0.022 * contrast, voidL + 0.008, panelL - 0.008);
-    controlL = clamp(panelL - 0.032 * contrast, 0.592, panelL - 0.015);
-    controlHoverL = clamp(panelL - 0.052 * contrast, 0.58, controlL - 0.01);
-    controlActiveL = clamp(panelL - 0.072 * contrast, 0.568, controlHoverL - 0.01);
+    controlL = clamp(panelL - 0.032 * step, 0.592, panelL - 0.015);
+    controlHoverL = clamp(panelL - 0.052 * step, 0.58, controlL - 0.01);
+    controlActiveL = clamp(panelL - 0.072 * step, 0.568, controlHoverL - 0.01);
     inputL = clamp(panelL + 0.028 * contrast, Math.min(0.98, panelL + 0.01), 0.982);
     elevatedL = clamp(panelL + 0.038 * contrast, Math.min(0.984, panelL + 0.014), 0.986);
+  }
+
+  // One tone for the whole panel, and fields one step away from it, so nothing needs a border
+  if (config.design === 'simplified') {
+    headerL = panelL;
+    if (colorScheme === 'light' || panelL <= MAX_RAISED_FIELD_PANEL_L) inputL = controlL;
   }
 
   let voidRgb = makeSurfaceRgb(voidL);
@@ -886,8 +903,10 @@ function computeResolvedAppearanceTokens(config: AppearanceConfig): ResolvedAppe
 
   // 7. Geometry, spacing, typography & shadows
   const radii = RADIUS_SCALES[config.cornerRadius];
-  const densityMetrics = DENSITY_SCALES[config.density];
-  const fonts = FONT_STACKS[config.fontProfile];
+  const isSimplified = config.design === 'simplified';
+  const densityMetrics = (isSimplified ? SIMPLIFIED_DENSITY_SCALES : DENSITY_SCALES)[config.density];
+  const { sans, mono } = FONT_STACKS[config.fontProfile];
+  const fonts = { sans, mono: isSimplified ? sans : mono };
   const panelGap = resolvePanelGap(config.chromeStyle, config.density);
 
   const shadowFloating =

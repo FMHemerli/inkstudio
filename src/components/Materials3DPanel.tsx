@@ -242,7 +242,7 @@ export const Materials3DPanel: React.FC = () => {
         <span className="w-full aspect-square flex items-center justify-center overflow-hidden">
           <CardImage card={card} />
         </span>
-        <span className="w-full truncate text-center text-[10px] text-ui-secondary">{card.name}</span>
+        <span className="ui-material-name w-full truncate text-center text-[10px] text-ui-secondary">{card.name}</span>
       </button>
       {(category === 'mine' || card.preset) && (
         <button

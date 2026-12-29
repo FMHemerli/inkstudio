@@ -242,7 +242,7 @@ export const Tool3DPropertyInspector: React.FC = () => {
           <span className="text-[9px] uppercase tracking-wider text-ui-muted">
             {t('Primitives')}
           </span>
-          <div className="grid grid-cols-5 gap-0.5">
+          <div data-primitive-grid className="grid grid-cols-5 gap-0.5">
             {PRIMITIVE_3D_ITEMS.map((item) => {
               const isSelected = modelKind === 'primitive' && activePrimitiveType === item.type;
               return (

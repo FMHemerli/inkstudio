@@ -2,6 +2,9 @@ import React from 'react';
 import { Eraser, Folder, Paintbrush, Palette } from '../icons';
 import type { AppearanceConfig, DesignId, IconPackId } from '../types/appearance';
 import { switchDesign } from '../utils/designs';
+import { findFloatingPanelLocation, findPanelLocation } from '../utils/workspacePresets';
+import { useWorkspaceStore, workspaceStoreActions } from '../stores';
+import { ToggleSwitch } from './ui';
 import { useI18n } from '../i18n';
 
 const DESIGNS: ReadonlyArray<{ id: DesignId; label: string; description: string }> = [
@@ -11,10 +14,16 @@ const DESIGNS: ReadonlyArray<{ id: DesignId; label: string; description: string 
     label: 'Old',
     description: 'Raised buttons, title bars and color icons, like programs of the 2000s',
   },
+  {
+    id: 'simplified',
+    label: 'Simplified',
+    description: 'Larger text and rows, almost no borders, brush groups in a menu',
+  },
 ];
 
 const ICON_PACKS: ReadonlyArray<{ id: IconPackId; label: string }> = [
   { id: 'line', label: 'Line' },
+  { id: 'solid', label: 'Solid' },
   { id: 'old', label: 'Old Color' },
   { id: 'old-gray', label: 'Old Gray' },
 ];
@@ -24,13 +33,57 @@ const SAMPLE_ICONS = [Paintbrush, Eraser, Folder, Palette];
 interface DesignPickerProps {
   appearance: AppearanceConfig;
   onReplace: (next: AppearanceConfig) => void;
+  showSizeStrip: boolean;
+  onShowSizeStripChange: (show: boolean) => void;
   testIdPrefix: string;
 }
+
+/**
+ * Parts of the workspace the simplified design does without. It leaves them as they are until the
+ * user hides them here.
+ */
+const ExtraBars: React.FC<
+  Pick<DesignPickerProps, 'showSizeStrip' | 'onShowSizeStripChange' | 'testIdPrefix'>
+> = ({ showSizeStrip, onShowSizeStripChange, testIdPrefix }) => {
+  const { t } = useI18n();
+  const showStatusBar = useWorkspaceStore((s) => s.showStatusBar);
+  const showSizeGrid = useWorkspaceStore((s) =>
+    Boolean(findPanelLocation(s.layout, 'brush-size') || findFloatingPanelLocation(s.layout, 'brush-size'))
+  );
+  return (
+    <div className="space-y-1 pt-0.5" data-testid={`${testIdPrefix}-extra-bars`}>
+      <div className="text-[10.5px] text-ui-muted">{t('Show around the canvas')}</div>
+      <ToggleSwitch
+        size="xs"
+        label={t('Status Bar')}
+        checked={showStatusBar}
+        onChange={(v) => workspaceStoreActions.setShowStatusBar(v)}
+        data-testid={`${testIdPrefix}-show-status-bar`}
+      />
+      <ToggleSwitch
+        size="xs"
+        label={t('Size and opacity strip')}
+        checked={showSizeStrip}
+        onChange={onShowSizeStripChange}
+        data-testid={`${testIdPrefix}-show-size-strip`}
+      />
+      <ToggleSwitch
+        size="xs"
+        label={t('Brush size grid')}
+        checked={showSizeGrid}
+        onChange={() => workspaceStoreActions.togglePanelVisibility('brush-size')}
+        data-testid={`${testIdPrefix}-show-size-grid`}
+      />
+    </div>
+  );
+};
 
 /** Picks the design of the whole interface and, apart from it, the icon pack. */
 export const DesignPicker: React.FC<DesignPickerProps> = ({
   appearance,
   onReplace,
+  showSizeStrip,
+  onShowSizeStripChange,
   testIdPrefix,
 }) => {
   const { t, tc } = useI18n();
@@ -44,7 +97,7 @@ export const DesignPicker: React.FC<DesignPickerProps> = ({
   return (
     <div className="space-y-1.5" data-testid={`${testIdPrefix}-design-picker`}>
       <div className="text-[10.5px] text-ui-muted">{t('Design')}</div>
-      <div role="radiogroup" aria-label={t('Design')} className="grid grid-cols-2 gap-1.5">
+      <div role="radiogroup" aria-label={t('Design')} className="grid grid-cols-3 gap-1.5">
         {DESIGNS.map(({ id, label, description }) => (
           <button
             key={id}
@@ -64,8 +117,15 @@ export const DesignPicker: React.FC<DesignPickerProps> = ({
           </button>
         ))}
       </div>
+      {appearance.design === 'simplified' && (
+        <ExtraBars
+          showSizeStrip={showSizeStrip}
+          onShowSizeStripChange={onShowSizeStripChange}
+          testIdPrefix={testIdPrefix}
+        />
+      )}
       <div className="text-[10.5px] text-ui-muted">{t('Icons')}</div>
-      <div role="radiogroup" aria-label={t('Icons')} className="grid grid-cols-3 gap-1.5">
+      <div role="radiogroup" aria-label={t('Icons')} className="grid grid-cols-2 gap-1.5">
         {ICON_PACKS.map(({ id, label }) => (
           <button
             key={id}

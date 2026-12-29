@@ -8,7 +8,10 @@ export type BuiltInLookPresetId =
   | 'daylight-crisp'
   | 'sumi-sepia'
   | 'old-beige'
-  | 'old-silver';
+  | 'old-silver'
+  | 'simple-dark'
+  | 'simple-gray'
+  | 'simple-light';
 
 export type LookPresetId = BuiltInLookPresetId | 'custom';
 
@@ -40,10 +43,13 @@ export type DensityPreset = 'compact' | 'balanced' | 'comfortable';
 
 export type FontProfile = 'system' | 'humanist' | 'technical' | 'old';
 
-/** How the whole interface is drawn: flat, or raised and sunken like programs of the 2000s. */
-export type DesignId = 'modern' | 'old';
+/**
+ * How the whole interface is drawn: flat, raised and sunken like programs of the 2000s, or with
+ * larger rows and text and almost no borders.
+ */
+export type DesignId = 'modern' | 'old' | 'simplified';
 
-export type IconPackId = 'line' | 'old' | 'old-gray';
+export type IconPackId = 'line' | 'solid' | 'old' | 'old-gray';
 
 export type IconStrokeWidth = 1.25 | 1.5 | 1.85;
 
@@ -200,6 +206,9 @@ export const BUILT_IN_LOOK_PRESET_IDS: readonly BuiltInLookPresetId[] = [
   'sumi-sepia',
   'old-beige',
   'old-silver',
+  'simple-dark',
+  'simple-gray',
+  'simple-light',
 ] as const;
 
 /**
@@ -216,6 +225,9 @@ export const PICKER_LOOK_PRESET_IDS: readonly BuiltInLookPresetId[] = [
   'daylight-crisp',
   'old-beige',
   'old-silver',
+  'simple-dark',
+  'simple-gray',
+  'simple-light',
 ] as const;
 
 export const LOOK_PRESETS: Record<BuiltInLookPresetId, LookPresetDefinition> = {
@@ -356,6 +368,49 @@ export const LOOK_PRESETS: Record<BuiltInLookPresetId, LookPresetDefinition> = {
     defaultBorderCrispness: 80,
     warmHue: 76,
     coolHue: 262,
+  },
+  'simple-dark': {
+    id: 'simple-dark',
+    label: 'Simple Dark',
+    description: 'Neutral dark panels with fields and rows set apart by tone instead of lines',
+    colorScheme: 'dark',
+    panelL: 0.2687,
+    canvasMatteL: 0.2176,
+    defaultWarmth: 0,
+    defaultContrast: 1.0,
+    defaultBorderCrispness: 15,
+    warmHue: 68,
+    coolHue: 250,
+    surfaceSpread: { darker: 1, lighter: 1.65 },
+  },
+  'simple-gray': {
+    id: 'simple-gray',
+    label: 'Simple Gray',
+    description: 'Neutral mid-gray panels with darker fields, easy on the eyes in a lit room',
+    colorScheme: 'dark',
+    panelL: 0.4712,
+    canvasMatteL: 0.4092,
+    defaultWarmth: 0,
+    defaultContrast: 1.0,
+    defaultBorderCrispness: 15,
+    warmHue: 68,
+    coolHue: 250,
+    surfaceSpread: { darker: 1.5, lighter: 1.35 },
+    maxPanelL: 0.485,
+  },
+  'simple-light': {
+    id: 'simple-light',
+    label: 'Simple Light',
+    description: 'Neutral near-white panels around a gray desk',
+    colorScheme: 'light',
+    panelL: 0.9581,
+    canvasMatteL: 0.8265,
+    defaultWarmth: 0,
+    defaultContrast: 1.0,
+    defaultBorderCrispness: 15,
+    warmHue: 76,
+    coolHue: 250,
+    surfaceSpread: { darker: 1.4, lighter: 1 },
   },
 };
 
@@ -522,8 +577,8 @@ export const VALID_FONT_PROFILES = new Set<FontProfile>([
   'technical',
   'old',
 ]);
-export const VALID_DESIGNS = new Set<DesignId>(['modern', 'old']);
-export const VALID_ICON_PACKS = new Set<IconPackId>(['line', 'old', 'old-gray']);
+export const VALID_DESIGNS = new Set<DesignId>(['modern', 'old', 'simplified']);
+export const VALID_ICON_PACKS = new Set<IconPackId>(['line', 'solid', 'old', 'old-gray']);
 export const VALID_ICON_STROKE_WIDTHS = new Set<IconStrokeWidth>([1.25, 1.5, 1.85]);
 export const VALID_SLIDER_STYLES = new Set<SliderStyle>(['scrubber', 'track']);
 export const VALID_BRUSH_LIST_STYLES = new Set<BrushListStyle>(['stroke', 'compact', 'grid', 'tips']);
@@ -602,6 +657,22 @@ export function createOldDesign(current: AppearanceConfig): AppearanceConfig {
     brushListStyle: current.brushListStyle,
     layerThumbSize: current.layerThumbSize,
     scrollbarSize: current.scrollbarSize === 'slim' ? 'standard' : current.scrollbarSize,
+  });
+}
+
+/** The simplified design as a whole: neutral colors, solid icons and soft corners. */
+export function createSimplifiedDesign(current: AppearanceConfig): AppearanceConfig {
+  return createAppearanceFromPreset('simple-dark', {
+    design: 'simplified',
+    iconPack: 'solid',
+    accent: 'neutral',
+    cornerRadius: 'soft',
+    chromeStyle: 'flat',
+    density: current.density,
+    iconStrokeWidth: current.iconStrokeWidth,
+    brushListStyle: current.brushListStyle,
+    layerThumbSize: current.layerThumbSize,
+    scrollbarSize: current.scrollbarSize,
   });
 }
 

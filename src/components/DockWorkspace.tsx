@@ -76,6 +76,7 @@ import {
   workspaceStoreActions,
 } from '../stores';
 import { useTabStripTouchAction } from '../hooks/useTabStripTouchAction';
+import { PanelHeaderSlot } from './panelHeaderSlot';
 import { ToolStrip } from './ToolStrip';
 import { SubToolList } from './SubToolList';
 import { ToolPropertyInspector } from './ToolPropertyInspector';
@@ -404,6 +405,8 @@ const DockCellPanel: React.FC<DockCellPanelProps> = React.memo(({
     []
   );
 
+  const [headerSlot, setHeaderSlot] = useState<HTMLElement | null>(null);
+
   const computeMenuPosition = useCallback(() => {
     const btn = triggerBtnRef.current;
     if (!btn || typeof window === 'undefined') return null;
@@ -703,6 +706,12 @@ const DockCellPanel: React.FC<DockCellPanelProps> = React.memo(({
           })}
         </div>
 
+        <div
+          ref={setHeaderSlot}
+          data-panel-header-slot
+          className="shrink-0 min-w-0 max-w-[60%] empty:hidden"
+        />
+
         {/* Upper-right Palette Controls: Compact Tool Detach OR simplified Minimize (-) + Options Menu (...) */}
         {isCompactToolOnly ? (
           <button
@@ -987,7 +996,9 @@ const DockCellPanel: React.FC<DockCellPanelProps> = React.memo(({
           data-testid={`dock-group-body-${activePanelId}`}
           className="flex-1 min-h-0 overflow-hidden flex flex-col"
         >
-          {renderPanelBody(activePanelId, estimatedWidth, estimatedHeight)}
+          <PanelHeaderSlot.Provider value={headerSlot}>
+            {renderPanelBody(activePanelId, estimatedWidth, estimatedHeight)}
+          </PanelHeaderSlot.Provider>
         </div>
       )}
     </div>
@@ -2122,6 +2133,12 @@ export const BottomDockView: React.FC<BottomDockViewProps> = React.memo(({
 });
 BottomDockView.displayName = 'BottomDockView';
 
+/** How far the header of a dock cell reaches down. `base` fits all designs but the simplified one. */
+function headerReach(cell: HTMLElement, base: number): number {
+  const height = cell.querySelector<HTMLElement>('[data-dock-group-header]')?.offsetHeight ?? 0;
+  return height > 28 ? height : base;
+}
+
 interface PreviewRect {
   left: number;
   top: number;
@@ -2408,7 +2425,7 @@ export function detectDockDropTarget(
         return { kind: 'self-noop' };
       }
 
-      const isOverHeader = clientY <= rect.top + 26;
+      const isOverHeader = clientY <= rect.top + headerReach(el, 26);
       const relX = (clientX - rect.left) / Math.max(1, rect.width);
 
       if (isOverHeader) {
@@ -2511,7 +2528,7 @@ export function detectDockDropTarget(
         return { kind: 'self-noop' };
       }
 
-      const isOverHeader = clientY <= rect.top + 28;
+      const isOverHeader = clientY <= rect.top + headerReach(el, 28);
       if (isOverHeader) {
         return {
           kind: 'dock-tab',

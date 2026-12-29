@@ -176,6 +176,7 @@ export const ToolStrip: React.FC<ToolStripProps> = React.memo(
                 <button
                   type="button"
                   data-testid={`toolstrip-${item.testId ?? item.id}-btn`}
+                  aria-pressed={isActive}
                   data-finger-tool={isFingerAssigned ? 'true' : undefined}
                   onPointerDown={(e) => {
                     lastPointerTypeRef.current = e.pointerType || 'mouse';
@@ -234,6 +235,7 @@ export const ToolStrip: React.FC<ToolStripProps> = React.memo(
             }}
             title={t('Straight Ruler (R)')}
             data-testid="toolstrip-straight-ruler-btn"
+            aria-pressed={straightRulerEnabled && hasOpenDocument}
             className={`relative w-8 h-7 rounded-ui-sm flex items-center justify-center transition-colors ${
               !hasOpenDocument
                 ? 'text-ui-disabled opacity-40 cursor-not-allowed'

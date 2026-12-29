@@ -427,7 +427,7 @@ input[type="checkbox"] {
 }
 
 /* zoom and not transform, so that the interface makes room for bigger icons */
-:root[data-icon-scale] svg:is(.lucide, .ui-old-icon, .ui-icon) {
+:root[data-icon-scale] svg:is(.lucide, .ui-old-icon, .ui-solid-icon, .ui-icon) {
   zoom: var(--ui-icon-scale);
 }
 

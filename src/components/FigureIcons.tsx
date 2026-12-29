@@ -4,22 +4,27 @@ import { PALETTE } from '../icons/oldArt';
 
 type IconProps = { className?: string };
 
-/** `closed` marks an outline that the old icon packs can fill. The rest gets a tile behind it. */
+/**
+ * `closed` marks an outline that can be filled: with skin in the old icon packs, with the second
+ * tone in the solid one. The rest gets a tile behind it in the old packs.
+ */
 const Icon: React.FC<IconProps & { closed?: boolean; children: React.ReactNode }> = ({
   className = 'w-4 h-4',
   closed = false,
   children,
 }) => {
   const pack = useIconPack();
-  const isOld = pack !== 'line';
+  const isOld = pack === 'old' || pack === 'old-gray';
+  const isSolid = pack === 'solid';
   return (
     <svg
       viewBox="0 0 24 24"
       className={isOld ? `ui-old-icon ${className}` : `ui-icon ${className}`}
       data-icon-pack={pack}
-      fill={isOld && closed ? PALETTE.s : 'none'}
+      fill={closed && isOld ? PALETTE.s : closed && isSolid ? 'currentColor' : 'none'}
+      fillOpacity={isSolid ? 0.4 : undefined}
       stroke={isOld ? PALETTE.k : 'currentColor'}
-      strokeWidth={1.75}
+      strokeWidth={isSolid ? 2.4 : 1.75}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -106,10 +111,10 @@ export const FaceSideIcon: React.FC<IconProps & { half: 'left' | 'right' | 'both
   <Icon className={className} closed>
     <path d={HEAD} />
     {half !== 'right' && (
-      <path d="M12 3c-4 0-6.5 2.9-6.5 7 0 5 3 11 6.5 11z" fill="currentColor" stroke="none" />
+      <path d="M12 3c-4 0-6.5 2.9-6.5 7 0 5 3 11 6.5 11z" fill="currentColor" fillOpacity={1} stroke="none" />
     )}
     {half !== 'left' && (
-      <path d="M12 3c4 0 6.5 2.9 6.5 7 0 5-3 11-6.5 11z" fill="currentColor" stroke="none" />
+      <path d="M12 3c4 0 6.5 2.9 6.5 7 0 5-3 11-6.5 11z" fill="currentColor" fillOpacity={1} stroke="none" />
     )}
   </Icon>
 );

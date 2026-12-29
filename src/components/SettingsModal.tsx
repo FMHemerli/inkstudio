@@ -913,6 +913,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <DesignPicker
                   appearance={localSettings.appearance ?? DEFAULT_APPEARANCE_CONFIG}
                   onReplace={(next) => handleChange('appearance', next)}
+                  showSizeStrip={localSettings.showBrushSizeStrip}
+                  onShowSizeStripChange={(show) => handleChange('showBrushSizeStrip', show)}
                   testIdPrefix="settings"
                 />
 

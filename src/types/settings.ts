@@ -293,6 +293,8 @@ export interface AppSettings {
   iconScale: number;
   showCheckerboard: boolean;
   showCanvasShadow: boolean;
+  /** Upright size and opacity sliders next to the canvas */
+  showBrushSizeStrip: boolean;
   /** Marching ants around the selection */
   showSelectionOutline: boolean;
   showCursorCoordinates: boolean;
@@ -375,6 +377,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   iconScale: DEFAULT_ICON_SCALE,
   showCheckerboard: true,
   showCanvasShadow: false,
+  showBrushSizeStrip: true,
   showSelectionOutline: true,
   showCursorCoordinates: true,
   showPressureInStatusBar: true,

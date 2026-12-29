@@ -3,6 +3,7 @@ import {
   DEFAULT_APPEARANCE_CONFIG,
   DesignId,
   createOldDesign,
+  createSimplifiedDesign,
   sanitizeAppearanceConfig,
 } from '../types/appearance';
 import { safeLocalStorageGetItem, safeLocalStorageSetItem } from './safeStorage';
@@ -21,6 +22,17 @@ function loadDesign(design: DesignId): AppearanceConfig | null {
   }
 }
 
+function createDesign(design: DesignId, current: AppearanceConfig): AppearanceConfig {
+  switch (design) {
+    case 'old':
+      return createOldDesign(current);
+    case 'simplified':
+      return createSimplifiedDesign(current);
+    case 'modern':
+      return { ...DEFAULT_APPEARANCE_CONFIG };
+  }
+}
+
 /**
  * Switches the whole design. The look of the design that is left is kept, so coming back to it
  * brings back the colors, icons and font it had.
@@ -28,8 +40,5 @@ function loadDesign(design: DesignId): AppearanceConfig | null {
 export function switchDesign(current: AppearanceConfig, design: DesignId): AppearanceConfig {
   if (design === current.design) return current;
   safeLocalStorageSetItem(storageKey(current.design), JSON.stringify(current), 'design look');
-  return (
-    loadDesign(design) ??
-    (design === 'old' ? createOldDesign(current) : { ...DEFAULT_APPEARANCE_CONFIG })
-  );
+  return loadDesign(design) ?? createDesign(design, current);
 }

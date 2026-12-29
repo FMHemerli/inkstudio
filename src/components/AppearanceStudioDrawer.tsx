@@ -105,6 +105,9 @@ const LOOK_PRESET_SHORT_LABELS: Record<BuiltInLookPresetId, string> = {
   'sumi-sepia': 'Sumi Sepia',
   'old-beige': 'Old Beige',
   'old-silver': 'Old Silver',
+  'simple-dark': 'Simple Dark',
+  'simple-gray': 'Simple Gray',
+  'simple-light': 'Simple Light',
 };
 
 type ColorGroupId = 'surfaces' | 'text' | 'accent' | 'status';
@@ -439,6 +442,7 @@ export interface AppearanceStudioDrawerProps {
 const AppearanceStudioPanel: React.FC<AppearanceStudioDrawerProps> = ({ showToast }) => {
   const { t, tc, td } = useI18n();
   const appearance = useUiStore((s) => s.appSettings.appearance);
+  const showBrushSizeStrip = useUiStore((s) => s.appSettings.showBrushSizeStrip);
   const committedScale = useUiStore(
     (s) => s.appSettings.interfaceScale ?? DEFAULT_INTERFACE_SCALE
   );
@@ -1249,6 +1253,13 @@ const AppearanceStudioPanel: React.FC<AppearanceStudioDrawerProps> = ({ showToas
             setTokenDrafts({});
             commitAppearanceReplace(next);
           }}
+          showSizeStrip={showBrushSizeStrip}
+          onShowSizeStripChange={(show) =>
+            uiStoreActions.updateAppSettings({
+              ...useUiStore.getState().appSettings,
+              showBrushSizeStrip: show,
+            })
+          }
           testIdPrefix="appearance"
         />
         <div

@@ -1,5 +1,6 @@
 import React, {
   useCallback,
+  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -52,6 +53,7 @@ import {
   isBrushLikeTool,
 } from '../types/editor';
 import type { BrushListStyle, DensityPreset } from '../types/appearance';
+import { PanelHeaderSlot } from './panelHeaderSlot';
 import {
   buildExportableBrush,
   exportBrushToInkbFile,
@@ -603,6 +605,32 @@ const STROKE_PREVIEW_METRICS: Record<
   },
 };
 
+/** Rows of the simplified design: the name and the stroke side by side, without the tip. */
+const SIMPLIFIED_STROKE_METRICS: typeof STROKE_PREVIEW_METRICS = {
+  compact: {
+    ...STROKE_PREVIEW_METRICS.compact,
+    rowClass: 'min-h-[32px] py-0.5 px-2',
+    compactRowClass: 'min-h-[28px] py-0.5 px-2',
+    strokeW: 64,
+    strokeH: 26,
+  },
+  balanced: {
+    ...STROKE_PREVIEW_METRICS.balanced,
+    rowClass: 'min-h-[40px] pointer-coarse:min-h-[46px] py-0.5 px-2',
+    compactRowClass: 'min-h-[32px] py-0.5 px-2',
+    stacked: false,
+    strokeW: 72,
+    strokeH: 32,
+  },
+  comfortable: {
+    ...STROKE_PREVIEW_METRICS.comfortable,
+    rowClass: 'min-h-[48px] py-1 px-2',
+    stacked: false,
+    strokeW: 92,
+    strokeH: 38,
+  },
+};
+
 /** Window height under which the default density falls back to compact rows
  *  (1366×768 laptops, 1080p at 150% scaling). */
 const SHORT_WINDOW_PX = 800;
@@ -798,7 +826,33 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
     // An explicit Compact or Comfortable choice always wins over the window size.
     const shortWindow = useSyncExternalStore(subscribeWindowResize, isShortWindow, () => false);
     const rowSize: DensityPreset = density === 'balanced' && shortWindow ? 'compact' : density;
-    const listMetrics = STROKE_PREVIEW_METRICS[rowSize] ?? STROKE_PREVIEW_METRICS.balanced;
+    const isSimplified = appearance.design === 'simplified';
+    const metricsTable = isSimplified ? SIMPLIFIED_STROKE_METRICS : STROKE_PREVIEW_METRICS;
+    const listMetrics = metricsTable[rowSize] ?? metricsTable.balanced;
+    const headerSlot = useContext(PanelHeaderSlot);
+    const [isGroupMenuOpen, setIsGroupMenuOpen] = useState(false);
+    const groupMenuRef = useRef<HTMLDivElement>(null);
+    const groupMenuTriggerRef = useRef<HTMLButtonElement>(null);
+    useEffect(() => {
+      if (!isGroupMenuOpen) return;
+      const onPointerDown = (e: PointerEvent) => {
+        const target = e.target as Node;
+        const isInside =
+          groupMenuRef.current?.contains(target) || groupMenuTriggerRef.current?.contains(target);
+        if (!isInside) setIsGroupMenuOpen(false);
+      };
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key !== 'Escape') return;
+        setIsGroupMenuOpen(false);
+        groupMenuTriggerRef.current?.focus();
+      };
+      window.addEventListener('pointerdown', onPointerDown, true);
+      window.addEventListener('keydown', onKeyDown);
+      return () => {
+        window.removeEventListener('pointerdown', onPointerDown, true);
+        window.removeEventListener('keydown', onKeyDown);
+      };
+    }, [isGroupMenuOpen]);
     const resolvedTheme = useMemo(() => resolveAppearanceTokens(appearance), [appearance]);
     const isLightScheme = resolvedTheme.colorScheme === 'light';
     const previewInkColor = resolvedTheme.tokens['--ui-text-primary'];
@@ -2652,13 +2706,15 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
           )}
 
           {/* Miniature tip silhouette well */}
-          <span
-            className={`${listMetrics.tipWellClass} rounded-ui-xs bg-ui-input/55 flex items-center justify-center shrink-0 ${
-              isSelected ? 'text-ui-primary' : 'text-ui-icon-muted group-hover:text-ui-primary'
-            }`}
-          >
-            {renderBrushTipIcon(builtin, custom, 'w-3.5 h-3.5')}
-          </span>
+          {!isSimplified && (
+            <span
+              className={`${listMetrics.tipWellClass} rounded-ui-xs bg-ui-input/55 flex items-center justify-center shrink-0 ${
+                isSelected ? 'text-ui-primary' : 'text-ui-icon-muted group-hover:text-ui-primary'
+              }`}
+            >
+              {renderBrushTipIcon(builtin, custom, 'w-3.5 h-3.5')}
+            </span>
+          )}
 
           {/* Clean name + optional shortcut & star */}
           <div
@@ -3059,6 +3115,27 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
       Boolean(brushContextMenu && pickedIds?.has(brushContextMenu.presetId));
     const importedMemberIds = builtinGroupMemberIds.custom;
     const isCreateGroupDropActive = activeBrushDrag?.target?.kind === 'create-group';
+    // The simplified design keeps groups and actions in a menu. They come out while a brush is
+    // dragged, because they are where it can be dropped.
+    const isGroupMenu = isSimplified && !activeBrushDrag;
+    const shownGroupId = isDecorationMode ? effectiveActiveDecorationTab : effectiveActiveTab;
+    const shownGroupLabel =
+      shownGroupId === 'all' ? t('All') : td(getGroupDisplayLabel(shownGroupId, customGroups));
+    const groupMenuTrigger = isSimplified && (
+      <button
+        ref={groupMenuTriggerRef}
+        type="button"
+        data-testid="subtool-group-menu-trigger"
+        aria-haspopup="true"
+        aria-expanded={isGroupMenuOpen}
+        title={t('Brush groups and actions')}
+        onClick={() => setIsGroupMenuOpen((open) => !open)}
+        className="h-7 max-w-full px-2 rounded-ui-sm flex items-center gap-1.5 text-[11px] text-ui-secondary hover:text-ui-primary hover:bg-ui-control-hover cursor-pointer"
+      >
+        <span className="truncate">{shownGroupLabel}</span>
+        <ChevronDown className="w-3 h-3 shrink-0" />
+      </button>
+    );
     const tabBarClass = `pb-0.5 shrink-0 bg-ui-header border-b transition-colors ${
       isCreateGroupDropActive ? 'border-ui-accent bg-ui-accent-subtle' : 'border-ui-subtle'
     }`;
@@ -3092,133 +3169,274 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
         data-brush-list-style={brushListStyle}
         data-density={density}
         data-row-size={rowSize}
-        className="flex flex-col flex-1 min-h-0 overflow-hidden bg-ui-panel text-ui-primary"
+        className={`flex flex-col flex-1 min-h-0 overflow-hidden bg-ui-panel text-ui-primary ${
+          isSimplified ? 'relative' : ''
+        }`}
       >
-        {/* Top Action Bar */}
-        <div className="px-1.5 pt-0.5 flex items-center justify-between gap-0.5 shrink-0 bg-ui-header">
-          <div className="flex items-center gap-0.5">
-            {!activeBrushDrag && (
-              <IconButton
-                size="xs"
-                onClick={handleCreateNewBrush}
-                title={t('Create New Brush in Brush Studio')}
-                icon={<Plus className="w-3 h-3" />}
-                label={t('New')}
-              />
-            )}
-            {/* Makes room for its label while a brush is dragged: it is a drop target too */}
-            <IconButton
-              size="xs"
-              data-testid="subtool-create-group-btn"
-              data-subtool-drop="create-group"
-              active={isCreatingGroup || isCreateGroupDropActive}
-              onClick={() => {
-                setIsCreatingGroup((v) => !v);
-                setNewGroupName('');
-              }}
-              title={t('Create Custom Sub Tool Group (click or Ctrl+drag any brush here)')}
-              aria-label={t('Create Custom Sub Tool Group')}
-              icon={<FolderPlus className="w-3 h-3" />}
-              label={activeBrushDrag ? t('New Group') : undefined}
-              className={activeBrushDrag ? 'border-dashed border-ui-accent-border' : undefined}
-            />
-            {!activeBrushDrag && (
-              <>
+        {groupMenuTrigger &&
+          (headerSlot ? (
+            createPortal(groupMenuTrigger, headerSlot)
+          ) : (
+            <div className="px-1.5 pt-1 flex shrink-0">{groupMenuTrigger}</div>
+          ))}
+        <div
+          ref={groupMenuRef}
+          data-subtool-group-menu={isGroupMenu ? 'true' : undefined}
+          onClick={(e) => {
+            if (suppressNextClickRef.current) return;
+            if ((e.target as Element).closest('button')) setIsGroupMenuOpen(false);
+          }}
+          className={
+            !isGroupMenu
+              ? 'contents'
+              : isGroupMenuOpen
+                ? 'absolute left-1.5 right-1.5 top-1 z-30 max-h-[calc(100%-8px)] overflow-y-auto p-1 rounded-ui-md bg-ui-elevated shadow-ui-popover'
+                : 'hidden'
+          }
+        >
+          {/* Top Action Bar */}
+          <div data-subtool-actions className="px-1.5 pt-0.5 flex items-center justify-between gap-0.5 shrink-0 bg-ui-header">
+            <div className="flex items-center gap-0.5">
+              {!activeBrushDrag && (
                 <IconButton
                   size="xs"
-                  onClick={() => void handleDuplicateActiveBrush()}
-                  title={t('Duplicate Active Brush')}
-                  icon={<Copy className="w-2.5 h-2.5" />}
+                  onClick={handleCreateNewBrush}
+                  title={t('Create New Brush in Brush Studio')}
+                  icon={<Plus className="w-3 h-3" />}
+                  label={t('New')}
                 />
-                <IconButton
-                  size="xs"
-                  onClick={() => uiStoreActions.setBrushStudioModalOpen(true)}
-                  title={t('Edit Active Brush in Brush Studio')}
-                  icon={<Sliders className="w-2.5 h-2.5" />}
-                />
-              </>
-            )}
-          </div>
-          <div className="flex items-center gap-0.5">
-            {deletedBuiltinIds.length > 0 && (
+              )}
+              {/* Makes room for its label while a brush is dragged: it is a drop target too */}
               <IconButton
                 size="xs"
-                data-testid="subtool-restore-defaults-btn"
-                onClick={() => void handleRestoreDefaultBrushes()}
-                title={t('Restore Default Brushes ({count} deleted)', {
-                  count: deletedBuiltinIds.length,
-                })}
-                icon={<RotateCcw className="w-2.5 h-2.5" />}
+                data-testid="subtool-create-group-btn"
+                data-subtool-drop="create-group"
+                active={isCreatingGroup || isCreateGroupDropActive}
+                onClick={() => {
+                  setIsCreatingGroup((v) => !v);
+                  setNewGroupName('');
+                }}
+                title={t('Create Custom Sub Tool Group (click or Ctrl+drag any brush here)')}
+                aria-label={t('Create Custom Sub Tool Group')}
+                icon={<FolderPlus className="w-3 h-3" />}
+                label={activeBrushDrag ? t('New Group') : undefined}
+                className={activeBrushDrag ? 'border-dashed border-ui-accent-border' : undefined}
               />
-            )}
-            <IconButton
-              size="xs"
-              variant="warning"
-              data-testid="subtool-toggle-quick-brush-panel"
-              active={quickBrushVisible}
-              onClick={() => workspaceStoreActions.toggleQuickBrushPanelVisible()}
-              title={
-                quickBrushVisible
-                  ? t('Hide Quick-Access Brush Panel (Shift+B)')
-                  : t('Show Quick-Access Brush Panel (Shift+B)')
-              }
-              aria-pressed={quickBrushVisible}
-              icon={<Star className="w-2.5 h-2.5" fill={quickBrushVisible ? 'currentColor' : 'none'} />}
-            />
-            <IconButton
-              size="xs"
-              onClick={() => {
-                pendingImportTargetGroupRef.current = null;
-                sutInputRef.current?.click();
-              }}
-              title={t('Import Brush (.inkb, .sut, .sutg, .mokobrushes)')}
-              icon={<FolderDown className="w-2.5 h-2.5" />}
-            />
-            <IconButton
-              size="xs"
-              onClick={() =>
-                handleExportBrush(
-                  activePreset ||
-                    (isDecorationMode
-                      ? DEFAULT_DECORATION_PRESET_ID || DEFAULT_BRUSH_PRESET_ID
-                      : DEFAULT_BRUSH_PRESET_ID)
-                )
-              }
-              title={t('Export Active Brush (.inkb)')}
-              icon={<Download className="w-2.5 h-2.5" />}
-            />
+              {!activeBrushDrag && (
+                <>
+                  <IconButton
+                    size="xs"
+                    onClick={() => void handleDuplicateActiveBrush()}
+                    title={t('Duplicate Active Brush')}
+                    icon={<Copy className="w-2.5 h-2.5" />}
+                  />
+                  <IconButton
+                    size="xs"
+                    onClick={() => uiStoreActions.setBrushStudioModalOpen(true)}
+                    title={t('Edit Active Brush in Brush Studio')}
+                    icon={<Sliders className="w-2.5 h-2.5" />}
+                  />
+                </>
+              )}
+            </div>
+            <div className="flex items-center gap-0.5">
+              {deletedBuiltinIds.length > 0 && (
+                <IconButton
+                  size="xs"
+                  data-testid="subtool-restore-defaults-btn"
+                  onClick={() => void handleRestoreDefaultBrushes()}
+                  title={t('Restore Default Brushes ({count} deleted)', {
+                    count: deletedBuiltinIds.length,
+                  })}
+                  icon={<RotateCcw className="w-2.5 h-2.5" />}
+                />
+              )}
+              <IconButton
+                size="xs"
+                variant="warning"
+                data-testid="subtool-toggle-quick-brush-panel"
+                active={quickBrushVisible}
+                onClick={() => workspaceStoreActions.toggleQuickBrushPanelVisible()}
+                title={
+                  quickBrushVisible
+                    ? t('Hide Quick-Access Brush Panel (Shift+B)')
+                    : t('Show Quick-Access Brush Panel (Shift+B)')
+                }
+                aria-pressed={quickBrushVisible}
+                icon={<Star className="w-2.5 h-2.5" fill={quickBrushVisible ? 'currentColor' : 'none'} />}
+              />
+              <IconButton
+                size="xs"
+                onClick={() => {
+                  pendingImportTargetGroupRef.current = null;
+                  sutInputRef.current?.click();
+                }}
+                title={t('Import Brush (.inkb, .sut, .sutg, .mokobrushes)')}
+                icon={<FolderDown className="w-2.5 h-2.5" />}
+              />
+              <IconButton
+                size="xs"
+                onClick={() =>
+                  handleExportBrush(
+                    activePreset ||
+                      (isDecorationMode
+                        ? DEFAULT_DECORATION_PRESET_ID || DEFAULT_BRUSH_PRESET_ID
+                        : DEFAULT_BRUSH_PRESET_ID)
+                  )
+                }
+                title={t('Export Active Brush (.inkb)')}
+                icon={<Download className="w-2.5 h-2.5" />}
+              />
+            </div>
           </div>
-        </div>
 
-        {/* CSP-Style Sub Tool Group Tabs on one scrolling row (scoped to Decoration when Decoration tool is active) */}
-        {isDecorationMode ? (
+          {/* CSP-Style Sub Tool Group Tabs on one scrolling row (scoped to Decoration when Decoration tool is active) */}
+          {isDecorationMode ? (
+            <div
+              data-testid="subtool-decoration-tab-bar"
+              data-subtool-tab-bar
+              className={tabBarClass}
+            >
+            <div {...tabStripProps}>
+              <button
+                type="button"
+                data-testid="subtool-deco-tab-all"
+                data-active-tab={effectiveActiveDecorationTab === 'all'}
+                onClick={() => subToolGroupStoreActions.setActiveDecorationTab('all')}
+                className={`relative h-5 px-1.5 rounded-ui-xs text-[10px] shrink-0 transition-colors cursor-pointer border ${
+                  effectiveActiveDecorationTab === 'all'
+                    ? 'bg-ui-accent-subtle text-ui-primary font-medium border-ui-accent-border/45'
+                    : 'text-ui-muted hover:text-ui-primary hover:bg-ui-control-hover border-transparent'
+                }`}
+                title={t('Show all Decoration sub tools')}
+              >
+                {t('All')}
+                {effectiveActiveDecorationTab === 'all' && (
+                  <span className="absolute bottom-0 left-1 right-1 h-[2px] bg-ui-accent rounded-full" />
+                )}
+              </button>
+
+              {/* User Custom Decoration SubTool Group Tabs */}
+              {decorationCustomGroups.map((group, idx) => {
+                const isTabActive = effectiveActiveDecorationTab === group.id;
+                const grpShortcut = shortcuts[getSubToolGroupCommandId(group.id)];
+                const isBrushDropOver =
+                  activeBrushDrag?.target?.kind === 'group-tab' &&
+                  activeBrushDrag.target.groupId === group.id;
+                const isGroupReorderOver = activeGroupDrag?.targetGroupId === group.id;
+
+                return (
+                  <button
+                    key={group.id}
+                    type="button"
+                    data-testid={`subtool-group-tab-${group.id}`}
+                    data-active-tab={isTabActive}
+                    data-subtool-drop-tab={group.id}
+                    data-subtool-custom-tab={group.id}
+                    onPointerDown={(e) => startCustomGroupTabDrag(e, group)}
+                    onClick={() => {
+                      if (suppressNextClickRef.current) return;
+                      subToolGroupStoreActions.setActiveDecorationTab(group.id);
+                    }}
+                    onDoubleClick={() => {
+                      subToolGroupStoreActions.setActiveDecorationTab(group.id);
+                      setRenamingGroupId(group.id);
+                      setRenameDraft(group.name);
+                    }}
+                    onContextMenu={(e) => openGroupMenu(e, group, idx)}
+                    title={t('{name}{shortcut} — Ctrl+drag brushes here or right-click for options', {
+                      name: group.name,
+                      shortcut: grpShortcut ? ` (${formatShortcutLabel(grpShortcut)})` : '',
+                    })}
+                    className={`relative h-5 px-1.5 rounded-ui-xs flex items-center gap-1 text-[10px] shrink-0 max-w-[100px] touch-pan-x transition-colors cursor-pointer border ${
+                      isBrushDropOver || isGroupReorderOver
+                        ? 'bg-ui-accent-subtle text-ui-accent border-ui-accent ring-1 ring-ui-accent'
+                        : isTabActive
+                          ? 'bg-ui-accent-subtle text-ui-primary font-medium border-ui-accent-border/45'
+                          : 'text-ui-secondary hover:text-ui-primary hover:bg-ui-control-hover border-transparent'
+                    }`}
+                  >
+                    {group.color ? (
+                      <span
+                        className="w-1.5 h-1.5 rounded-full shrink-0"
+                        style={{ backgroundColor: group.color }}
+                      />
+                    ) : (
+                      renderGroupIcon(group.icon, group.color)
+                    )}
+                    <span className="truncate">{group.name}</span>
+                    {isTabActive && !isBrushDropOver && !isGroupReorderOver && (
+                      <span className="absolute bottom-0 left-1 right-1 h-[2px] bg-ui-accent rounded-full" />
+                    )}
+                  </button>
+                );
+              })}
+
+              {DECORATION_BRUSH_SECTIONS.map((sec) => {
+                const isTabActive = effectiveActiveDecorationTab === sec.id;
+                const isBrushDropOver =
+                  activeBrushDrag?.target?.kind === 'group-tab' &&
+                  activeBrushDrag.target.groupId === sec.id;
+                const secLabel = td(sec.label);
+                return (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    data-testid={`subtool-group-tab-${sec.id}`}
+                    data-active-tab={isTabActive}
+                    data-subtool-drop-tab={sec.id}
+                    onClick={() =>
+                      subToolGroupStoreActions.setActiveDecorationTab(sec.id as DecorationCategory)
+                    }
+                    title={t(
+                      '{label} decoration brushes — Ctrl+drag any brush here to move it into {label}',
+                      { label: secLabel }
+                    )}
+                    className={`relative h-5 px-1.5 rounded-ui-xs text-[10px] shrink-0 transition-colors cursor-pointer border ${
+                      isBrushDropOver
+                        ? 'bg-ui-accent-subtle text-ui-accent border-ui-accent ring-1 ring-ui-accent'
+                        : isTabActive
+                          ? 'bg-ui-accent-subtle text-ui-primary font-medium border-ui-accent-border/45'
+                          : 'text-ui-muted hover:text-ui-primary hover:bg-ui-control-hover border-transparent'
+                    }`}
+                  >
+                    {secLabel}
+                    {isTabActive && !isBrushDropOver && (
+                      <span className="absolute bottom-0 left-1 right-1 h-[2px] bg-ui-accent rounded-full" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+            </div>
+          ) : (
           <div
-            data-testid="subtool-decoration-tab-bar"
+            data-testid="subtool-group-tab-bar"
             data-subtool-tab-bar
             className={tabBarClass}
           >
           <div {...tabStripProps}>
             <button
               type="button"
-              data-testid="subtool-deco-tab-all"
-              data-active-tab={effectiveActiveDecorationTab === 'all'}
-              onClick={() => subToolGroupStoreActions.setActiveDecorationTab('all')}
+              data-testid="subtool-group-tab-all"
+              data-active-tab={effectiveActiveTab === 'all'}
+              onClick={() => subToolGroupStoreActions.setActiveTab('all')}
               className={`relative h-5 px-1.5 rounded-ui-xs text-[10px] shrink-0 transition-colors cursor-pointer border ${
-                effectiveActiveDecorationTab === 'all'
+                effectiveActiveTab === 'all'
                   ? 'bg-ui-accent-subtle text-ui-primary font-medium border-ui-accent-border/45'
                   : 'text-ui-muted hover:text-ui-primary hover:bg-ui-control-hover border-transparent'
               }`}
-              title={t('Show all Decoration sub tools')}
+              title={t('Show all Sub Tool groups')}
             >
               {t('All')}
-              {effectiveActiveDecorationTab === 'all' && (
+              {effectiveActiveTab === 'all' && (
                 <span className="absolute bottom-0 left-1 right-1 h-[2px] bg-ui-accent rounded-full" />
               )}
             </button>
 
-            {/* User Custom Decoration SubTool Group Tabs */}
-            {decorationCustomGroups.map((group, idx) => {
-              const isTabActive = effectiveActiveDecorationTab === group.id;
+            {/* User Custom SubTool Group Tabs */}
+            {brushCustomGroups.map((group, idx) => {
+              const isTabActive = effectiveActiveTab === group.id;
               const grpShortcut = shortcuts[getSubToolGroupCommandId(group.id)];
               const isBrushDropOver =
                 activeBrushDrag?.target?.kind === 'group-tab' &&
@@ -3236,10 +3454,10 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
                   onPointerDown={(e) => startCustomGroupTabDrag(e, group)}
                   onClick={() => {
                     if (suppressNextClickRef.current) return;
-                    subToolGroupStoreActions.setActiveDecorationTab(group.id);
+                    subToolGroupStoreActions.setActiveTab(group.id);
                   }}
                   onDoubleClick={() => {
-                    subToolGroupStoreActions.setActiveDecorationTab(group.id);
+                    subToolGroupStoreActions.setActiveTab(group.id);
                     setRenamingGroupId(group.id);
                     setRenameDraft(group.name);
                   }}
@@ -3272,12 +3490,14 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
               );
             })}
 
-            {DECORATION_BRUSH_SECTIONS.map((sec) => {
-              const isTabActive = effectiveActiveDecorationTab === sec.id;
+            {/* Built-in Category Tabs (now full drop targets so you can move ANY brush into ANY group!) */}
+            {BUILTIN_BRUSH_SECTIONS.map((sec) => {
+              const isTabActive = effectiveActiveTab === sec.id;
               const isBrushDropOver =
                 activeBrushDrag?.target?.kind === 'group-tab' &&
                 activeBrushDrag.target.groupId === sec.id;
               const secLabel = td(sec.label);
+              const secShortcut = shortcuts[getSubToolGroupCommandId(sec.id)];
               return (
                 <button
                   key={sec.id}
@@ -3285,12 +3505,14 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
                   data-testid={`subtool-group-tab-${sec.id}`}
                   data-active-tab={isTabActive}
                   data-subtool-drop-tab={sec.id}
-                  onClick={() =>
-                    subToolGroupStoreActions.setActiveDecorationTab(sec.id as DecorationCategory)
-                  }
+                  onClick={() => subToolGroupStoreActions.setActiveTab(sec.id)}
+                  onContextMenu={(e) => openSectionMenu(e, sec.id, sec.label)}
                   title={t(
-                    '{label} decoration brushes — Ctrl+drag any brush here to move it into {label}',
-                    { label: secLabel }
+                    '{label} sub tools{shortcut} — Ctrl+drag any brush here to move it into {label}, right-click to set a shortcut',
+                    {
+                      label: secLabel,
+                      shortcut: secShortcut ? ` (${formatShortcutLabel(secShortcut)})` : '',
+                    }
                   )}
                   className={`relative h-5 px-1.5 rounded-ui-xs text-[10px] shrink-0 transition-colors cursor-pointer border ${
                     isBrushDropOver
@@ -3300,164 +3522,44 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
                         : 'text-ui-muted hover:text-ui-primary hover:bg-ui-control-hover border-transparent'
                   }`}
                 >
-                  {secLabel}
+                  {td(shortBuiltinTabLabel(sec.id, sec.label))}
                   {isTabActive && !isBrushDropOver && (
                     <span className="absolute bottom-0 left-1 right-1 h-[2px] bg-ui-accent rounded-full" />
                   )}
                 </button>
               );
             })}
-          </div>
-          </div>
-        ) : (
-        <div
-          data-testid="subtool-group-tab-bar"
-          data-subtool-tab-bar
-          className={tabBarClass}
-        >
-        <div {...tabStripProps}>
-          <button
-            type="button"
-            data-testid="subtool-group-tab-all"
-            data-active-tab={effectiveActiveTab === 'all'}
-            onClick={() => subToolGroupStoreActions.setActiveTab('all')}
-            className={`relative h-5 px-1.5 rounded-ui-xs text-[10px] shrink-0 transition-colors cursor-pointer border ${
-              effectiveActiveTab === 'all'
-                ? 'bg-ui-accent-subtle text-ui-primary font-medium border-ui-accent-border/45'
-                : 'text-ui-muted hover:text-ui-primary hover:bg-ui-control-hover border-transparent'
-            }`}
-            title={t('Show all Sub Tool groups')}
-          >
-            {t('All')}
-            {effectiveActiveTab === 'all' && (
-              <span className="absolute bottom-0 left-1 right-1 h-[2px] bg-ui-accent rounded-full" />
-            )}
-          </button>
 
-          {/* User Custom SubTool Group Tabs */}
-          {brushCustomGroups.map((group, idx) => {
-            const isTabActive = effectiveActiveTab === group.id;
-            const grpShortcut = shortcuts[getSubToolGroupCommandId(group.id)];
-            const isBrushDropOver =
-              activeBrushDrag?.target?.kind === 'group-tab' &&
-              activeBrushDrag.target.groupId === group.id;
-            const isGroupReorderOver = activeGroupDrag?.targetGroupId === group.id;
-
-            return (
+            {importedMemberIds.length > 0 && (
               <button
-                key={group.id}
                 type="button"
-                data-testid={`subtool-group-tab-${group.id}`}
-                data-active-tab={isTabActive}
-                data-subtool-drop-tab={group.id}
-                data-subtool-custom-tab={group.id}
-                onPointerDown={(e) => startCustomGroupTabDrag(e, group)}
-                onClick={() => {
-                  if (suppressNextClickRef.current) return;
-                  subToolGroupStoreActions.setActiveTab(group.id);
-                }}
-                onDoubleClick={() => {
-                  subToolGroupStoreActions.setActiveTab(group.id);
-                  setRenamingGroupId(group.id);
-                  setRenameDraft(group.name);
-                }}
-                onContextMenu={(e) => openGroupMenu(e, group, idx)}
-                title={t('{name}{shortcut} — Ctrl+drag brushes here or right-click for options', {
-                  name: group.name,
-                  shortcut: grpShortcut ? ` (${formatShortcutLabel(grpShortcut)})` : '',
-                })}
-                className={`relative h-5 px-1.5 rounded-ui-xs flex items-center gap-1 text-[10px] shrink-0 max-w-[100px] touch-pan-x transition-colors cursor-pointer border ${
-                  isBrushDropOver || isGroupReorderOver
-                    ? 'bg-ui-accent-subtle text-ui-accent border-ui-accent ring-1 ring-ui-accent'
-                    : isTabActive
-                      ? 'bg-ui-accent-subtle text-ui-primary font-medium border-ui-accent-border/45'
-                      : 'text-ui-secondary hover:text-ui-primary hover:bg-ui-control-hover border-transparent'
-                }`}
-              >
-                {group.color ? (
-                  <span
-                    className="w-1.5 h-1.5 rounded-full shrink-0"
-                    style={{ backgroundColor: group.color }}
-                  />
-                ) : (
-                  renderGroupIcon(group.icon, group.color)
-                )}
-                <span className="truncate">{group.name}</span>
-                {isTabActive && !isBrushDropOver && !isGroupReorderOver && (
-                  <span className="absolute bottom-0 left-1 right-1 h-[2px] bg-ui-accent rounded-full" />
-                )}
-              </button>
-            );
-          })}
-
-          {/* Built-in Category Tabs (now full drop targets so you can move ANY brush into ANY group!) */}
-          {BUILTIN_BRUSH_SECTIONS.map((sec) => {
-            const isTabActive = effectiveActiveTab === sec.id;
-            const isBrushDropOver =
-              activeBrushDrag?.target?.kind === 'group-tab' &&
-              activeBrushDrag.target.groupId === sec.id;
-            const secLabel = td(sec.label);
-            const secShortcut = shortcuts[getSubToolGroupCommandId(sec.id)];
-            return (
-              <button
-                key={sec.id}
-                type="button"
-                data-testid={`subtool-group-tab-${sec.id}`}
-                data-active-tab={isTabActive}
-                data-subtool-drop-tab={sec.id}
-                onClick={() => subToolGroupStoreActions.setActiveTab(sec.id)}
-                onContextMenu={(e) => openSectionMenu(e, sec.id, sec.label)}
-                title={t(
-                  '{label} sub tools{shortcut} — Ctrl+drag any brush here to move it into {label}, right-click to set a shortcut',
-                  {
-                    label: secLabel,
-                    shortcut: secShortcut ? ` (${formatShortcutLabel(secShortcut)})` : '',
-                  }
-                )}
+                data-testid="subtool-group-tab-custom"
+                data-active-tab={effectiveActiveTab === 'custom'}
+                data-subtool-drop-tab="custom"
+                onClick={() => subToolGroupStoreActions.setActiveTab('custom')}
+                onContextMenu={(e) => openSectionMenu(e, 'custom', 'Imported')}
+                title={t('Imported & custom brushes — Ctrl+drag any brush here to move it into Imported')}
                 className={`relative h-5 px-1.5 rounded-ui-xs text-[10px] shrink-0 transition-colors cursor-pointer border ${
-                  isBrushDropOver
+                  activeBrushDrag?.target?.kind === 'group-tab' &&
+                  activeBrushDrag.target.groupId === 'custom'
                     ? 'bg-ui-accent-subtle text-ui-accent border-ui-accent ring-1 ring-ui-accent'
-                    : isTabActive
+                    : effectiveActiveTab === 'custom'
                       ? 'bg-ui-accent-subtle text-ui-primary font-medium border-ui-accent-border/45'
                       : 'text-ui-muted hover:text-ui-primary hover:bg-ui-control-hover border-transparent'
                 }`}
               >
-                {td(shortBuiltinTabLabel(sec.id, sec.label))}
-                {isTabActive && !isBrushDropOver && (
-                  <span className="absolute bottom-0 left-1 right-1 h-[2px] bg-ui-accent rounded-full" />
-                )}
+                {t('Imported')}
+                {effectiveActiveTab === 'custom' &&
+                  !(activeBrushDrag?.target?.kind === 'group-tab' && activeBrushDrag.target.groupId === 'custom') && (
+                    <span className="absolute bottom-0 left-1 right-1 h-[2px] bg-ui-accent rounded-full" />
+                  )}
               </button>
-            );
-          })}
-
-          {importedMemberIds.length > 0 && (
-            <button
-              type="button"
-              data-testid="subtool-group-tab-custom"
-              data-active-tab={effectiveActiveTab === 'custom'}
-              data-subtool-drop-tab="custom"
-              onClick={() => subToolGroupStoreActions.setActiveTab('custom')}
-              onContextMenu={(e) => openSectionMenu(e, 'custom', 'Imported')}
-              title={t('Imported & custom brushes — Ctrl+drag any brush here to move it into Imported')}
-              className={`relative h-5 px-1.5 rounded-ui-xs text-[10px] shrink-0 transition-colors cursor-pointer border ${
-                activeBrushDrag?.target?.kind === 'group-tab' &&
-                activeBrushDrag.target.groupId === 'custom'
-                  ? 'bg-ui-accent-subtle text-ui-accent border-ui-accent ring-1 ring-ui-accent'
-                  : effectiveActiveTab === 'custom'
-                    ? 'bg-ui-accent-subtle text-ui-primary font-medium border-ui-accent-border/45'
-                    : 'text-ui-muted hover:text-ui-primary hover:bg-ui-control-hover border-transparent'
-              }`}
-            >
-              {t('Imported')}
-              {effectiveActiveTab === 'custom' &&
-                !(activeBrushDrag?.target?.kind === 'group-tab' && activeBrushDrag.target.groupId === 'custom') && (
-                  <span className="absolute bottom-0 left-1 right-1 h-[2px] bg-ui-accent rounded-full" />
-                )}
-            </button>
+            )}
+          </div>
+          </div>
           )}
+
         </div>
-        </div>
-        )}
 
         {/* Inline New Custom Group Creator */}
         {isCreatingGroup && (

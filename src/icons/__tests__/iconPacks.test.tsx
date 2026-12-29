@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import * as Icons from '..';
 import { setIconPack } from '../iconPack';
 import { OLD_ART, PALETTE } from '../oldArt';
+import { SOLID_ART } from '../solidArt';
 
 interface Entry {
   name: string;
@@ -26,6 +27,34 @@ describe('icon packs', () => {
 
   it('has old artwork for every icon', () => {
     expect(Object.keys(Icons).filter((name) => !OLD_ART[name])).toEqual([]);
+  });
+
+  it('has solid artwork for every icon', () => {
+    expect(Object.keys(Icons).filter((name) => !SOLID_ART[name])).toEqual([]);
+    const filled = Object.keys(SOLID_ART).filter((name) => /[a-z]On$/.test(name));
+    expect(filled.filter((name) => !SOLID_ART[name.slice(0, -2)])).toEqual([]);
+    // Icons of the app itself are drawn in both packs
+    expect(Object.keys(OLD_ART).filter((name) => !SOLID_ART[name])).toEqual([]);
+  });
+
+  it('has only well formed solid artwork', () => {
+    for (const [name, art] of Object.entries(SOLID_ART)) {
+      for (const shape of art.split('|')) {
+        expect(shape, name).toMatch(/^([ab]|[AB][\d.]+):(M[\d .,a-zA-Z-]+$|@[\d. ]+$|#[\d. ]+$)/);
+        expect(shape, name).not.toMatch(/NaN|undefined/);
+        const [x, y] = [geometryCount(shape, '@'), geometryCount(shape, '#')];
+        if (x) expect(x, name).toBe(3);
+        if (y) expect([4, 5], name).toContain(y);
+      }
+    }
+  });
+
+  it('fills solid shapes that are on', () => {
+    const off = renderToStaticMarkup(<Icons.Star pack="solid" fill="none" />);
+    const on = renderToStaticMarkup(<Icons.Star pack="solid" className="fill-current" />);
+    expect(off).toContain('ui-solid-icon');
+    expect(off).toContain('stroke="currentColor"');
+    expect(on).not.toContain('stroke="currentColor"');
   });
 
   it('has only well formed artwork', () => {

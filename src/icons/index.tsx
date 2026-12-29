@@ -1,6 +1,7 @@
 /**
  * Icons of the interface. Import them from here, not from lucide-react, so that they follow the
- * icon pack picked in Appearance Studio. A new icon needs a line here and artwork in oldArt.ts.
+ * icon pack picked in Appearance Studio. A new icon needs a line here and artwork in
+ * oldArt.ts and solidArt.ts.
  */
 import * as Line from 'lucide-react';
 import { packIcon, type PackIconComponent } from './PackIcon';

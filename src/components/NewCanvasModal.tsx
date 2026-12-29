@@ -739,7 +739,10 @@ export const NewCanvasModal: React.FC<NewCanvasModalProps> = ({
           <div className="md:w-[272px] bg-ui-header md:border-r border-b md:border-b-0 border-ui-subtle flex flex-col shrink-0 min-h-0">
             {/* Category Tabs */}
             <div className="p-2 pb-1.5 shrink-0">
-              <div className="grid grid-cols-3 gap-0.5 bg-ui-input p-0.5 rounded-ui-sm border border-ui-subtle">
+              <div
+                data-canvas-categories
+                className="grid grid-cols-3 gap-0.5 bg-ui-input p-0.5 rounded-ui-sm border border-ui-subtle"
+              >
                 {CATEGORY_TABS.map((tab) => {
                   const active = activeTab === tab.id;
                   return (
