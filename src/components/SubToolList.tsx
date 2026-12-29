@@ -54,6 +54,7 @@ import {
 } from '../types/editor';
 import type { BrushListStyle, DensityPreset } from '../types/appearance';
 import { PanelHeaderSlot } from './panelHeaderSlot';
+import { ScrollableTabRow } from './ScrollableTabRow';
 import {
   buildExportableBrush,
   exportBrushToInkbFile,
@@ -690,6 +691,14 @@ function isOverTabBar(clientX: number, clientY: number, rootEl: HTMLElement): bo
   return Boolean(tabBar && pointInRect(clientX, clientY, tabBar.getBoundingClientRect()));
 }
 
+/** Over an arrow of a row that is too long, the nearest visible tab counts, not one hidden there. */
+function clampToTabStrip(clientX: number, rootEl: HTMLElement): number {
+  const strip = rootEl.querySelector?.('[data-testid="subtool-tab-strip"]');
+  if (!strip || !(strip.scrollWidth > strip.clientWidth)) return clientX;
+  const rect = strip.getBoundingClientRect();
+  return Math.max(rect.left, Math.min(rect.right, clientX));
+}
+
 /**
  * Pure hit-test for pointer-driven brush drag-and-drop (works reliably in Tauri 2 WebView2,
  * browsers, mouse, and stylus without HTML5 drag-drop interference).
@@ -727,11 +736,12 @@ function detectBrushDropTarget(
   if (isOverTabBar(clientX, clientY, rootEl)) {
     const strip = rootEl.querySelector?.('[data-testid="subtool-tab-strip"]');
     let reach = strip && strip.scrollWidth > strip.clientWidth ? Infinity : 0;
+    const x = clampToTabStrip(clientX, rootEl);
     let gid: string | null = null;
     const tabEls = rootEl.querySelectorAll?.('[data-active-tab]') ?? [];
     for (let i = 0; i < tabEls.length; i++) {
       const rect = tabEls[i].getBoundingClientRect();
-      const distance = Math.max(rect.left - clientX, clientX - rect.right, 0);
+      const distance = Math.max(rect.left - x, x - rect.right, 0);
       if (distance > reach) continue;
       reach = distance;
       gid = tabEls[i].getAttribute('data-subtool-drop-tab');
@@ -796,10 +806,11 @@ function detectCustomGroupTabDropTarget(
   if (!rootEl || !isOverTabBar(clientX, clientY, rootEl)) return null;
   const tabEls = rootEl.querySelectorAll?.('[data-subtool-custom-tab]');
   if (!tabEls) return null;
+  const x = clampToTabStrip(clientX, rootEl);
   for (let i = 0; i < tabEls.length; i++) {
     const el = tabEls[i] as HTMLElement;
     const gid = el.getAttribute('data-subtool-custom-tab');
-    if (gid && gid !== draggedGroupId && pointInRect(clientX, clientY, el.getBoundingClientRect())) {
+    if (gid && gid !== draggedGroupId && pointInRect(x, clientY, el.getBoundingClientRect())) {
       return gid;
     }
   }
@@ -1829,7 +1840,8 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
       const step = (now: number) => {
         frame = 0;
         const strip = tabStripRef.current;
-        const rect = strip?.getBoundingClientRect();
+        // The whole bar: its arrows lie beside the strip
+        const rect = (strip?.closest?.('[data-subtool-tab-bar]') ?? strip)?.getBoundingClientRect();
         if (!strip || !rect) return;
         const isOver = pointInRect(x, y, rect);
         const end = !isOver ? 0 : x < rect.left + 22 ? -1 : x > rect.right - 22 ? 1 : 0;
@@ -3159,7 +3171,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
         stayingTabRef.current = e.detail && !suppressNextClickRef.current ? tab : null;
       },
       className:
-        'pl-2 pr-4 scroll-px-4 flex items-center gap-0.5 overflow-x-auto overflow-y-hidden no-scrollbar [mask-image:linear-gradient(to_right,transparent,black_8px,black_calc(100%-16px),transparent)]',
+        'flex-1 min-w-0 pl-2 pr-4 scroll-px-4 flex items-center gap-0.5 overflow-x-auto overflow-y-hidden no-scrollbar [mask-image:linear-gradient(to_right,transparent,black_8px,black_calc(100%-16px),transparent)]',
     };
 
     return (
@@ -3297,6 +3309,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
               data-subtool-tab-bar
               className={tabBarClass}
             >
+            <ScrollableTabRow stripRef={tabStripRef} enabled={!isGroupMenu}>
             <div {...tabStripProps}>
               <button
                 type="button"
@@ -3408,6 +3421,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
                 );
               })}
             </div>
+            </ScrollableTabRow>
             </div>
           ) : (
           <div
@@ -3415,7 +3429,8 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
             data-subtool-tab-bar
             className={tabBarClass}
           >
-          <div {...tabStripProps}>
+          <ScrollableTabRow stripRef={tabStripRef} enabled={!isGroupMenu}>
+            <div {...tabStripProps}>
             <button
               type="button"
               data-testid="subtool-group-tab-all"
@@ -3556,6 +3571,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
               </button>
             )}
           </div>
+          </ScrollableTabRow>
           </div>
           )}
 

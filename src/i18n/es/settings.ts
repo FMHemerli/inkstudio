@@ -829,6 +829,8 @@ export const ES_SETTINGS: TranslationDictionary = {
   'Size and opacity strip': 'Barra de tamaño y opacidad',
   'Brush size grid': 'Cuadrícula de tamaños de pincel',
   'Brush groups and actions': 'Grupos de pinceles y acciones',
+  'Scroll groups left': 'Desplazar grupos a la izquierda',
+  'Scroll groups right': 'Desplazar grupos a la derecha',
   'Sandy beige panels and a grey desk, like desktop programs of the early 2000s': 'Paneles beige arena y mesa gris, como los programas de escritorio de principios de los 2000',
   'Cool silver panels, like drawing programs of the late 2000s': 'Paneles plateados fríos, como los programas de dibujo de finales de los 2000',
   'Invalid design "{value}".': 'design no válido: “{value}”.',

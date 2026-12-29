@@ -828,6 +828,8 @@ export const JA_SETTINGS: TranslationDictionary = {
   'Size and opacity strip': 'サイズと不透明度のバー',
   'Brush size grid': 'ブラシサイズ一覧',
   'Brush groups and actions': 'ブラシグループと操作',
+  'Scroll groups left': 'グループを左へスクロール',
+  'Scroll groups right': 'グループを右へスクロール',
   'Sandy beige panels and a grey desk, like desktop programs of the early 2000s': '2000年代前半のデスクトップソフトのような砂色のパネルとグレーの作業台',
   'Cool silver panels, like drawing programs of the late 2000s': '2000年代後半のお絵かきソフトのような涼しげなシルバーのパネル',
   'Invalid design "{value}".': '無効な design です: "{value}"。',

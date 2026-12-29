@@ -1517,6 +1517,42 @@ describe('UI & GlobalShortcutListener Integration for Custom Groups, SubTool Sho
     }
   });
 
+  it('scrolls a row that is too long with arrows at its ends', () => {
+    const render = (customBrushes: CspBrush[]) =>
+      act(() => {
+        root ??= createRoot(dom.container as unknown as Element);
+        root.render(<SubToolList customBrushes={customBrushes} setCustomBrushes={() => {}} />);
+      });
+    render([]);
+    const arrow = (side: string) =>
+      dom.container.findByAttr('data-testid', `tab-row-scroll-${side}`);
+    expect(arrow('left')).toBeNull();
+    expect(arrow('right')).toBeNull();
+
+    const strip = dom.container.findByAttr('data-testid', 'subtool-tab-strip')!;
+    const scrollBy = vi.fn();
+    const view = Object.assign(strip, { scrollLeft: 0, clientWidth: 200, scrollWidth: 500, scrollBy });
+    Object.assign(strip.parentNode as object, { clientWidth: 240 });
+    render([customBrush]);
+    expect(getReactProps(arrow('left')!)?.disabled).toBe(true);
+    expect(getReactProps(arrow('right')!)?.disabled).toBe(false);
+    act(() => {
+      invokeReactProp(arrow('right')!, 'onClick', {});
+    });
+    expect(scrollBy).toHaveBeenLastCalledWith({ left: 150, behavior: 'smooth' });
+
+    view.scrollLeft = 300;
+    act(() => {
+      invokeReactProp(strip.parentNode as never, 'onScrollCapture', {});
+    });
+    expect(getReactProps(arrow('left')!)?.disabled).toBe(false);
+    expect(getReactProps(arrow('right')!)?.disabled).toBe(true);
+    act(() => {
+      invokeReactProp(arrow('left')!, 'onClick', {});
+    });
+    expect(scrollBy).toHaveBeenLastCalledWith({ left: -150, behavior: 'smooth' });
+  });
+
   it('leaves sideways wheel movement to the browser', () => {
     act(() => {
       root = createRoot(dom.container as unknown as Element);
@@ -1670,6 +1706,8 @@ describe('UI & GlobalShortcutListener Integration for Custom Groups, SubTool Sho
     };
     for (const el of dom.container.querySelectorAll('[data-testid]')) place(el, -500, 0);
     place(byId('subtool-group-tab-bar'), 100, 200);
+    // The arrows take 20 px at both ends
+    place(byId('subtool-tab-strip'), 120, 160);
     place(byId('subtool-group-tab-all'), 108, 20);
     place(byId('subtool-group-tab-eraser'), 240, 44);
     const targetAt = (clientX: number) => {
