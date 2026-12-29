@@ -2013,7 +2013,9 @@ pub async fn native_rasterize_vector_layer(
         run_off_lock_single_layer_op(
             &did_clone,
             |doc, scratch| {
-                rasterize_vector_layer(doc, &layer_id, &strokes, stroke_change.clone(), rec, scratch)
+                crate::native_docs::edit_layer(doc, rec, |doc| {
+                    rasterize_vector_layer(doc, &layer_id, &strokes, stroke_change.clone(), rec, scratch)
+                })
             },
             |r| r.modified.then_some(r.layer_id.as_str()),
         )

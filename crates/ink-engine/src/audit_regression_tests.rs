@@ -326,6 +326,15 @@ fn test_mask_add_undo_clears_has_mask_and_locked_clear_rejected() {
     assert!(doc.add_layer_mask(&layer_id, 255, false).is_err());
     doc.layer_mut(&layer_id).unwrap().meta.locked = false;
 
+    // What a collaborator did to a locked layer still arrives
+    doc.ignoring_locks(|doc| {
+        doc.add_layer_mask(&child.id, 255, false).unwrap();
+        doc.remove_layer_mask(&child.id, false, false, None).unwrap();
+        doc.clear_layer(&child.id, false).unwrap();
+        crate::tools::rasterize_vector_layer(doc, &child.id, &[], None, false, None).unwrap();
+    });
+    assert!(doc.is_layer_effectively_locked(&child.id));
+
     // Property edits blocked on effectively locked child, while visibility/lock/parent_id remain allowed
     let opacity_patch: LayerPropsPatch = serde_json::from_str(r#"{"opacity": 0.5}"#).unwrap();
     assert!(doc.update_layer_props(&child.id, opacity_patch, None).is_err());

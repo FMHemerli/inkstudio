@@ -6,6 +6,7 @@ import {
   BINARY_MAGIC_1,
   CODE_BRUSH_ASSET_DATA,
   CODE_CAMERA_SYNC,
+  TOOL_TYPES_LIST,
   multiplayerService,
   sanitizeIncomingJsonMessage,
 } from '../../services/multiplayerService';
@@ -945,4 +946,12 @@ describe('CollabRoomOverlay & HostModal UI (Chat, Follow Camera, Grab Brush)', (
     expect(onToggleFollowPeer).toHaveBeenCalledWith('peer-alice');
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+});
+
+it('keeps the tool codes that version 2.4.1 sends', () => {
+  expect(TOOL_TYPES_LIST.slice(0, 21)).toEqual([
+    'brush', 'eraser', 'pipette', 'transform', 'select-rect', 'select-lasso', 'select-wand',
+    'select-pen', 'select-eraser', 'fill', 'easy-fill', 'text', 'frame', 'liquify', 'shape',
+    'object', '3d', 'gradient', 'retouch', 'pen', 'decoration',
+  ]);
 });

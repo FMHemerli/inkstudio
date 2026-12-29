@@ -121,6 +121,8 @@ pub struct Document {
     /// Layers the canvas does not show although they are visible: cels of other animation frames.
     /// Follows the display configuration, is never saved.
     pub hidden_on_canvas: Arc<HashSet<LayerId>>,
+    /// Set only inside [`Self::ignoring_locks`].
+    ignores_locks: bool,
 }
 
 impl Document {
@@ -222,6 +224,7 @@ impl Document {
             dirty_for_render: true,
             last_accessed_ms: now,
             hidden_on_canvas: Arc::default(),
+            ignores_locks: false,
         };
 
         // Generate tiny 64×64 PNG thumbnail for the background layer immediately
@@ -276,6 +279,7 @@ impl Document {
             dirty_for_render: true,
             last_accessed_ms: now,
             hidden_on_canvas: Arc::default(),
+            ignores_locks: false,
         }
     }
 
@@ -595,8 +599,20 @@ impl Document {
         false
     }
 
+    /// Runs `op` as if no layer was locked. Locks stop the user's own edits; a change that a
+    /// collaborator has made already, or a redraw from layer data, must land on locked layers too.
+    pub fn ignoring_locks<R>(&mut self, op: impl FnOnce(&mut Self) -> R) -> R {
+        let before = std::mem::replace(&mut self.ignores_locks, true);
+        let result = op(self);
+        self.ignores_locks = before;
+        result
+    }
+
     /// Returns true if the layer itself or any ancestor folder is locked.
     pub fn is_layer_effectively_locked(&self, layer_id: &str) -> bool {
+        if self.ignores_locks {
+            return false;
+        }
         let mut cur_id: Option<&str> = Some(layer_id);
         let mut depth = 0usize;
         while let Some(id) = cur_id {
@@ -701,6 +717,9 @@ impl Document {
     /// Returns true if the layer cannot be deleted because it, any ancestor folder,
     /// or any descendant inside it is locked.
     pub fn is_layer_protected_from_delete(&self, layer_id: &str) -> bool {
+        if self.ignores_locks {
+            return false;
+        }
         if self.is_layer_effectively_locked(layer_id) {
             return true;
         }
@@ -3252,6 +3271,7 @@ impl Document {
             dirty_for_render: false,
             last_accessed_ms: self.last_accessed_ms,
             hidden_on_canvas: Arc::clone(&self.hidden_on_canvas),
+            ignores_locks: false,
         }
     }
 
