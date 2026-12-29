@@ -562,7 +562,20 @@ pub fn rasterize_bezier_path(
         });
     }
     let layer_id = if params.target_mask {
-        crate::tools::fill::resolve_mask_target_layer_id(doc, params.layer_id.as_deref())?
+        match crate::tools::fill::resolve_mask_target_layer_id(doc, params.layer_id.as_deref())? {
+            Some(id) => id,
+            None => {
+                return Ok(VectorRasterResult {
+                    modified: false,
+                    layer_id: params
+                        .layer_id
+                        .clone()
+                        .or_else(|| doc.active_layer_id.clone())
+                        .unwrap_or_default(),
+                    dirty_rect: RectI32::empty(),
+                });
+            }
+        }
     } else {
         params
             .layer_id
@@ -571,13 +584,6 @@ pub fn rasterize_bezier_path(
             .ok_or_else(|| "No active layer for pen path".to_string())?
     };
     let (alpha_locked, mono_thresh) = if params.target_mask {
-        if !doc.layer(&layer_id).is_some_and(|l| l.grid.has_mask) {
-            return Ok(VectorRasterResult {
-                modified: false,
-                layer_id,
-                dirty_rect: RectI32::empty(),
-            });
-        }
         (false, 128)
     } else {
         let l = doc

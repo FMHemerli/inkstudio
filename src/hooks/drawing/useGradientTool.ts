@@ -228,6 +228,7 @@ export function useGradientTool({
   }, [activeLayer, isLayerEffectivelyVisible, isTargetMaskActive, layers, showToast]);
 
   const handleInitGradientMesh = useCallback(() => {
+    if (!canPaintActiveLayer()) return;
     const { gradientSettings, primaryColor, secondaryColor } = useToolStore.getState();
     const bounds = selection
       ? selection.bounds
@@ -247,7 +248,7 @@ export function useGradientTool({
         gradientSettings.stops
       )
     );
-  }, [dimensions.height, dimensions.width, selection, setGradientMesh]);
+  }, [canPaintActiveLayer, dimensions.height, dimensions.width, selection, setGradientMesh]);
 
   const handleApplyGradientMesh = useCallback(() => {
     const mesh = gradientMeshRef.current;

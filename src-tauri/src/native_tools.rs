@@ -1774,6 +1774,20 @@ pub async fn native_retouch_cancel(
 // 6. Gradients, Shapes & QuickShape (Live GPU Preview + Commit)
 // ============================================================================
 
+fn desaturate_rgba8_to_luminance(rgba: &mut [u8]) {
+    for px in rgba.chunks_exact_mut(4) {
+        let lum = ((u32::from(px[0]) * 299
+            + u32::from(px[1]) * 587
+            + u32::from(px[2]) * 114
+            + 500)
+            / 1000)
+            .min(255) as u8;
+        px[0] = lum;
+        px[1] = lum;
+        px[2] = lum;
+    }
+}
+
 #[tauri::command]
 pub async fn native_gradient_preview(
     doc_id: Option<String>,
@@ -1801,17 +1815,7 @@ pub async fn native_gradient_preview(
         let mut rgba =
             crate::system_perf::run_on_worker_pool(|| render_gradient_rgba8(&params, target));
         if params.target_mask {
-            for px in rgba.chunks_exact_mut(4) {
-                let lum = ((u32::from(px[0]) * 299
-                    + u32::from(px[1]) * 587
-                    + u32::from(px[2]) * 114
-                    + 500)
-                    / 1000)
-                    .min(255) as u8;
-                px[0] = lum;
-                px[1] = lum;
-                px[2] = lum;
-            }
+            desaturate_rgba8_to_luminance(&mut rgba);
         }
         if let Some(ref sel) = sel_clone {
             let mask = sel.read_rect(target);
@@ -1875,17 +1879,7 @@ pub async fn native_shape_preview(
         let mut rgba =
             crate::system_perf::run_on_worker_pool(|| render_shape_rgba8(&params, rect));
         if params.target_mask {
-            for px in rgba.chunks_exact_mut(4) {
-                let lum = ((u32::from(px[0]) * 299
-                    + u32::from(px[1]) * 587
-                    + u32::from(px[2]) * 114
-                    + 500)
-                    / 1000)
-                    .min(255) as u8;
-                px[0] = lum;
-                px[1] = lum;
-                px[2] = lum;
-            }
+            desaturate_rgba8_to_luminance(&mut rgba);
         }
         Ok((rect, rgba))
     })

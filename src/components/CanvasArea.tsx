@@ -179,6 +179,12 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
     flipY: liveFlipY,
   });
 
+  const isToolDisabled = isToolDisabledOnActiveTarget({
+    tool: effectiveTool,
+    activeLayer,
+    isMaskMode,
+  });
+
   const {
     tipOutline,
     isCustomTip,
@@ -225,12 +231,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
     resizeOriginRef,
     resizeStartSettingsRef,
     nativeCanvasActive: nativeActive,
-    isToolDisabled: isToolDisabledOnActiveTarget({
-      tool: effectiveTool,
-      fillMethod: fillSettings?.method,
-      activeLayer,
-      isMaskMode,
-    }),
+    isToolDisabled,
   });
 
   useCompositorViewport({
@@ -320,13 +321,6 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
         );
       }
     },
-    activeLayer,
-    isMaskMode,
-  });
-
-  const isToolDisabled = isToolDisabledOnActiveTarget({
-    tool: effectiveTool,
-    fillMethod: fillSettings?.method,
     activeLayer,
     isMaskMode,
   });

@@ -478,7 +478,6 @@ export interface CursorStyleParams {
  */
 export function isToolDisabledOnActiveTarget(params: {
   tool: ToolType;
-  fillMethod?: FillMethod;
   activeLayer?: LayerItem | null;
   isMaskMode: boolean;
 }): boolean {

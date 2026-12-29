@@ -363,6 +363,34 @@ describe('Layer Mask routing (Fill, Gradient, Shape, Bézier) and hard block (Re
     );
     expect(disToast).toHaveBeenCalledWith('Layer mask is disabled');
     expect(nativeGradientCommitMock).not.toHaveBeenCalled();
+
+    // Disabled mask blocks handleInitGradientMesh without initializing mesh or preview
+    resetHooks();
+    nativeGradientPreviewMock.mockClear();
+    const meshDisToast = vi.fn();
+    useToolStore.setState({
+      gradientSettings: { ...useToolStore.getState().gradientSettings, type: 'mesh' },
+    });
+    const disabledGradHook = renderGrad(
+      { ...maskedRasterLayer, maskEnabled: false },
+      meshDisToast
+    );
+    disabledGradHook.handleInitGradientMesh();
+    const afterDisabledInit = renderGrad(
+      { ...maskedRasterLayer, maskEnabled: false },
+      meshDisToast
+    );
+    expect(meshDisToast).toHaveBeenCalledWith('Layer mask is disabled');
+    expect(afterDisabledInit.gradientMesh).toBeNull();
+    expect(nativeGradientPreviewMock).not.toHaveBeenCalled();
+
+    // Enabled mask allows handleInitGradientMesh to initialize the mesh
+    resetHooks();
+    const meshEnToast = vi.fn();
+    renderGrad(maskedRasterLayer, meshEnToast).handleInitGradientMesh();
+    const afterEnabledInit = renderGrad(maskedRasterLayer, meshEnToast);
+    expect(meshEnToast).not.toHaveBeenCalled();
+    expect(afterEnabledInit.gradientMesh).not.toBeNull();
   });
 
   it('routes Bézier Pen on a Vector Layer Mask into nativeRasterizeBezier (targetMask: true) instead of vectorStrokes', () => {

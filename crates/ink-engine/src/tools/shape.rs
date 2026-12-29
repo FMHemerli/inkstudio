@@ -483,15 +483,19 @@ pub fn commit_shape_to_document(
     scratch: Option<&dyn ScratchBackend>,
 ) -> Result<ShapeCommitResult, String> {
     if params.target_mask {
-        let layer_id =
-            crate::tools::fill::resolve_mask_target_layer_id(doc, params.layer_id.as_deref())?;
-        if !doc.layer(&layer_id).is_some_and(|l| l.grid.has_mask) {
+        let Some(layer_id) =
+            crate::tools::fill::resolve_mask_target_layer_id(doc, params.layer_id.as_deref())?
+        else {
             return Ok(ShapeCommitResult {
                 modified: false,
-                layer_id,
+                layer_id: params
+                    .layer_id
+                    .clone()
+                    .or_else(|| doc.active_layer_id.clone())
+                    .unwrap_or_default(),
                 dirty_rect: RectI32::empty(),
             });
-        }
+        };
 
         let work_rect = shape_bounds(params, doc.dimensions.width, doc.dimensions.height);
         if work_rect.is_empty() {

@@ -1244,17 +1244,13 @@ describe('Layer Mask Clear & Delete targeting', () => {
     expect(isToolDisabledOnActiveTarget({ tool: 'decoration', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
     expect(isToolDisabledOnActiveTarget({ tool: 'eraser', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
     expect(isToolDisabledOnActiveTarget({ tool: 'liquify', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
-    expect(isToolDisabledOnActiveTarget({ tool: 'fill', fillMethod: 'lasso', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
-    expect(isToolDisabledOnActiveTarget({ tool: 'fill', fillMethod: 'lasso-erase', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
-    expect(isToolDisabledOnActiveTarget({ tool: 'fill', fillMethod: 'refer-all', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
-    expect(isToolDisabledOnActiveTarget({ tool: 'fill', fillMethod: 'enclose-and-fill', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
-    expect(isToolDisabledOnActiveTarget({ tool: 'fill', fillMethod: 'paint-unfilled', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
+    expect(isToolDisabledOnActiveTarget({ tool: 'fill', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
     expect(isToolDisabledOnActiveTarget({ tool: 'gradient', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
     expect(isToolDisabledOnActiveTarget({ tool: 'shape', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
     expect(isToolDisabledOnActiveTarget({ tool: 'pen', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
 
     // Enabled mask allows Fill, Gradient, Shape, and Bézier Pen
-    expect(isToolDisabledOnActiveTarget({ tool: 'fill', fillMethod: 'refer-all', activeLayer: enabledMask, isMaskMode: true })).toBe(false);
+    expect(isToolDisabledOnActiveTarget({ tool: 'fill', activeLayer: enabledMask, isMaskMode: true })).toBe(false);
     expect(isToolDisabledOnActiveTarget({ tool: 'gradient', activeLayer: enabledMask, isMaskMode: true })).toBe(false);
     expect(isToolDisabledOnActiveTarget({ tool: 'shape', activeLayer: enabledMask, isMaskMode: true })).toBe(false);
     expect(isToolDisabledOnActiveTarget({ tool: 'pen', activeLayer: enabledMask, isMaskMode: true })).toBe(false);

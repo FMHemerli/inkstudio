@@ -190,7 +190,7 @@ pub(super) fn resolve_target_layer_id(doc: &Document, explicit: Option<&str>) ->
 pub(crate) fn resolve_mask_target_layer_id(
     doc: &Document,
     explicit: Option<&str>,
-) -> Result<LayerId, String> {
+) -> Result<Option<LayerId>, String> {
     let lid = explicit
         .map(str::to_string)
         .or_else(|| doc.active_layer_id.clone())
@@ -201,10 +201,13 @@ pub(crate) fn resolve_mask_target_layer_id(
     if doc.is_layer_effectively_locked(&lid) {
         return Err("Target layer is locked".to_string());
     }
+    if !layer.grid.has_mask {
+        return Ok(None);
+    }
     if layer.is_mask_disabled() {
         return Err("Layer mask is disabled".to_string());
     }
-    Ok(lid)
+    Ok(Some(lid))
 }
 
 /// Layer subset selector for full-fidelity CPU document rect compositing
@@ -1456,18 +1459,24 @@ pub fn flood_fill_document(
     }
 
     let layer_id = if params.target_mask {
-        resolve_mask_target_layer_id(doc, params.layer_id.as_deref())?
+        match resolve_mask_target_layer_id(doc, params.layer_id.as_deref())? {
+            Some(id) => id,
+            None => {
+                return Ok(FillOutcome {
+                    modified: false,
+                    layer_id: params
+                        .layer_id
+                        .clone()
+                        .or_else(|| doc.active_layer_id.clone())
+                        .unwrap_or_default(),
+                    dirty_rect: RectI32::empty(),
+                    filled_pixels: 0,
+                });
+            }
+        }
     } else {
         resolve_target_layer_id(doc, params.layer_id.as_deref())?
     };
-    if params.target_mask && !doc.layer(&layer_id).is_some_and(|l| l.grid.has_mask) {
-        return Ok(FillOutcome {
-            modified: false,
-            layer_id,
-            dirty_rect: RectI32::empty(),
-            filled_pixels: 0,
-        });
-    }
     let fill_rgba = parse_hex_rgba8(&params.color).unwrap_or([0, 0, 0, 255]);
     let full_rect = RectI32::new(0, 0, doc.dimensions.width, doc.dimensions.height);
 
@@ -1828,7 +1837,21 @@ pub fn lasso_fill_document(
         });
     }
     let layer_id = if params.target_mask {
-        resolve_mask_target_layer_id(doc, params.layer_id.as_deref())?
+        match resolve_mask_target_layer_id(doc, params.layer_id.as_deref())? {
+            Some(id) => id,
+            None => {
+                return Ok(FillOutcome {
+                    modified: false,
+                    layer_id: params
+                        .layer_id
+                        .clone()
+                        .or_else(|| doc.active_layer_id.clone())
+                        .unwrap_or_default(),
+                    dirty_rect: RectI32::empty(),
+                    filled_pixels: 0,
+                });
+            }
+        }
     } else {
         resolve_target_layer_id(doc, params.layer_id.as_deref())?
     };
@@ -2186,18 +2209,24 @@ pub fn enclose_and_fill_document(
     }
 
     let layer_id = if params.target_mask {
-        resolve_mask_target_layer_id(doc, params.layer_id.as_deref())?
+        match resolve_mask_target_layer_id(doc, params.layer_id.as_deref())? {
+            Some(id) => id,
+            None => {
+                return Ok(FillOutcome {
+                    modified: false,
+                    layer_id: params
+                        .layer_id
+                        .clone()
+                        .or_else(|| doc.active_layer_id.clone())
+                        .unwrap_or_default(),
+                    dirty_rect: RectI32::empty(),
+                    filled_pixels: 0,
+                });
+            }
+        }
     } else {
         resolve_target_layer_id(doc, params.layer_id.as_deref())?
     };
-    if params.target_mask && !doc.layer(&layer_id).is_some_and(|l| l.grid.has_mask) {
-        return Ok(FillOutcome {
-            modified: false,
-            layer_id,
-            dirty_rect: RectI32::empty(),
-            filled_pixels: 0,
-        });
-    }
     let fill_rgba = parse_hex_rgba8(&params.color).unwrap_or([0, 0, 0, 255]);
     let pad = (params.close_gap.min(40) as i32) + params.area_scale.abs().min(20) + 8;
 
@@ -2362,18 +2391,24 @@ pub fn paint_unfilled_document(
     }
 
     let layer_id = if params.target_mask {
-        resolve_mask_target_layer_id(doc, params.layer_id.as_deref())?
+        match resolve_mask_target_layer_id(doc, params.layer_id.as_deref())? {
+            Some(id) => id,
+            None => {
+                return Ok(FillOutcome {
+                    modified: false,
+                    layer_id: params
+                        .layer_id
+                        .clone()
+                        .or_else(|| doc.active_layer_id.clone())
+                        .unwrap_or_default(),
+                    dirty_rect: RectI32::empty(),
+                    filled_pixels: 0,
+                });
+            }
+        }
     } else {
         resolve_target_layer_id(doc, params.layer_id.as_deref())?
     };
-    if params.target_mask && !doc.layer(&layer_id).is_some_and(|l| l.grid.has_mask) {
-        return Ok(FillOutcome {
-            modified: false,
-            layer_id,
-            dirty_rect: RectI32::empty(),
-            filled_pixels: 0,
-        });
-    }
     let fill_rgba = parse_hex_rgba8(&params.color).unwrap_or([0, 0, 0, 255]);
     let radius = params.brush_radius.clamp(2.0, 256.0);
     let pad = radius.ceil() as i32 + (params.close_gap.min(40) as i32) + 24;

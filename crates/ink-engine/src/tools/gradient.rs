@@ -509,15 +509,19 @@ pub fn commit_gradient_to_document(
     scratch: Option<&dyn ScratchBackend>,
 ) -> Result<GradientCommitResult, String> {
     if params.target_mask {
-        let layer_id =
-            crate::tools::fill::resolve_mask_target_layer_id(doc, params.layer_id.as_deref())?;
-        if !doc.layer(&layer_id).is_some_and(|l| l.grid.has_mask) {
+        let Some(layer_id) =
+            crate::tools::fill::resolve_mask_target_layer_id(doc, params.layer_id.as_deref())?
+        else {
             return Ok(GradientCommitResult {
                 modified: false,
-                layer_id,
+                layer_id: params
+                    .layer_id
+                    .clone()
+                    .or_else(|| doc.active_layer_id.clone())
+                    .unwrap_or_default(),
                 dirty_rect: RectI32::empty(),
             });
-        }
+        };
 
         let doc_rect = RectI32::new(0, 0, doc.dimensions.width, doc.dimensions.height);
         let active_sel = doc.selection.as_ref().filter(|s| !s.is_empty());
