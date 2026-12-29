@@ -76,6 +76,8 @@ Rust engine on `wgpu` ([`crates/ink-engine`](./crates/ink-engine)), React and Ty
 
 Requires [Node.js 22+](https://nodejs.org/), [Rust stable](https://www.rust-lang.org/tools/install) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
 
+On Windows the build also needs `dxcompiler.dll` 1.8.2505 or newer. It is taken from the Windows SDK. If yours is older, download a [DirectX Shader Compiler release](https://github.com/microsoft/DirectXShaderCompiler/releases) and set `INK_DXC_DIR` to its `bin\x64` folder.
+
 ```bash
 npm install
 npm run tauri dev      # development
@@ -99,12 +101,16 @@ sudo apt-get install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf pk
 
 ## License
 
-[GPL-3.0](./LICENSE). Copyright (c) 2026 Sora. Network use is described in [PRIVACY.md](./PRIVACY.md).
+[GPL-3.0](./LICENSE). Copyright (c) 2026 Sora. Network use is described in [PRIVACY.md](./PRIVACY.md), signing of the Windows files in the [code signing policy](./CODE_SIGNING.md).
 
 3D models:
 
 - Mannequin, hands and heads: [MakeHuman](https://github.com/makehumancommunity/makehuman) base mesh and targets, [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/).
 - Skeleton: [BodyParts3D](https://dbarchive.biosciencedbc.jp/en/bodyparts3d/desc.html), © The Database Center for Life Science licensed under [CC Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/). Changes: simplified, reshaped to fit the mannequin and attached to its joints.
+
+Shader compiler (Windows):
+
+- [DirectX Shader Compiler](https://github.com/microsoft/DirectXShaderCompiler) by Microsoft, [University of Illinois/NCSA Open Source License](https://github.com/microsoft/DirectXShaderCompiler/blob/main/LICENSE.TXT).
 
 Hand scanner:
 

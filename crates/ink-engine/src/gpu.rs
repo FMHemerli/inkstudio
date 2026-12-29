@@ -2187,8 +2187,9 @@ impl GpuRenderer {
         Err("DirectComposition visual targets are only supported on Windows".to_string())
     }
 
-    /// Absolute path of the `dxcompiler.dll` bundled with the app, if both it and its `dxil.dll`
-    /// validator sit next to the running executable. `INK_ENGINE_DXC_PATH` (path to a
+    /// Absolute path of the `dxcompiler.dll` bundled with the app, if it sits next to the running
+    /// executable. It validates shaders itself, `src-tauri/build.rs` rejects versions that would
+    /// still need the closed-source `dxil.dll`. `INK_ENGINE_DXC_PATH` (path to a
     /// `dxcompiler.dll`) overrides the location, e.g. for tests and profiling.
     #[cfg(target_os = "windows")]
     fn bundled_dxc_path() -> Option<String> {
@@ -2196,8 +2197,7 @@ impl GpuRenderer {
             Some(p) => std::path::PathBuf::from(p),
             None => std::env::current_exe().ok()?.parent()?.join("dxcompiler.dll"),
         };
-        let dxil = dxc.with_file_name("dxil.dll");
-        if dxc.is_file() && dxil.is_file() {
+        if dxc.is_file() {
             Some(dxc.to_string_lossy().into_owned())
         } else {
             None
