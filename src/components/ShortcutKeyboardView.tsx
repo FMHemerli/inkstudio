@@ -483,7 +483,7 @@ export const ShortcutKeyboardView: React.FC<ShortcutKeyboardViewProps> = ({
       <div
         role="tooltip"
         data-testid={`kbd-tooltip-${spec.keyToken ?? spec.id}`}
-        className={`absolute ${verticalClass} ${alignClass} z-50 pointer-events-none min-w-[205px] max-w-[300px] rounded-ui-md bg-ui-elevated border border-ui-strong shadow-ui-popover px-2.5 py-2 text-left space-y-1`}
+        className={`absolute ${verticalClass} ${alignClass} z-50 pointer-events-none w-max min-w-[205px] max-w-[340px] rounded-ui-md bg-ui-elevated border border-ui-strong shadow-ui-popover px-2.5 py-2 text-left space-y-1`}
       >
         {bindings.length === 0 && holds.length === 0 ? (
           <div className="text-[10.5px] text-ui-muted">
@@ -517,7 +517,7 @@ export const ShortcutKeyboardView: React.FC<ShortcutKeyboardViewProps> = ({
                   >
                     {formatShortcutLabel(entry.shortcut, platform)}:
                   </span>
-                  <span className="text-ui-secondary truncate">
+                  <span className="text-ui-secondary min-w-0 break-words">
                     {td(entry.command.label)}
                     {entry.isAltDefault && (
                       <span className="text-[9px] text-ui-muted ml-1">({t('Alt default')})</span>
@@ -538,7 +538,7 @@ export const ShortcutKeyboardView: React.FC<ShortcutKeyboardViewProps> = ({
                 >
                   {hold.comboLabel}:
                 </span>
-                <span className="text-ui-secondary truncate">{t(hold.actionLabel)}</span>
+                <span className="text-ui-secondary min-w-0 break-words">{t(hold.actionLabel)}</span>
               </div>
             ))}
             {spec.kind === 'key' && spec.keyToken && (
