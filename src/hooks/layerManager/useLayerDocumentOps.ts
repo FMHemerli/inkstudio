@@ -17,10 +17,12 @@ import {
   switchNativeDocument,
   syncNativeLayers,
 } from '../../utils/nativeEngineBridge';
-import { documentStoreActions, useDocumentStore } from '../../stores';
+import { documentStoreActions, uiStoreActions, useDocumentStore } from '../../stores';
+import { t } from '../../i18n';
 import {
   computeMergeFolderLayers,
   isBackgroundLayerId,
+  isLayerMaskDisabled,
   isMaskEditTargetActive,
 } from './layerTreeOps';
 import { LayerCanvasRegistryApi, LayerManagerContext } from './types';
@@ -73,6 +75,10 @@ export function useLayerDocumentOps(
       activeLayer,
       selectedLayerIdsRef.current
     );
+    if (targetMask && isLayerMaskDisabled(activeLayer)) {
+      uiStoreActions.showToast(t('Layer mask is disabled'));
+      return;
+    }
     documentStoreActions.markDocumentDirty(docId, true);
     void clearNativeLayer(docId, targetId, true, targetMask).then(() => {
       void requestNativeThumbnails(docId, [targetId]);

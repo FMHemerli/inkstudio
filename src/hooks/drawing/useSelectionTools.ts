@@ -62,7 +62,7 @@ import { t } from '../../i18n';
 import { meshWarpNeedsGpuMessage } from '../../utils/nativeGpuApi';
 import { PushHistoryStepFn } from './types';
 import { guardCollabEdit } from '../../utils/collabEditGuard';
-import { getEffectiveLockReason, isMaskEditTargetActive } from '../layerManager/layerTreeOps';
+import { getEffectiveLockReason, isLayerMaskDisabled, isMaskEditTargetActive } from '../layerManager/layerTreeOps';
 
 /** True when edits go to the layer's mask instead of its pixels. */
 function isEditingLayerMask(
@@ -458,6 +458,10 @@ export function useSelectionTools({
       return;
     }
     const targetMask = isEditingLayerMask(activeLayer, selectedLayerIds);
+    if (targetMask && isLayerMaskDisabled(activeLayer)) {
+      showToast(t('Layer mask is disabled'));
+      return;
+    }
     if (!activeLayer || (activeLayer.type !== 'raster' && !targetMask)) {
       showToast(t('Select an unlocked raster layer'));
       return;
@@ -481,6 +485,10 @@ export function useSelectionTools({
       return;
     }
     const targetMask = isEditingLayerMask(activeLayer, selectedLayerIds);
+    if (targetMask && isLayerMaskDisabled(activeLayer)) {
+      showToast(t('Layer mask is disabled'));
+      return;
+    }
     if (!activeLayer || (activeLayer.type !== 'raster' && !targetMask)) {
       showToast(t('Select an unlocked raster layer'));
       return;
@@ -606,6 +614,10 @@ export function useSelectionTools({
       return;
     }
     const targetMask = isEditingLayerMask(activeLayer);
+    if (targetMask && isLayerMaskDisabled(activeLayer)) {
+      showToast(t('Layer mask is disabled'));
+      return;
+    }
     if (!activeLayer || (activeLayer.type !== 'raster' && !targetMask) || activeLayer.locked) {
       showToast(t('Select an unlocked raster layer'));
       return;
@@ -718,6 +730,10 @@ export function useSelectionTools({
       const newText = layers.some((l) => l.id === text?.id) ? undefined : text;
       const mode = normalizeTransformMode(initialMode);
       const targetMask = !newText && isEditingLayerMask(activeLayer);
+      if (targetMask && isLayerMaskDisabled(activeLayer)) {
+        showToast(t('Layer mask is disabled'));
+        return;
+      }
       const targets = newText
         ? [newText.id]
         : targetMask
@@ -826,6 +842,10 @@ export function useSelectionTools({
       }
       flushPendingHistoryTasks?.();
       const targetMask = isEditingLayerMask(activeLayer);
+      if (targetMask && isLayerMaskDisabled(activeLayer)) {
+        showToast(t('Layer mask is disabled'));
+        return;
+      }
       const targets = targetMask
         ? [activeLayerId]
         : selectedLayerIds.length > 1

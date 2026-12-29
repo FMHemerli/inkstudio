@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BrushSettings, CanvasDimensions, LayerItem, ToolType } from '../types/editor';
 import { isBackgroundLayerId } from './drawing/types';
+import { isLayerMaskDisabled } from './layerManager/layerTreeOps';
 import { CanvasNavigationHandle } from './useCanvasNavigation';
 import {
   selectIsAnyModalOpen,
@@ -1522,9 +1523,15 @@ export function useNativeEngineViewport({
   // Sync GPU brush cursor config
   useEffect(() => {
     if (!nativeActive || !hasOpenDocument) return;
+    const isBlockedOnDisabledMask =
+      Boolean(isMaskMode) &&
+      isLayerMaskDisabled(activeLayer) &&
+      tool !== 'select-pen' &&
+      tool !== 'select-eraser';
     const hideCursor =
       isModalOpen ||
       isEditingMovement ||
+      isBlockedOnDisabledMask ||
       isSpaceDown ||
       isPanning ||
       isRotating ||
@@ -1563,6 +1570,10 @@ export function useNativeEngineViewport({
     cursorRotationSpec.orientationOffsetDeg,
     isModalOpen,
     isEditingMovement,
+    isMaskMode,
+    activeLayer?.hasMask,
+    activeLayer?.maskCanvas,
+    activeLayer?.maskEnabled,
     isSpaceDown,
     isPanning,
     isRotating,

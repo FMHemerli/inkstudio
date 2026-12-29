@@ -932,7 +932,7 @@ pub fn fill_selection_mask(
     let node = doc
         .layer_mut(layer_id)
         .ok_or_else(|| format!("Layer not found: {layer_id}"))?;
-    if target_rect.is_empty() || !node.grid.has_mask {
+    if target_rect.is_empty() || !node.grid.has_mask || node.is_mask_disabled() {
         return Ok(unmodified);
     }
 

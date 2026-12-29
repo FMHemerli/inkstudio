@@ -3,6 +3,7 @@ import { createRoot, Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LayerItem } from '../../types/editor';
 import {
+  isLayerMaskDisabled,
   isMaskEditTargetActive,
   layerHasMask,
   useLayerManager,
@@ -11,6 +12,7 @@ import { useCollabSync } from '../../hooks/useCollabSync';
 import { useDrawingHistory } from '../../hooks/drawing/useDrawingHistory';
 import { useAppMenuSections } from '../../hooks/useAppMenuSections';
 import { RightSidebar } from '../../components/RightSidebar';
+import { getCursorStyle, isToolDisabledOnActiveTarget } from '../../components/canvasArea/types';
 import { DEFAULT_COMMANDS, ShortcutManager } from '../shortcutManager';
 import { documentStoreActions, useDocumentStore, useUiStore } from '../../stores';
 import { multiplayerService } from '../../services/multiplayerService';
@@ -991,5 +993,87 @@ describe('Layer Mask Clear & Delete targeting', () => {
         useUiStore.setState({ appSettings: prevSettings });
       });
     }
+  });
+
+  it('blocks clearing a disabled Layer Mask with a toast while still allowing Apply and Delete Layer Mask', () => {
+    const enabledMask = makeLayer({ id: 'm1', name: 'Enabled', hasMask: true, maskEnabled: true });
+    const disabledMask = makeLayer({ id: 'm2', name: 'Disabled', hasMask: true, maskEnabled: false });
+    const noMask = makeLayer({ id: 'm3', name: 'Plain', hasMask: false });
+
+    expect(isLayerMaskDisabled(enabledMask)).toBe(false);
+    expect(isLayerMaskDisabled(disabledMask)).toBe(true);
+    expect(isLayerMaskDisabled(noMask)).toBe(false);
+
+    let api!: ReturnType<typeof useLayerManager>;
+    function Harness() {
+      api = useLayerManager({
+        dimensions: { width: 256, height: 256, dpi: 72 },
+        activeSessionId: 'doc-1',
+      });
+      return null;
+    }
+
+    root = createRoot(dom.container as unknown as Element);
+    act(() => {
+      root!.render(<Harness />);
+    });
+    act(() => {
+      api.setLayers([disabledMask]);
+      api.layersRef.current = [disabledMask];
+      api.setActiveLayerId('m2');
+      documentStoreActions.setActiveEditTarget('mask');
+    });
+
+    // Clear Active Layer on a disabled mask is blocked (does NOT clear mask or layer)
+    act(() => {
+      api.clearActiveLayer();
+    });
+    expect(mockNative.clearNativeLayer).not.toHaveBeenCalled();
+    expect(useUiStore.getState().toastMessage).toBe('Layer mask is disabled');
+
+    // Apply Layer Mask on a disabled mask still works
+    act(() => {
+      api.removeLayerMask('m2', true);
+    });
+    expect(mockNative.removeNativeLayerMask).toHaveBeenCalledWith('doc-1', 'm2', true, true);
+    expect(useDocumentStore.getState().activeEditTarget).toBe('layer');
+  });
+
+  it('shows blocked (not-allowed) cursor for tools disabled on a disabled Layer Mask while keeping navigation/pipette/selection cursors', () => {
+    const disabledMask = makeLayer({ id: 'm-dis', name: 'Disabled', hasMask: true, maskEnabled: false });
+    const enabledMask = makeLayer({ id: 'm-en', name: 'Enabled', hasMask: true, maskEnabled: true });
+
+    // Disabled mask in mask mode blocks mask-drawing tools
+    expect(isToolDisabledOnActiveTarget({ tool: 'brush', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
+    expect(isToolDisabledOnActiveTarget({ tool: 'decoration', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
+    expect(isToolDisabledOnActiveTarget({ tool: 'eraser', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
+    expect(isToolDisabledOnActiveTarget({ tool: 'liquify', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
+    expect(isToolDisabledOnActiveTarget({ tool: 'fill', fillMethod: 'lasso', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
+    expect(isToolDisabledOnActiveTarget({ tool: 'fill', fillMethod: 'lasso-erase', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
+
+    // Selection, pipette, enabled mask, and layer mode are not blocked
+    expect(isToolDisabledOnActiveTarget({ tool: 'pipette', activeLayer: disabledMask, isMaskMode: true })).toBe(false);
+    expect(isToolDisabledOnActiveTarget({ tool: 'select-rect', activeLayer: disabledMask, isMaskMode: true })).toBe(false);
+    expect(isToolDisabledOnActiveTarget({ tool: 'select-pen', activeLayer: disabledMask, isMaskMode: true })).toBe(false);
+    expect(isToolDisabledOnActiveTarget({ tool: 'select-eraser', activeLayer: disabledMask, isMaskMode: true })).toBe(false);
+    expect(isToolDisabledOnActiveTarget({ tool: 'brush', activeLayer: enabledMask, isMaskMode: true })).toBe(false);
+    expect(isToolDisabledOnActiveTarget({ tool: 'brush', activeLayer: disabledMask, isMaskMode: false })).toBe(false);
+
+    const base = {
+      isOverCanvas: true,
+      isResizingBrush: false,
+      heldModifierAction: 'none' as const,
+      isZoomDragging: false,
+      isRotating: false,
+      isRotateModifier: false,
+      isPanning: false,
+      isSpaceDown: false,
+      tool: 'brush' as const,
+      isToolDisabled: true,
+    };
+    expect(getCursorStyle(base)).toEqual({ cursor: 'not-allowed' });
+    // Navigation & eyedropper modifiers still take precedence
+    expect(getCursorStyle({ ...base, isSpaceDown: true })).toEqual({ cursor: 'grab' });
+    expect(getCursorStyle({ ...base, heldModifierAction: 'eyedropper' }).cursor).not.toBe('not-allowed');
   });
 });

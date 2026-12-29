@@ -31,6 +31,10 @@ export function layerHasMask(layer: LayerItem | null | undefined): boolean {
   );
 }
 
+export function isLayerMaskDisabled(layer: LayerItem | null | undefined): boolean {
+  return layerHasMask(layer) && layer?.maskEnabled === false;
+}
+
 export function isMaskEditTargetActive(
   activeEditTarget: 'layer' | 'mask',
   activeLayer: LayerItem | null | undefined,

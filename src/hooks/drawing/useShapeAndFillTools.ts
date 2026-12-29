@@ -20,6 +20,7 @@ import {
 import {
   isBackgroundLayerId,
   isLayerEffectivelyLocked,
+  isLayerMaskDisabled,
   isMaskEditTargetActive,
   layerHasMask,
   resolveLiquifyTargetLayers,
@@ -1266,6 +1267,10 @@ export function useShapeAndFillTools({
         let targetIds: string[] | null = null;
 
         if (targetMask) {
+          if (isLayerMaskDisabled(activeLayer)) {
+            showToast?.(t('Layer mask is disabled'));
+            return true;
+          }
           if (!activeLayer || activeLayer.locked || !isLayerEffectivelyVisible(activeLayer)) {
             showToast?.(t('Select an unlocked, visible layer mask to use Liquify'));
             return true;
@@ -1390,6 +1395,10 @@ export function useShapeAndFillTools({
             showToast?.(t('Select a raster layer to use the Fill tool'));
             return true;
           }
+        }
+        if (targetMask && isLayerMaskDisabled(activeLayer)) {
+          showToast?.(t('Layer mask is disabled'));
+          return true;
         }
         if (isLayerEffectivelyLocked(layers, activeLayerId)) {
           showToast?.(t('Active layer is locked'));

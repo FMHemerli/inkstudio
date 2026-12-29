@@ -34,6 +34,7 @@ import { useLayerSpecialLayers } from './layerManager/useLayerSpecialLayers';
 export {
   isBackgroundLayerId,
   layerHasMask,
+  isLayerMaskDisabled,
   isMaskEditTargetActive,
   getNextCollabLayerName,
   computeLayerSelection,

@@ -15,6 +15,7 @@ import {
   SelectionCombineCursorMode,
   extractCoalescedEvents,
   getCursorStyle,
+  isToolDisabledOnActiveTarget,
 } from './canvasArea/types';
 import { useCanvasEffects } from './canvasArea/useCanvasEffects';
 import { useCompositorViewport } from './canvasArea/useCompositorViewport';
@@ -224,6 +225,12 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
     resizeOriginRef,
     resizeStartSettingsRef,
     nativeCanvasActive: nativeActive,
+    isToolDisabled: isToolDisabledOnActiveTarget({
+      tool: effectiveTool,
+      fillMethod: fillSettings?.method,
+      activeLayer,
+      isMaskMode,
+    }),
   });
 
   useCompositorViewport({
@@ -317,6 +324,13 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
     isMaskMode,
   });
 
+  const isToolDisabled = isToolDisabledOnActiveTarget({
+    tool: effectiveTool,
+    fillMethod: fillSettings?.method,
+    activeLayer,
+    isMaskMode,
+  });
+
   const cursorStyleBase = {
     isResizingBrush,
     heldModifierAction: effectiveHeldModifierAction,
@@ -326,6 +340,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
     isPanning,
     isSpaceDown,
     isResizeCanvasOpen,
+    isToolDisabled,
     tool: effectiveTool,
     fillMethod: fillSettings?.method,
     selectionCombineMode,

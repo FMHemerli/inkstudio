@@ -600,6 +600,7 @@ export const JA_LAYERS: TranslationDictionary = {
     '塗りつぶすにはコマ枠フォルダー内の子レイヤーを選択してください',
   'Active layer is locked': '選択中のレイヤーはロックされています',
   'Active layer is hidden': '選択中のレイヤーは非表示です',
+  'Layer mask is disabled': 'レイヤーマスクが無効になっています',
   'Alpha Lock is enabled on an empty layer': '空のレイヤーで透明ピクセルのロックが有効になっています',
   'Fill Selection': '選択範囲を塗りつぶし',
   'Expand Selection (+{pixels}px)': '選択範囲を拡張 (+{pixels}px)',

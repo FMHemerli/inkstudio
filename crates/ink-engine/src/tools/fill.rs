@@ -189,11 +189,14 @@ pub(super) fn resolve_mask_target_layer_id(
         .map(str::to_string)
         .or_else(|| doc.active_layer_id.clone())
         .ok_or_else(|| "No active layer for fill".to_string())?;
-    if doc.layer(&lid).is_none() {
+    let Some(layer) = doc.layer(&lid) else {
         return Err(format!("Layer not found: {lid}"));
-    }
+    };
     if doc.is_layer_effectively_locked(&lid) {
         return Err("Target layer is locked".to_string());
+    }
+    if layer.is_mask_disabled() {
+        return Err("Layer mask is disabled".to_string());
     }
     Ok(lid)
 }

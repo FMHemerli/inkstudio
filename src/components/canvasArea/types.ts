@@ -23,6 +23,7 @@ import {
 } from '../../types/editor';
 import type { CloneSourceIndicator } from '../../hooks/drawing/useRetouchTool';
 import type { GradientMeshMarqueeRect } from '../../hooks/drawing/useGradientTool';
+import { isLayerMaskDisabled } from '../../hooks/layerManager/layerTreeOps';
 import type { FillAreaPreview } from '../../hooks/drawing/easyFillPreview';
 import type { LassoFillPreview } from '../../hooks/drawing/useShapeAndFillTools';
 import type { QuickShapePreviewState } from '../../utils/quickShapeEngine';
@@ -463,9 +464,37 @@ export interface CursorStyleParams {
   isPanning: boolean;
   isSpaceDown: boolean;
   isResizeCanvasOpen?: boolean;
+  isToolDisabled?: boolean;
   tool: ToolType;
   fillMethod?: FillMethod;
   selectionCombineMode?: SelectionCombineCursorMode;
+}
+
+/**
+ * Returns true when the active drawing tool cannot operate on the current edit target
+ * (e.g. attempting to paint, erase, liquify, or lasso-fill a disabled Layer Mask).
+ */
+export function isToolDisabledOnActiveTarget(params: {
+  tool: ToolType;
+  fillMethod?: FillMethod;
+  activeLayer?: LayerItem | null;
+  isMaskMode: boolean;
+}): boolean {
+  const { tool, fillMethod, activeLayer, isMaskMode } = params;
+  if (isMaskMode && isLayerMaskDisabled(activeLayer)) {
+    if (
+      tool === 'brush' ||
+      tool === 'decoration' ||
+      tool === 'eraser' ||
+      tool === 'liquify'
+    ) {
+      return true;
+    }
+    if (tool === 'fill' && (fillMethod === 'lasso' || fillMethod === 'lasso-erase')) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export function extractCoalescedEvents(e: React.PointerEvent<HTMLElement>): PointerEvent[] {
@@ -595,6 +624,7 @@ export function getCursorStyle({
   isPanning,
   isSpaceDown,
   isResizeCanvasOpen = false,
+  isToolDisabled = false,
   tool,
   fillMethod,
   selectionCombineMode = 'replace',
@@ -619,6 +649,9 @@ export function getCursorStyle({
   }
   if (tool === 'pipette' || heldModifierAction === 'eyedropper') {
     return { cursor: PIPETTE_CURSOR_CSS };
+  }
+  if (isToolDisabled) {
+    return { cursor: 'not-allowed' };
   }
   if (tool === 'text') {
     return { cursor: 'text' };

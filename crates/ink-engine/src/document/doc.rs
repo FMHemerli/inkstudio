@@ -35,6 +35,12 @@ impl LayerNode {
         Self { meta, grid }
     }
 
+    /// Returns true when this layer carries a mask that is currently disabled (`mask_enabled == Some(false)`).
+    #[inline]
+    pub fn is_mask_disabled(&self) -> bool {
+        self.grid.has_mask && self.meta.mask_enabled == Some(false)
+    }
+
     /// Gives an empty vector layer its stroke list. Older files and recovery logs leave the list
     /// out, which otherwise marks a layer that has only pixels and takes no strokes.
     pub(crate) fn restore_stroke_list(&mut self) {
@@ -1064,6 +1070,9 @@ impl Document {
         };
         if !node.grid.has_mask {
             return Ok(false);
+        }
+        if node.is_mask_disabled() {
+            return Err("Layer mask is disabled".to_string());
         }
         // Idempotent no-op if already uniformly hidden (0) with no sparse tiles
         if node.grid.mask_default_value == 0 && node.grid.mask_tiles.is_empty() {

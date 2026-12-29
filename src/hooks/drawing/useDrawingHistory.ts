@@ -36,8 +36,8 @@ import {
 } from '../../utils/nativeEngineBridge';
 import { recoveryService } from '../../services/recoveryService';
 import { flushLayerTreeDiffNow } from '../../utils/collabLayerTreeFlush';
-import { documentStoreActions, useDocumentStore, useUiStore } from '../../stores';
-import { isLayerEffectivelyLocked, isMaskEditTargetActive } from '../layerManager/layerTreeOps';
+import { documentStoreActions, uiStoreActions, useDocumentStore, useUiStore } from '../../stores';
+import { isLayerEffectivelyLocked, isLayerMaskDisabled, isMaskEditTargetActive } from '../layerManager/layerTreeOps';
 import { applyStrokeListChange } from '../../utils/vectorEngine';
 import { toNativeVectorStrokes } from './useVectorDrawing';
 import {
@@ -738,6 +738,10 @@ export function useDrawingHistory({
       useDocumentStore.getState().activeEditTarget,
       cleared
     );
+    if (targetMask && isLayerMaskDisabled(cleared)) {
+      uiStoreActions.showToast(t('Layer mask is disabled'));
+      return;
+    }
     // Rust empties the stroke list too when clearing the layer: a kept one would bring the strokes back.
     // When clearing a layer mask, the layer's vector strokes remain untouched.
     const strokes = !targetMask ? cleared?.vectorStrokes : undefined;

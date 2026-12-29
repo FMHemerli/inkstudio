@@ -1189,7 +1189,7 @@ pub(crate) fn resolve_transform_targets(
             let Some(l) = doc.layer(&sid) else {
                 continue;
             };
-            if l.meta.locked || !l.grid.has_mask {
+            if l.meta.locked || !l.grid.has_mask || l.is_mask_disabled() {
                 continue;
             }
             let linked = l.meta.mask_linked.unwrap_or(true);

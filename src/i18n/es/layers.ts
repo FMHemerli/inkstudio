@@ -600,6 +600,7 @@ export const ES_LAYERS: TranslationDictionary = {
     'Selecciona una capa secundaria dentro de la carpeta de marco de cuadro para rellenar',
   'Active layer is locked': 'La capa activa está bloqueada',
   'Active layer is hidden': 'La capa activa está oculta',
+  'Layer mask is disabled': 'La máscara de capa está desactivada',
   'Alpha Lock is enabled on an empty layer': 'El bloqueo alfa está activo en una capa vacía',
   'Fill Selection': 'Rellenar la selección',
   'Expand Selection (+{pixels}px)': 'Ampliar selección (+{pixels}px)',

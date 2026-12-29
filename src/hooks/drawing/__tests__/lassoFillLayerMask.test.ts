@@ -267,4 +267,27 @@ describe('Lasso Fill on Layer Mask', () => {
 
     expect(nativeLassoFillDocMock).not.toHaveBeenCalled();
   });
+
+  it('blocks Lasso Fill and Lasso Erase on a disabled Layer Mask with a toast notification', () => {
+    documentStoreActions.setActiveEditTarget('mask');
+    const disabledMaskLayer = {
+      ...maskedRasterLayer,
+      hasMask: true,
+      maskEnabled: false,
+    } as LayerItem;
+
+    for (const method of ['lasso', 'lasso-erase'] as const) {
+      nativeLassoFillDocMock.mockClear();
+      const showToast = vi.fn();
+      setLassoFill(method, '#000000', false, 1.0);
+      drawTriangle({
+        layers: [disabledMaskLayer],
+        activeLayer: disabledMaskLayer,
+        selectedLayerIds: [disabledMaskLayer.id],
+        showToast,
+      });
+      expect(showToast).toHaveBeenCalledWith('Layer mask is disabled');
+      expect(nativeLassoFillDocMock).not.toHaveBeenCalled();
+    }
+  });
 });

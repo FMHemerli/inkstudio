@@ -1602,7 +1602,7 @@ impl GpuLiquifyEngine {
             };
             for id in seed_ids {
                 if let Some(l) = doc.layer(&id) {
-                    if l.grid.has_mask && !l.meta.locked {
+                    if l.grid.has_mask && !l.is_mask_disabled() && !l.meta.locked {
                         let linked = l.meta.mask_linked.unwrap_or(true);
                         let warp_raster = linked && l.meta.layer_type.has_tiles();
                         let warp_mask = !l.grid.mask_tiles.is_empty();

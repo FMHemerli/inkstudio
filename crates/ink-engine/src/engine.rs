@@ -2099,6 +2099,13 @@ impl EngineThreadState {
                 && active_layer_opt
                     .as_ref()
                     .is_some_and(|(_, l)| l.grid.has_mask);
+            if is_mask_stroke
+                && active_layer_opt
+                    .as_ref()
+                    .is_some_and(|(_, l)| l.is_mask_disabled())
+            {
+                return;
+            }
             let hidden_by_cel_override = active_layer_opt.as_ref().is_some_and(|(id, _)| {
                 self.display_config
                     .cel_visibility_overrides
@@ -3373,12 +3380,14 @@ impl EngineThreadState {
                 self.renderer.clear_live_stroke();
                 return;
             };
-            let is_editable = (active.is_mask_stroke
-                || matches!(
+            let is_editable = (if active.is_mask_stroke {
+                layer.grid.has_mask && !layer.is_mask_disabled()
+            } else {
+                matches!(
                     layer.meta.layer_type,
                     crate::document::LayerType::Raster | crate::document::LayerType::Frame
-                ))
-                && !layer.meta.locked;
+                )
+            }) && !layer.meta.locked;
             if !is_editable {
                 self.renderer.clear_live_stroke();
                 self.dirty = true;
@@ -4543,18 +4552,20 @@ impl EngineThreadState {
                             if let Some(aid) = doc.active_layer_id.clone() {
                                 if self.mask_mode && doc.layer(&aid).is_some_and(|l| l.grid.has_mask)
                                 {
-                                    if doc.selection.is_some() {
-                                        let _ = crate::selection::fill_selection_mask(
-                                            doc,
-                                            &aid,
-                                            0,
-                                            1.0,
-                                            crate::selection::MaskFillRegion::Inside,
-                                            "Clear Selection",
-                                            None,
-                                        );
-                                    } else {
-                                        let _ = doc.clear_layer_mask(&aid, true);
+                                    if !doc.layer(&aid).is_some_and(|l| l.is_mask_disabled()) {
+                                        if doc.selection.is_some() {
+                                            let _ = crate::selection::fill_selection_mask(
+                                                doc,
+                                                &aid,
+                                                0,
+                                                1.0,
+                                                crate::selection::MaskFillRegion::Inside,
+                                                "Clear Selection",
+                                                None,
+                                            );
+                                        } else {
+                                            let _ = doc.clear_layer_mask(&aid, true);
+                                        }
                                     }
                                 } else {
                                     let _ = doc.clear_layer(&aid, true);

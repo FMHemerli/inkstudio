@@ -1080,12 +1080,15 @@ fn test_clear_layer_mask_clears_to_zero_with_undo_collab_locks_and_selection() {
         assert_eq!(node.grid.get_pixel_rgba8(10, 10, None), [220, 40, 40, 255]);
     }
 
-    // Disabled mask and non-raster (adjustment) layer with mask both clear cleanly
+    // Disabled mask is rejected; once re-enabled, non-raster (adjustment) layer with mask clears cleanly
     let mut adj_meta = LayerNodeMeta::new_raster("adj-mask", "Adj");
     adj_meta.layer_type = LayerType::Adjustment;
     doc.add_layer(adj_meta, None, false, false);
     doc.add_layer_mask("adj-mask", 255, false).unwrap();
     doc.layer_mut("adj-mask").unwrap().meta.mask_enabled = Some(false);
+    assert!(doc.clear_layer_mask("adj-mask", true).is_err());
+    assert_eq!(doc.layer("adj-mask").unwrap().grid.mask_default_value, 255);
+    doc.layer_mut("adj-mask").unwrap().meta.mask_enabled = Some(true);
     assert!(doc.clear_layer_mask("adj-mask", true).unwrap());
     assert_eq!(doc.layer("adj-mask").unwrap().grid.mask_default_value, 0);
 
@@ -1323,4 +1326,85 @@ fn test_lasso_fill_on_layer_mask_luminance_erase_selection_undo_and_locks() {
     )
     .is_err());
     assert_eq!(read_mask_px(&doc, "child-lasso-mask", 10, 10), 255);
+}
+
+#[test]
+fn test_disabled_mask_blocks_all_direct_mask_edits_while_preserving_linked_layer_transform() {
+    use crate::selection::{fill_selection_mask, MaskFillRegion};
+    use crate::tools::transform::resolve_transform_targets;
+    use crate::tools::{lasso_fill_document, LassoFillParams};
+
+    let mut doc = Document::new_blank(
+        "doc-disabled-mask-guard",
+        "Disabled Mask Guard",
+        CanvasDimensions {
+            width: 64,
+            height: 64,
+            dpi: 300,
+        },
+        CanvasColorMode::Color,
+        "#ffffff",
+        60.0,
+        50,
+    );
+    let lid = doc.active_layer_id.clone().unwrap();
+    doc.add_layer_mask(&lid, 255, false).unwrap();
+
+    // Disable the mask
+    doc.layer_mut(&lid).unwrap().meta.mask_enabled = Some(false);
+    assert!(doc.layer(&lid).unwrap().is_mask_disabled());
+
+    // 1. clear_layer_mask is rejected
+    let clear_err = doc.clear_layer_mask(&lid, true);
+    assert!(clear_err.is_err(), "clear_layer_mask must fail when mask is disabled");
+    assert_eq!(doc.layer(&lid).unwrap().grid.mask_default_value, 255);
+
+    // 2. fill_selection_mask returns unmodified without touching mask
+    let fill_res = fill_selection_mask(
+        &mut doc,
+        &lid,
+        0,
+        1.0,
+        MaskFillRegion::Inside,
+        "Fill Mask",
+        None,
+    )
+    .unwrap();
+    assert!(!fill_res.modified, "fill_selection_mask must not modify disabled mask");
+    assert_eq!(doc.layer(&lid).unwrap().grid.mask_default_value, 255);
+
+    // 3. lasso_fill_document targeting mask is rejected
+    let lasso_err = lasso_fill_document(
+        &mut doc,
+        &LassoFillParams {
+            points: vec![[4.0, 4.0], [24.0, 4.0], [24.0, 24.0], [4.0, 24.0]],
+            color: "#000000".to_string(),
+            opacity: 1.0,
+            anti_alias: false,
+            layer_id: Some(lid.clone()),
+            target_mask: true,
+        },
+        None,
+    );
+    assert!(lasso_err.is_err(), "lasso_fill targeting disabled mask must fail");
+
+    // 4. Direct transform targeting disabled mask is rejected
+    assert!(
+        resolve_transform_targets(&doc, Some(std::slice::from_ref(&lid)), true, false).is_err(),
+        "direct mask transform must fail when mask is disabled"
+    );
+
+    // 5. Transforming the layer itself (`target_mask = false`) with a linked disabled mask
+    //    still includes the linked mask so it stays aligned if re-enabled later.
+    let layer_specs =
+        resolve_transform_targets(&doc, Some(std::slice::from_ref(&lid)), false, false).unwrap();
+    assert_eq!(layer_specs.len(), 1);
+    assert!(layer_specs[0].transform_raster);
+    assert!(layer_specs[0].transform_mask);
+
+    // 6. Re-enabling the mask immediately restores direct mask edits
+    doc.layer_mut(&lid).unwrap().meta.mask_enabled = Some(true);
+    assert!(!doc.layer(&lid).unwrap().is_mask_disabled());
+    assert!(doc.clear_layer_mask(&lid, true).unwrap());
+    assert_eq!(doc.layer(&lid).unwrap().grid.mask_default_value, 0);
 }

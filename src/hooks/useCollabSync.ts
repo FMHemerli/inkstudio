@@ -30,6 +30,7 @@ import {
   getDeleteLockReason,
   getEffectiveLockReason,
   getNextCollabLayerName,
+  isLayerMaskDisabled,
   isMaskEditTargetActive,
 } from './useLayerManager';
 import { multiplayerService } from '../services/multiplayerService';
@@ -1842,6 +1843,10 @@ export function useCollabSync({
       active,
       selectedLayerIds
     );
+    if (targetMask && isLayerMaskDisabled(active)) {
+      showToast(t('Layer mask is disabled'));
+      return;
+    }
     if (!targetMask && active?.type === 'vector' && !isPixelOnlyVectorLayer(active)) {
       active.vectorStrokes = [];
     }
