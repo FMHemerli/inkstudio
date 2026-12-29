@@ -1863,6 +1863,12 @@ impl EngineThreadState {
         )
     }
 
+    fn apply_nav_click(&mut self) {
+        if self.navigator.apply_click(&mut self.camera) {
+            self.camera = self.sanitize_and_clamp_camera(self.camera);
+        }
+    }
+
     fn sync_viewport_frustum(&self) {
         let mut mgr = self.documents.write();
         self.sync_viewport_frustum_locked(&mut mgr);
@@ -3720,6 +3726,11 @@ impl EngineThreadState {
                         );
                         let dlods =
                             layer.grid.dirty_lods.each_mut().map(|set| set.drain().collect());
+                        layer.grid.remove_relief_of_erased_paint(
+                            &active.layer_id,
+                            &mut deltas,
+                            Some(scratch.as_ref()),
+                        );
                         (deltas, drect, false, cleared, dlods, scratch)
                     }
                 };
@@ -5170,6 +5181,7 @@ impl EngineThreadState {
                     }
                     3 | 0 => {
                         self.stylus_nav_backend = 0;
+                        self.apply_nav_click();
                         if self.navigator.end() {
                             self.pending_camera_emit = true;
                             self.pending_camera_commit = true;
@@ -5242,6 +5254,7 @@ impl EngineThreadState {
                                 self.viewport.css_width(),
                                 self.viewport.css_height(),
                                 &self.camera,
+                                alt_held && (space_held || any_barrel_held),
                             );
                             self.stylus_nav_backend = sample.backend;
                             self.dirty = true;
@@ -5435,6 +5448,7 @@ impl EngineThreadState {
                     gesture,
                     phys_x,
                     phys_y,
+                    zoom_out_on_click,
                     timestamp_ms,
                 } => {
                     if timestamp_ms > self.newest_input_timestamp_ms {
@@ -5457,6 +5471,7 @@ impl EngineThreadState {
                         self.viewport.css_width(),
                         self.viewport.css_height(),
                         &self.camera,
+                        zoom_out_on_click,
                     );
                     self.dirty = true;
                 }
@@ -5489,6 +5504,7 @@ impl EngineThreadState {
                         self.newest_input_timestamp_ms = timestamp_ms;
                     }
                     self.stylus_nav_backend = 0;
+                    self.apply_nav_click();
                     if self.navigator.end() {
                         self.pending_camera_emit = true;
                         self.pending_camera_commit = true;

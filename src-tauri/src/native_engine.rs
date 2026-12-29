@@ -1346,6 +1346,7 @@ mod win_host {
                             gesture,
                             phys_x: px,
                             phys_y: py,
+                            zoom_out_on_click: is_vk_pressed(VK_MENU),
                             timestamp_ms: now_ms,
                         });
                         true
@@ -1436,6 +1437,7 @@ mod win_host {
                                     gesture,
                                     phys_x: px,
                                     phys_y: py,
+                                    zoom_out_on_click: alt && space,
                                     timestamp_ms: now_ms,
                                 });
                                 return true;

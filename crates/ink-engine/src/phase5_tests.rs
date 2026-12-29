@@ -1193,6 +1193,66 @@ fn test_p5_gpu_impasto_r16f_cow_undo_ink_roundtrip_and_live_relief_lighting() {
     );
 }
 
+/// Files from older versions keep the height of erased paint: it must not cast shadows.
+#[test]
+fn test_p5_relief_left_under_erased_paint_is_invisible() {
+    let _dx12_guard = crate::lock_dx12_test();
+    let Some(mut renderer) = make_headless_renderer(256, 256, 256, 256) else {
+        return;
+    };
+    let full = RectI32::new(0, 0, 256, 256);
+    // A ridge down the middle, and paint under its lower half or nowhere
+    let heights: Vec<f32> =
+        (0..256 * 256).map(|i| if (100..140).contains(&(i % 256)) { 1.0 } else { 0.0 }).collect();
+    let mut render = |painted: bool, relief: bool| {
+        let mut doc = Document::new_blank(
+            format!("p5-ghost-{painted}-{relief}"),
+            "Ghost",
+            CanvasDimensions { width: 256, height: 256, dpi: 300 },
+            CanvasColorMode::Color,
+            "#ffffff",
+            60.0,
+            10,
+        );
+        let layer = doc.layers.iter_mut().rfind(|l| l.meta.layer_type.has_tiles()).unwrap();
+        layer.meta.impasto_light = Some(ImpastoLayerLight {
+            enabled: true,
+            light_azimuth: 180.0,
+            light_elevation: 32.0,
+            gloss: 0.75,
+            relief_contrast: 1.8,
+            depth: 1.2,
+        });
+        let mut rgba = vec![0u8; 256 * 256 * 4];
+        // A speck in the corner, so the layer is drawn at all
+        rgba[..4].copy_from_slice(&[255, 0, 0, 255]);
+        if painted {
+            for i in (128 * 256..256 * 256).filter(|i| (100..140).contains(&(i % 256))) {
+                rgba[i * 4..i * 4 + 4].copy_from_slice(&[200, 80, 40, 255]);
+            }
+        }
+        layer.grid.write_rgba8_rect(&rgba, full, 128, None).unwrap();
+        if relief {
+            layer.grid.write_impasto_f32_rect(&heights, full, None).unwrap();
+        }
+        let _ = renderer.sync_document(&mut doc, None);
+        renderer
+            .render_document_flattened(&doc, None, &FlattenOptions::default())
+            .expect("flatten")
+            .2
+    };
+    let changed = |a: &[u8], b: &[u8], rows: std::ops::Range<usize>| {
+        (rows.start * 256 * 4..rows.end * 256 * 4).filter(|&i| a[i].abs_diff(b[i]) > 1).count()
+    };
+    let bare = render(false, false);
+    let ghost = render(false, true);
+    assert_eq!(changed(&bare, &ghost, 4..256), 0, "leftover relief must not be visible");
+    let flat = render(true, false);
+    let lit = render(true, true);
+    assert_eq!(changed(&flat, &lit, 4..108), 0, "relief shows only next to paint");
+    assert!(changed(&flat, &lit, 150..240) > 500, "relief of real paint must stay visible");
+}
+
 // ============================================================================
 // 7. Native Mask-Mode Stroke Painting & Native DX12 GPU Brush Previews
 // ============================================================================

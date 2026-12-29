@@ -545,7 +545,7 @@ impl InputState {
             };
             self.end_mouse_draw(ts);
             self.nav_button = NavButton::Middle;
-            self.nav.push(NativeNavEvent::GestureStart { gesture, phys_x: phys.0, phys_y: phys.1, timestamp_ms: ts });
+            self.nav.push(NativeNavEvent::GestureStart { gesture, phys_x: phys.0, phys_y: phys.1, zoom_out_on_click: alt, timestamp_ms: ts });
             return Outcome::captured_press(phys);
         }
         if !ht.try_is_unoccluded_canvas_point(phys.0, phys.1) {
@@ -560,7 +560,13 @@ impl InputState {
             if ht.try_should_capture_native_nav(phys.0, phys.1) {
                 self.end_mouse_draw(ts);
                 self.nav_button = NavButton::Left;
-                self.nav.push(NativeNavEvent::GestureStart { gesture, phys_x: phys.0, phys_y: phys.1, timestamp_ms: ts });
+                self.nav.push(NativeNavEvent::GestureStart {
+                    gesture,
+                    phys_x: phys.0,
+                    phys_y: phys.1,
+                    zoom_out_on_click: alt && self.space_held,
+                    timestamp_ms: ts,
+                });
                 return Outcome::captured_press(phys);
             }
         }
@@ -658,6 +664,7 @@ impl InputState {
                 gesture: NativeNavGesture::Pan,
                 phys_x: phys.0,
                 phys_y: phys.1,
+                zoom_out_on_click: false,
                 timestamp_ms: ts,
             });
             let scale = self.webview.scale_factor();

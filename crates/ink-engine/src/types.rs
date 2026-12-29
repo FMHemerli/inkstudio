@@ -593,6 +593,8 @@ pub enum NativeNavEvent {
         gesture: NativeNavGesture,
         phys_x: f32,
         phys_y: f32,
+        /// A click with the zoom gesture zooms out instead of in.
+        zoom_out_on_click: bool,
         timestamp_ms: f64,
     },
     GestureMove {

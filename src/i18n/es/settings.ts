@@ -289,7 +289,8 @@ export const ES_SETTINGS: TranslationDictionary = {
   'Hold the key and drag to move the canvas': 'Mantén la tecla y arrastra para mover el lienzo',
   'Hold the key and drag to rotate the canvas': 'Mantén la tecla y arrastra para rotar el lienzo',
   'Zoom Canvas': 'Zoom del lienzo',
-  'Hold the key and drag to zoom in or out': 'Mantén la tecla y arrastra para acercar o alejar',
+  'Hold the key and drag to zoom in or out. A click zooms in one step, with Alt it zooms out':
+    'Mantén la tecla y arrastra para acercar o alejar. Un clic acerca un paso, con Alt aleja',
   'Resize Brush': 'Cambiar el tamaño del pincel',
   'Hold the key and drag to change the size and hardness of the brush':
     'Mantén la tecla y arrastra para cambiar el tamaño y la dureza del pincel',

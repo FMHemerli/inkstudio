@@ -571,7 +571,7 @@ export const DEFAULT_COMMANDS: readonly CommandDefinition[] = [
   {
     id: 'view.holdZoom',
     label: 'Zoom Canvas',
-    description: 'Hold the key and drag to zoom in or out',
+    description: 'Hold the key and drag to zoom in or out. A click zooms in one step, with Alt it zooms out',
     category: 'Canvas View',
     defaultShortcut: '',
     holdAction: 'zoom-drag',
@@ -2005,7 +2005,12 @@ export function resolvePointerModifierAction(
         ? { slot: 'shiftAlt', action: effectiveSettings.shiftAlt }
         : null;
     }
-    if (ctrl && ctx.isSpaceDown && !ctx.altKey) {
+    // With Alt a zoom click goes out, so it does not end the zoom
+    if (
+      ctrl &&
+      ctx.isSpaceDown &&
+      (!ctx.altKey || effectiveSettings.ctrlSpace === 'zoom-drag')
+    ) {
       return effectiveSettings.ctrlSpace !== 'none'
         ? { slot: 'ctrlSpace', action: effectiveSettings.ctrlSpace }
         : null;
@@ -2061,7 +2066,9 @@ export function resolveHeldKeyModifierAction(
     : settings;
   if (state.ctrl && state.alt && !state.space) return effectiveSettings.ctrlAlt;
   if (state.shift && state.alt && !state.ctrl && !state.space) return effectiveSettings.shiftAlt;
-  if (state.ctrl && state.space && !state.alt) return effectiveSettings.ctrlSpace;
+  if (state.ctrl && state.space && (!state.alt || effectiveSettings.ctrlSpace === 'zoom-drag')) {
+    return effectiveSettings.ctrlSpace;
+  }
   if (state.shift && state.space && !state.ctrl && !state.alt) return effectiveSettings.shiftSpace;
   if (state.alt && state.space && !state.ctrl && !state.shift) return effectiveSettings.altSpace;
   if (state.space && !state.ctrl && !state.alt && !state.shift) return effectiveSettings.space;

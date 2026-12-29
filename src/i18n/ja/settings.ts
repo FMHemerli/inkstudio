@@ -288,7 +288,8 @@ export const JA_SETTINGS: TranslationDictionary = {
   'Hold the key and drag to move the canvas': 'キーを押しながらドラッグしてキャンバスを移動',
   'Hold the key and drag to rotate the canvas': 'キーを押しながらドラッグしてキャンバスを回転',
   'Zoom Canvas': 'キャンバスズーム',
-  'Hold the key and drag to zoom in or out': 'キーを押しながらドラッグして拡大・縮小',
+  'Hold the key and drag to zoom in or out. A click zooms in one step, with Alt it zooms out':
+    'キーを押しながらドラッグして拡大・縮小。クリックで1段階拡大、Altを押しながらクリックで1段階縮小',
   'Resize Brush': 'ブラシサイズ変更',
   'Hold the key and drag to change the size and hardness of the brush':
     'キーを押しながらドラッグしてブラシのサイズと硬さを変更',

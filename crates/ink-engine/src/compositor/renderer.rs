@@ -4814,7 +4814,7 @@ impl WgpuCompositor {
                             get_surface(&self.targets, SurfaceId::ActiveUnit).copy_region_to(
                                 encoder,
                                 get_surface(&self.targets, SurfaceId::ImpastoColorScratch),
-                                update_scissor,
+                                height_scissor,
                             );
                             run_impasto_lighting_pass(
                                 device,
@@ -9093,12 +9093,17 @@ fn render_raster_layer_tiles_inner(
 
     if let Some(imp_light) = impasto_light {
         ctx.targets.ensure_impasto_surfaces(ctx.device);
+        let height_pad = (((13.0 * ctx.view.camera.zoom * ctx.view.dpr).ceil() as u32)
+            .saturating_add(4))
+            .clamp(22, ctx.view.viewport_w.max(ctx.view.viewport_h));
+        // The shadows look up both the height and the paint around each pixel.
+        let height_scissor = scissor.expand(height_pad, ctx.view.viewport_w, ctx.view.viewport_h);
         clear_surface(
             ctx.pipelines,
             ctx.targets,
             encoder,
             SurfaceId::ImpastoColorScratch,
-            scissor,
+            height_scissor,
         );
         render_raster_layer_tiles_direct(
             ctx,
@@ -9110,12 +9115,8 @@ fn render_raster_layer_tiles_inner(
             None,
             None,
             false,
-            scissor,
+            height_scissor,
         );
-        let height_pad = (((13.0 * ctx.view.camera.zoom * ctx.view.dpr).ceil() as u32)
-            .saturating_add(4))
-            .clamp(22, ctx.view.viewport_w.max(ctx.view.viewport_h));
-        let height_scissor = scissor.expand(height_pad, ctx.view.viewport_w, ctx.view.viewport_h);
         project_impasto_height_tiles(
             ctx.device,
             ctx.queue,

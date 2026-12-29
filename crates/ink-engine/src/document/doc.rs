@@ -2309,11 +2309,14 @@ impl Document {
         layer_id: &str,
         action_type: &str,
         label: &str,
-        tile_deltas: Vec<CowTileDelta>,
+        mut tile_deltas: Vec<CowTileDelta>,
         stroke_list_delta: Option<StrokeListDelta>,
         peer_id: Option<String>,
         stroke_id: Option<String>,
     ) -> String {
+        if let Some(node) = self.layer_mut(layer_id) {
+            node.grid.remove_relief_of_erased_paint(layer_id, &mut tile_deltas, None);
+        }
         let now = unix_now_ms();
         let entry_id = next_history_id("hist", now);
         self.history.push(HistoryEntry {
