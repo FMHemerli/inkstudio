@@ -536,8 +536,9 @@ export function toNativeGradientParams(params: {
   secondaryColor: string;
   mesh?: GradientMeshState | null;
   layerId?: string | null;
+  targetMask?: boolean;
 }): NativeGradientParams {
-  const { settings, start, end, primaryColor, secondaryColor, mesh, layerId } = params;
+  const { settings, start, end, primaryColor, secondaryColor, mesh, layerId, targetMask } = params;
   const rawStops =
     settings.stops.length >= 2 ? settings.stops : DEFAULT_GRADIENT_SETTINGS.stops;
   const sorted = [...rawStops].sort((a, b) => a.offset - b.offset);
@@ -602,6 +603,7 @@ export function toNativeGradientParams(params: {
     pigmentBlending: Boolean(settings.pigmentBlending),
     mesh: nativeMesh,
     layerId: layerId ?? null,
+    targetMask: Boolean(targetMask),
   };
 }
 

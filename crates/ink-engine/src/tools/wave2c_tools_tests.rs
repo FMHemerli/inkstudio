@@ -530,6 +530,8 @@ fn test_wave2c_retouch_smudge_and_blur_premul_zero_black_halo() {
             pressure: 1.0,
             settings: settings.clone(),
             clone_source: None,
+            layer_id: None,
+            target_mask: false,
         };
         sess.begin(&doc, &p0, None).unwrap();
         sess.apply_step(&mut doc, &p0, None).unwrap();
@@ -539,6 +541,8 @@ fn test_wave2c_retouch_smudge_and_blur_premul_zero_black_halo() {
             pressure: 1.0,
             settings,
             clone_source: None,
+            layer_id: None,
+            target_mask: false,
         };
         sess.apply_step(&mut doc, &p1, None).unwrap();
         let res = sess.commit(&mut doc);
@@ -593,6 +597,8 @@ fn test_wave2c_retouch_spacing_remainder_invariance() {
         pressure: 1.0,
         settings: settings.clone(),
         clone_source: None,
+        layer_id: None,
+        target_mask: false,
     };
     s1.begin(&doc_single, &p_start, None).unwrap();
     s1.apply_step(&mut doc_single, &p_start, None).unwrap();
@@ -604,6 +610,8 @@ fn test_wave2c_retouch_spacing_remainder_invariance() {
             pressure: 1.0,
             settings: settings.clone(),
             clone_source: None,
+            layer_id: None,
+            target_mask: false,
         },
         None,
     )
@@ -624,6 +632,8 @@ fn test_wave2c_retouch_spacing_remainder_invariance() {
                 pressure: 1.0,
                 settings: settings.clone(),
                 clone_source: None,
+                layer_id: None,
+                target_mask: false,
             },
             None,
         )
@@ -703,6 +713,8 @@ fn test_wave2c_retouch_clone_all_visible_honors_clip_mask_folder_and_adjustment(
                 ..Default::default()
             },
             clone_source: Some(src),
+            layer_id: None,
+            target_mask: false,
         };
         sess.begin(doc, &params, None).unwrap();
         sess.apply_step(doc, &params, None).unwrap();
@@ -800,6 +812,7 @@ fn test_wave2c_flood_fill_premul_transparent_hidden_rgb_unified() {
             opacity: 1.0,
             refer_mode: FillReferMode::ReferActive,
             layer_id: Some(lid.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -863,6 +876,7 @@ fn test_wave2c_flood_fill_smooth_aa_straight_and_diagonal() {
             opacity: 1.0,
             refer_mode: FillReferMode::ReferAll,
             layer_id: Some(fill_lid.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -955,6 +969,7 @@ fn test_wave2c_flood_fill_close_gap_no_nub_protrusion_and_vtip_recovery() {
             opacity: 1.0,
             refer_mode: FillReferMode::ReferAll,
             layer_id: Some(fill_id.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -1028,6 +1043,7 @@ fn test_wave2c_enclose_and_paint_unfilled_when_origin_is_painted() {
             enclose_target: EncloseTarget::AllEnclosed,
             refer_mode: FillReferMode::ReferAll,
             layer_id: Some(fill_id.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -1059,6 +1075,7 @@ fn test_wave2c_enclose_and_paint_unfilled_when_origin_is_painted() {
             opacity: 1.0,
             refer_mode: FillReferMode::ReferAll,
             layer_id: Some(fill_id.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -1118,6 +1135,7 @@ fn test_wave2c_eyedropper_and_fill_honor_clip_folder_adjustment_tint_and_radius(
             opacity: 1.0,
             refer_mode: FillReferMode::ReferAll,
             layer_id: Some(base_layer_id.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -1652,6 +1670,7 @@ fn test_wave2c_vector_centripetal_catmull_rom_no_overshoot_and_monotone_radius()
             fill: true,
             anti_alias: true,
             layer_id: Some(lid.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -1759,6 +1778,7 @@ fn test_wave2c_shape_dashed_rect_and_rounded_rect_continuous_perimeter() {
         star_inner_ratio: 0.45,
         anti_alias: false,
         layer_id: None,
+        target_mask: false,
     };
     let rgba = render_shape_rgba8(&params, rect);
     let px_alpha = |x: usize, y: usize| rgba[(y * 160 + x) * 4 + 3];
@@ -1982,6 +2002,7 @@ fn enclose_soft_shape(
             enclose_target: EncloseTarget::AllEnclosed,
             refer_mode: FillReferMode::ReferReference,
             layer_id: Some(fill_id.clone()),
+            target_mask: false,
         },
         None,
     )

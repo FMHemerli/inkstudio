@@ -116,6 +116,7 @@ fn params(points: &[[f32; 2]], radius: f32, color: [u8; 4]) -> EasyFillParams {
         opacity: 1.0,
         refer_mode: FillReferMode::ReferReference,
         layer_id: Some("flat".into()),
+        target_mask: false,
     }
 }
 

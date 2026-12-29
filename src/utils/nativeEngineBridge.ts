@@ -3964,6 +3964,7 @@ export async function nativeFloodFillDoc(
     opacity?: number;
     referMode?: NativeFillReferMode;
     layerId?: string | null;
+    targetMask?: boolean;
   },
   docId?: string | null
 ): Promise<NativeFillOutcome | null> {
@@ -3981,6 +3982,7 @@ export async function nativeFloodFillDoc(
       opacity: params.opacity ?? 1.0,
       referMode: params.referMode ?? 'refer-all',
       layerId: params.layerId ?? null,
+      targetMask: Boolean(params.targetMask),
     },
   });
 }
@@ -4022,6 +4024,7 @@ export async function nativeEncloseFillDoc(
     referMode?: NativeFillReferMode;
     encloseTarget?: NativeEncloseTarget;
     layerId?: string | null;
+    targetMask?: boolean;
   },
   docId?: string | null
 ): Promise<NativeFillOutcome | null> {
@@ -4039,6 +4042,7 @@ export async function nativeEncloseFillDoc(
       referMode: params.referMode ?? 'refer-all',
       encloseTarget: params.encloseTarget ?? 'all-enclosed',
       layerId: params.layerId ?? null,
+      targetMask: Boolean(params.targetMask),
     },
   });
 }
@@ -4055,6 +4059,7 @@ export async function nativePaintUnfilledDoc(
     opacity?: number;
     referMode?: NativeFillReferMode;
     layerId?: string | null;
+    targetMask?: boolean;
   },
   docId?: string | null
 ): Promise<NativeFillOutcome | null> {
@@ -4072,6 +4077,7 @@ export async function nativePaintUnfilledDoc(
       opacity: params.opacity ?? 1.0,
       referMode: params.referMode ?? 'refer-all',
       layerId: params.layerId ?? null,
+      targetMask: Boolean(params.targetMask),
     },
   });
 }
@@ -4088,6 +4094,7 @@ export interface NativeEasyFillParams {
   opacity: number;
   referMode: NativeFillReferMode;
   layerId: string;
+  targetMask?: boolean;
 }
 
 const roundEasyFillParams = (params: NativeEasyFillParams): NativeEasyFillParams => ({
@@ -4323,6 +4330,8 @@ export interface NativeRetouchStepParams {
   y: number;
   pressure: number;
   cloneSource?: [number, number] | null;
+  layerId?: string | null;
+  targetMask?: boolean;
   settings: {
     kind: NativeRetouchKind;
     size: number;
@@ -4390,6 +4399,7 @@ export interface NativeGradientParams {
     nodes: { u: number; v: number; color: string; opacity: number }[];
   } | null;
   layerId?: string | null;
+  targetMask?: boolean;
 }
 
 export async function nativeGradientPreview(
@@ -4439,6 +4449,7 @@ export interface NativeShapeParams {
   starInnerRatio?: number;
   antiAlias?: boolean;
   layerId?: string | null;
+  targetMask?: boolean;
 }
 
 export async function nativeShapePreview(
@@ -4821,13 +4832,14 @@ export async function nativeRasterizeBezier(
     fill?: boolean;
     antiAlias?: boolean;
     layerId?: string | null;
+    targetMask?: boolean;
   },
   docId?: string | null
 ): Promise<{ modified: boolean; layerId: string; dirtyRect: NativeRectI32 } | null> {
   if (!isTauriDesktopRuntime()) return null;
   return invokeNative<{ modified: boolean; layerId: string; dirtyRect: NativeRectI32 }>(
     'native_rasterize_bezier',
-    { docId: docId ?? null, params }
+    { docId: docId ?? null, params: { ...params, targetMask: Boolean(params.targetMask) } }
   );
 }
 

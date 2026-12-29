@@ -70,6 +70,8 @@ pub struct ShapeParams {
     pub anti_alias: bool,
     #[serde(default)]
     pub layer_id: Option<LayerId>,
+    #[serde(default)]
+    pub target_mask: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -480,6 +482,86 @@ pub fn commit_shape_to_document(
     params: &ShapeParams,
     scratch: Option<&dyn ScratchBackend>,
 ) -> Result<ShapeCommitResult, String> {
+    if params.target_mask {
+        let layer_id =
+            crate::tools::fill::resolve_mask_target_layer_id(doc, params.layer_id.as_deref())?;
+        if !doc.layer(&layer_id).is_some_and(|l| l.grid.has_mask) {
+            return Ok(ShapeCommitResult {
+                modified: false,
+                layer_id,
+                dirty_rect: RectI32::empty(),
+            });
+        }
+
+        let work_rect = shape_bounds(params, doc.dimensions.width, doc.dimensions.height);
+        if work_rect.is_empty() {
+            return Ok(ShapeCommitResult {
+                modified: false,
+                layer_id,
+                dirty_rect: RectI32::empty(),
+            });
+        }
+
+        let sel_mask = doc
+            .selection
+            .as_ref()
+            .filter(|s| !s.is_empty())
+            .map(|s| s.read_rect(work_rect));
+        let shape_rgba = render_shape_rgba8(params, work_rect);
+        let mut dst_mask = doc
+            .layer(&layer_id)
+            .ok_or_else(|| format!("Layer not found: {layer_id}"))?
+            .grid
+            .read_mask8_rect(work_rect, scratch)?;
+
+        let w = work_rect.width as usize;
+        dst_mask
+            .par_chunks_mut(w)
+            .enumerate()
+            .for_each(|(ry, row)| {
+                let roff = ry * w;
+                for rx in 0..w {
+                    let s_off = (roff + rx) * 4;
+                    let mut sa = shape_rgba[s_off + 3] as f32 / 255.0;
+                    if let Some(ref sm) = sel_mask {
+                        sa *= sm[roff + rx] as f32 / 255.0;
+                    }
+                    if sa <= 1e-4 {
+                        continue;
+                    }
+                    let src_lum = (shape_rgba[s_off] as f32 * 0.299
+                        + shape_rgba[s_off + 1] as f32 * 0.587
+                        + shape_rgba[s_off + 2] as f32 * 0.114)
+                        .clamp(0.0, 255.0);
+                    let prev = row[rx] as f32;
+                    row[rx] = (prev * (1.0 - sa) + src_lum * sa)
+                        .round()
+                        .clamp(0.0, 255.0) as u8;
+                }
+            });
+
+        let deltas = {
+            let layer = doc
+                .layer_mut(&layer_id)
+                .ok_or_else(|| format!("Layer not found: {layer_id}"))?;
+            let before = layer.grid.snapshot_all_cow(TileKind::Mask);
+            layer.grid.write_mask8_rect(&dst_mask, work_rect, scratch)?;
+            layer.meta.mask_version = Some(layer.grid.mask_version);
+            layer.grid.diff_from_full_snapshot(&layer_id, TileKind::Mask, &before)
+        };
+
+        let modified = !deltas.is_empty();
+        if modified {
+            doc.record_stroke_deltas(&layer_id, "mask", "Draw Shape Mask", deltas, None, None);
+        }
+
+        return Ok(ShapeCommitResult {
+            modified,
+            layer_id,
+            dirty_rect: work_rect,
+        });
+    }
+
     let layer_id = params
         .layer_id
         .clone()

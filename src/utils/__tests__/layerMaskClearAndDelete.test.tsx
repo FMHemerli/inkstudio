@@ -1043,13 +1043,33 @@ describe('Layer Mask Clear & Delete targeting', () => {
     const disabledMask = makeLayer({ id: 'm-dis', name: 'Disabled', hasMask: true, maskEnabled: false });
     const enabledMask = makeLayer({ id: 'm-en', name: 'Enabled', hasMask: true, maskEnabled: true });
 
-    // Disabled mask in mask mode blocks mask-drawing tools
+    // Retouch and Easy Fill are ALWAYS blocked on Layer Masks (enabled or disabled)
+    expect(isToolDisabledOnActiveTarget({ tool: 'retouch', activeLayer: enabledMask, isMaskMode: true })).toBe(true);
+    expect(isToolDisabledOnActiveTarget({ tool: 'retouch', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
+    expect(isToolDisabledOnActiveTarget({ tool: 'easy-fill', activeLayer: enabledMask, isMaskMode: true })).toBe(true);
+    expect(isToolDisabledOnActiveTarget({ tool: 'easy-fill', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
+    expect(isToolDisabledOnActiveTarget({ tool: 'retouch', activeLayer: enabledMask, isMaskMode: false })).toBe(false);
+    expect(isToolDisabledOnActiveTarget({ tool: 'easy-fill', activeLayer: enabledMask, isMaskMode: false })).toBe(false);
+
+    // Disabled mask in mask mode blocks all mask-drawing tools
     expect(isToolDisabledOnActiveTarget({ tool: 'brush', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
     expect(isToolDisabledOnActiveTarget({ tool: 'decoration', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
     expect(isToolDisabledOnActiveTarget({ tool: 'eraser', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
     expect(isToolDisabledOnActiveTarget({ tool: 'liquify', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
     expect(isToolDisabledOnActiveTarget({ tool: 'fill', fillMethod: 'lasso', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
     expect(isToolDisabledOnActiveTarget({ tool: 'fill', fillMethod: 'lasso-erase', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
+    expect(isToolDisabledOnActiveTarget({ tool: 'fill', fillMethod: 'refer-all', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
+    expect(isToolDisabledOnActiveTarget({ tool: 'fill', fillMethod: 'enclose-and-fill', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
+    expect(isToolDisabledOnActiveTarget({ tool: 'fill', fillMethod: 'paint-unfilled', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
+    expect(isToolDisabledOnActiveTarget({ tool: 'gradient', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
+    expect(isToolDisabledOnActiveTarget({ tool: 'shape', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
+    expect(isToolDisabledOnActiveTarget({ tool: 'pen', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
+
+    // Enabled mask allows Fill, Gradient, Shape, and Bézier Pen
+    expect(isToolDisabledOnActiveTarget({ tool: 'fill', fillMethod: 'refer-all', activeLayer: enabledMask, isMaskMode: true })).toBe(false);
+    expect(isToolDisabledOnActiveTarget({ tool: 'gradient', activeLayer: enabledMask, isMaskMode: true })).toBe(false);
+    expect(isToolDisabledOnActiveTarget({ tool: 'shape', activeLayer: enabledMask, isMaskMode: true })).toBe(false);
+    expect(isToolDisabledOnActiveTarget({ tool: 'pen', activeLayer: enabledMask, isMaskMode: true })).toBe(false);
 
     // Selection, pipette, enabled mask, and layer mode are not blocked
     expect(isToolDisabledOnActiveTarget({ tool: 'pipette', activeLayer: disabledMask, isMaskMode: true })).toBe(false);

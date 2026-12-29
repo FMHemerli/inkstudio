@@ -596,6 +596,7 @@ fn test_phase6_flood_fill_smart_line_fill_and_eyedropper() {
             opacity: 1.0,
             refer_mode: FillReferMode::ReferReference,
             layer_id: Some(color_layer.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -623,6 +624,7 @@ fn test_phase6_flood_fill_smart_line_fill_and_eyedropper() {
             refer_mode: FillReferMode::ReferAll,
             enclose_target: EncloseTarget::AllEnclosed,
             layer_id: Some(color_layer.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -645,6 +647,7 @@ fn test_phase6_flood_fill_smart_line_fill_and_eyedropper() {
             opacity: 1.0,
             refer_mode: FillReferMode::ReferAll,
             layer_id: Some(color_layer.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -905,6 +908,8 @@ fn test_phase6_retouch_all_7_modes() {
             pressure: 1.0,
             settings: settings.clone(),
             clone_source,
+            layer_id: None,
+            target_mask: false,
         };
         sess.begin(doc, &p0, None).unwrap();
         let _ = sess.apply_step(doc, &p0, None).unwrap();
@@ -914,6 +919,8 @@ fn test_phase6_retouch_all_7_modes() {
             pressure: 1.0,
             settings,
             clone_source,
+            layer_id: None,
+            target_mask: false,
         };
         let _ = sess.apply_step(doc, &p1, None).unwrap();
         sess.commit(doc)
@@ -1016,6 +1023,7 @@ fn test_phase6_gradients_shapes_quickshape_and_vector_raster() {
                 pigment_blending: true,
                 mesh: None,
                 layer_id: Some(lid.clone()),
+                target_mask: false,
             },
             None,
         )
@@ -1052,6 +1060,7 @@ fn test_phase6_gradients_shapes_quickshape_and_vector_raster() {
                 ],
             }),
             layer_id: Some(lid.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -1087,6 +1096,7 @@ fn test_phase6_gradients_shapes_quickshape_and_vector_raster() {
                 star_inner_ratio: 0.45,
                 anti_alias: true,
                 layer_id: Some(lid.clone()),
+                target_mask: false,
             },
             None,
         )
@@ -1153,6 +1163,7 @@ fn test_phase6_gradients_shapes_quickshape_and_vector_raster() {
             fill: true,
             anti_alias: true,
             layer_id: Some(lid),
+            target_mask: false,
         },
         None,
     )
@@ -1562,6 +1573,7 @@ fn test_phase6_4k_8k_performance_and_memory_benchmarks() {
             opacity: 1.0,
             refer_mode: FillReferMode::ReferActive,
             layer_id: Some("layer-4k-1".into()),
+            target_mask: false,
         },
         None,
     );

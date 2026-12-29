@@ -483,6 +483,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
         liveRotation={liveRotation}
         liveFlipX={liveFlipX}
         liveFlipY={liveFlipY}
+        isMaskMode={isMaskMode}
       />
 
       {/* SVG 1-bit Discrete Binary Threshold Filter for Manga WYSIWYG */}

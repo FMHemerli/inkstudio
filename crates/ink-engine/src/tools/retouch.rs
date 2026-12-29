@@ -135,6 +135,10 @@ pub struct RetouchStepParams {
     pub settings: RetouchSettings,
     #[serde(default)]
     pub clone_source: Option<[f32; 2]>,
+    #[serde(default)]
+    pub layer_id: Option<LayerId>,
+    #[serde(default)]
+    pub target_mask: bool,
 }
 
 fn default_one() -> f32 {
@@ -185,14 +189,18 @@ impl RetouchSession {
         params: &RetouchStepParams,
         scratch: Option<&dyn ScratchBackend>,
     ) -> Result<(), String> {
-        let layer_id = doc
-            .active_layer_id
+        if params.target_mask {
+            return Err("Retouch tools cannot be used on a layer mask".to_string());
+        }
+        let layer_id = params
+            .layer_id
             .clone()
+            .or_else(|| doc.active_layer_id.clone())
             .ok_or_else(|| "No active layer for retouch".to_string())?;
         let layer = doc
             .layer(&layer_id)
             .ok_or_else(|| format!("Layer not found: {layer_id}"))?;
-        if !layer.meta.layer_type.has_tiles() || layer.meta.locked {
+        if !layer.meta.layer_type.has_tiles() || doc.is_layer_effectively_locked(&layer_id) {
             return Err("Active layer is locked or non-raster".to_string());
         }
 
@@ -266,6 +274,9 @@ impl RetouchSession {
         params: &RetouchStepParams,
         scratch: Option<&dyn ScratchBackend>,
     ) -> Result<RectI32, String> {
+        if params.target_mask {
+            return Err("Retouch tools cannot be used on a layer mask".to_string());
+        }
         if !self.active || self.doc_id != doc.id {
             self.begin(doc, params, scratch)?;
         }

@@ -5,6 +5,7 @@ import type {
   PenToolSettings,
 } from '../types/editor';
 import { buildBezierSvgPath } from '../utils/bezierEngine';
+import { resolveLassoPreviewColor } from '../hooks/drawing/useShapeAndFillTools';
 import { useI18n } from '../i18n';
 
 export interface PenPathOverlayProps {
@@ -16,6 +17,7 @@ export interface PenPathOverlayProps {
   settings: PenToolSettings;
   primaryColor: string;
   secondaryColor: string;
+  isMaskMode?: boolean;
   onCommit?: () => void;
   onCancel?: () => void;
   onToggleClose?: () => void;
@@ -31,6 +33,7 @@ export const PenPathOverlay: React.FC<PenPathOverlayProps> = React.memo(
     settings,
     primaryColor,
     secondaryColor,
+    isMaskMode = false,
     onCommit,
     onCancel,
     onToggleClose,
@@ -41,7 +44,8 @@ export const PenPathOverlay: React.FC<PenPathOverlayProps> = React.memo(
 
     const invZoom = 1 / Math.max(0.05, zoom);
     const mainD = buildBezierSvgPath(knots, closed);
-    const fillColor =
+    const previewPrimary = resolveLassoPreviewColor(primaryColor || '#000000', isMaskMode);
+    const rawFillColor =
       settings.fillEnabled && closed
         ? settings.fillColorMode === 'primary'
           ? primaryColor
@@ -49,6 +53,10 @@ export const PenPathOverlay: React.FC<PenPathOverlayProps> = React.memo(
             ? secondaryColor
             : settings.customFillColor
         : 'none';
+    const fillColor =
+      rawFillColor === 'none'
+        ? 'none'
+        : resolveLassoPreviewColor(rawFillColor || '#000000', isMaskMode);
 
     // Live rubber-band cubic Bézier preview from last anchor to cursor in draw mode
     let rubberD = '';
@@ -79,7 +87,7 @@ export const PenPathOverlay: React.FC<PenPathOverlayProps> = React.memo(
             <path
               d={mainD}
               fill={fillColor}
-              stroke={settings.strokeEnabled ? primaryColor || '#000000' : 'none'}
+              stroke={settings.strokeEnabled ? previewPrimary : 'none'}
               strokeWidth={Math.max(0.5, settings.strokeWidth)}
               strokeLinecap="round"
               strokeLinejoin="round"

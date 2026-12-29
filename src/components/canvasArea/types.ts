@@ -471,8 +471,10 @@ export interface CursorStyleParams {
 }
 
 /**
- * Returns true when the active drawing tool cannot operate on the current edit target
- * (e.g. attempting to paint, erase, liquify, or lasso-fill a disabled Layer Mask).
+ * Returns true when the active drawing tool cannot operate on the current edit target:
+ * - Retouch and Easy Fill are unconditionally blocked on any Layer Mask.
+ * - Brush, Decoration, Eraser, Liquify, Fill (all methods), Gradient, Shape, and Bézier Pen
+ *   are blocked on a disabled Layer Mask.
  */
 export function isToolDisabledOnActiveTarget(params: {
   tool: ToolType;
@@ -480,18 +482,24 @@ export function isToolDisabledOnActiveTarget(params: {
   activeLayer?: LayerItem | null;
   isMaskMode: boolean;
 }): boolean {
-  const { tool, fillMethod, activeLayer, isMaskMode } = params;
-  if (isMaskMode && isLayerMaskDisabled(activeLayer)) {
-    if (
-      tool === 'brush' ||
-      tool === 'decoration' ||
-      tool === 'eraser' ||
-      tool === 'liquify'
-    ) {
+  const { tool, activeLayer, isMaskMode } = params;
+  if (isMaskMode) {
+    if (tool === 'retouch' || tool === 'easy-fill') {
       return true;
     }
-    if (tool === 'fill' && (fillMethod === 'lasso' || fillMethod === 'lasso-erase')) {
-      return true;
+    if (isLayerMaskDisabled(activeLayer)) {
+      if (
+        tool === 'brush' ||
+        tool === 'decoration' ||
+        tool === 'eraser' ||
+        tool === 'liquify' ||
+        tool === 'fill' ||
+        tool === 'gradient' ||
+        tool === 'shape' ||
+        tool === 'pen'
+      ) {
+        return true;
+      }
     }
   }
   return false;

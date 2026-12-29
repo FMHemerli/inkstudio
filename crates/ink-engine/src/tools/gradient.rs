@@ -103,6 +103,8 @@ pub struct GradientParams {
     pub mesh: Option<GradientMeshParams>,
     #[serde(default)]
     pub layer_id: Option<LayerId>,
+    #[serde(default)]
+    pub target_mask: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -506,6 +508,90 @@ pub fn commit_gradient_to_document(
     params: &GradientParams,
     scratch: Option<&dyn ScratchBackend>,
 ) -> Result<GradientCommitResult, String> {
+    if params.target_mask {
+        let layer_id =
+            crate::tools::fill::resolve_mask_target_layer_id(doc, params.layer_id.as_deref())?;
+        if !doc.layer(&layer_id).is_some_and(|l| l.grid.has_mask) {
+            return Ok(GradientCommitResult {
+                modified: false,
+                layer_id,
+                dirty_rect: RectI32::empty(),
+            });
+        }
+
+        let doc_rect = RectI32::new(0, 0, doc.dimensions.width, doc.dimensions.height);
+        let active_sel = doc.selection.as_ref().filter(|s| !s.is_empty());
+        let work_rect = match active_sel {
+            Some(sel) => sel.bounds.intersect(doc_rect),
+            None => doc_rect,
+        };
+        if work_rect.is_empty() {
+            return Ok(GradientCommitResult {
+                modified: false,
+                layer_id,
+                dirty_rect: RectI32::empty(),
+            });
+        }
+
+        let sel_mask = active_sel.map(|s| s.read_rect(work_rect));
+        let grad_rgba = render_gradient_rgba8(params, work_rect);
+        let mut dst_mask = doc
+            .layer(&layer_id)
+            .ok_or_else(|| format!("Layer not found: {layer_id}"))?
+            .grid
+            .read_mask8_rect(work_rect, scratch)?;
+
+        let blend = params.blend_mode;
+        let w = work_rect.width as usize;
+
+        dst_mask
+            .par_chunks_mut(w)
+            .enumerate()
+            .for_each(|(ry, row)| {
+                let roff = ry * w;
+                for rx in 0..w {
+                    let g_off = (roff + rx) * 4;
+                    let mut sa = grad_rgba[g_off + 3] as f32 / 255.0;
+                    if let Some(ref sm) = sel_mask {
+                        sa *= sm[roff + rx] as f32 / 255.0;
+                    }
+                    if sa <= 1e-4 {
+                        continue;
+                    }
+                    let src_lum = ((grad_rgba[g_off] as f32 * 0.299
+                        + grad_rgba[g_off + 1] as f32 * 0.587
+                        + grad_rgba[g_off + 2] as f32 * 0.114)
+                        / 255.0)
+                        .clamp(0.0, 1.0);
+                    let dst_lum = row[rx] as f32 / 255.0;
+                    let blended = eval_grad_blend([dst_lum; 3], [src_lum; 3], blend)[0];
+                    let out_lum = (dst_lum + (blended - dst_lum) * sa).clamp(0.0, 1.0);
+                    row[rx] = (out_lum * 255.0).round().clamp(0.0, 255.0) as u8;
+                }
+            });
+
+        let deltas = {
+            let layer = doc
+                .layer_mut(&layer_id)
+                .ok_or_else(|| format!("Layer not found: {layer_id}"))?;
+            let before = layer.grid.snapshot_all_cow(TileKind::Mask);
+            layer.grid.write_mask8_rect(&dst_mask, work_rect, scratch)?;
+            layer.meta.mask_version = Some(layer.grid.mask_version);
+            layer.grid.diff_from_full_snapshot(&layer_id, TileKind::Mask, &before)
+        };
+
+        let modified = !deltas.is_empty();
+        if modified {
+            doc.record_stroke_deltas(&layer_id, "mask", "Gradient Mask", deltas, None, None);
+        }
+
+        return Ok(GradientCommitResult {
+            modified,
+            layer_id,
+            dirty_rect: work_rect,
+        });
+    }
+
     let layer_id = params
         .layer_id
         .clone()

@@ -375,7 +375,8 @@ function buildNativeShapeParams(
   preview: ShapeDragPreview,
   strokeColor: string,
   fillColor: string,
-  layerId: string
+  layerId: string,
+  targetMask = false
 ): NativeShapeParams {
   const geom = computeShapeGeometry(
     preview.start,
@@ -408,6 +409,7 @@ function buildNativeShapeParams(
     starInnerRatio: s.starInnerRatio,
     antiAlias: s.antiAlias,
     layerId,
+    targetMask,
   };
 }
 
@@ -484,6 +486,7 @@ export function useShapeAndFillTools({
     shiftKey: boolean;
     altKey: boolean;
     spaceHeld: boolean;
+    targetMask: boolean;
   } | null>(null);
   const shapePreviewInFlightRef = useRef<boolean>(false);
 
@@ -501,12 +504,14 @@ export function useShapeAndFillTools({
   const pushLiveShapePreview = useCallback(
     (preview: ShapeDragPreview) => {
       if (shapePreviewInFlightRef.current || !activeLayerId) return;
-      const { primaryColor, secondaryColor } = useToolStore.getState();
-      const fillColor = resolveShapeFillColor(preview.settings, primaryColor, secondaryColor);
+      const { primaryColor, secondaryColor, isTransparentColor } = useToolStore.getState();
+      const targetMask = Boolean(shapeDragRef.current?.targetMask);
+      const effectivePrimary = targetMask && isTransparentColor ? '#000000' : primaryColor;
+      const fillColor = resolveShapeFillColor(preview.settings, effectivePrimary, secondaryColor);
       const docId = documentStore.getActiveDocumentId();
       shapePreviewInFlightRef.current = true;
       void nativeShapePreview(
-        buildNativeShapeParams(preview, primaryColor, fillColor, activeLayerId),
+        buildNativeShapeParams(preview, effectivePrimary, fillColor, activeLayerId, targetMask),
         docId
       )
         .catch(() => {})
@@ -670,6 +675,14 @@ export function useShapeAndFillTools({
         cancelFrameDrag();
       }
     });
+    const unsubDoc = useDocumentStore.subscribe(() => {
+      if (
+        activeSmartFillModeRef.current === 'easy-fill' &&
+        useDocumentStore.getState().activeEditTarget === 'mask'
+      ) {
+        cancelLassoFill();
+      }
+    });
     const onShiftChange = (ev: KeyboardEvent) => {
       const start = frameStartRef.current;
       const rawEnd = frameRawEndRef.current;
@@ -699,6 +712,7 @@ export function useShapeAndFillTools({
     window.addEventListener('keyup', onShiftChange);
     return () => {
       unsub();
+      unsubDoc();
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onShiftChange);
     };
@@ -1226,10 +1240,28 @@ export function useShapeAndFillTools({
 
       if (tool === 'shape') {
         e.preventDefault();
-        if (
+        const targetMask = isMaskEditTargetActive(
+          useDocumentStore.getState().activeEditTarget,
+          activeLayer,
+          selectedLayerIds
+        );
+        if (targetMask) {
+          if (isLayerMaskDisabled(activeLayer)) {
+            showToast?.(t('Layer mask is disabled'));
+            return true;
+          }
+          if (!activeLayer || isLayerEffectivelyLocked(layers, activeLayerId)) {
+            showToast?.(t('Active layer is locked'));
+            return true;
+          }
+          if (!isLayerEffectivelyVisible(activeLayer)) {
+            showToast?.(t('Active layer is hidden'));
+            return true;
+          }
+        } else if (
           !activeLayer ||
           activeLayer.type !== 'raster' ||
-          activeLayer.locked ||
+          isLayerEffectivelyLocked(layers, activeLayerId) ||
           !isLayerEffectivelyVisible(activeLayer)
         ) {
           showToast?.(t('Select an unlocked, visible raster layer to draw shapes'));
@@ -1247,6 +1279,7 @@ export function useShapeAndFillTools({
           shiftKey: e.shiftKey,
           altKey: e.altKey,
           spaceHeld: false,
+          targetMask,
         };
         setShapeDragPreview({
           start: pt,
@@ -1373,15 +1406,16 @@ export function useShapeAndFillTools({
         if (selection?.floating) {
           onCommitFloatingSelection?.();
         }
+        const isMaskActive = isMaskEditTargetActive(
+          useDocumentStore.getState().activeEditTarget,
+          activeLayer,
+          selectedLayerIds
+        );
+        if (tool === 'easy-fill' && isMaskActive) {
+          return true;
+        }
         const dragMode = resolveDragFillMode(tool, fillSettings);
-        const isLassoMode = dragMode === 'lasso' || dragMode === 'lasso-erase';
-        const targetMask =
-          isLassoMode &&
-          isMaskEditTargetActive(
-            useDocumentStore.getState().activeEditTarget,
-            activeLayer,
-            selectedLayerIds
-          );
+        const targetMask = tool === 'fill' && isMaskActive;
         if (!activeLayerId || !activeLayer) {
           showToast?.(t('Select a raster layer to use the Fill tool'));
           return true;
@@ -1414,7 +1448,7 @@ export function useShapeAndFillTools({
           const isTransparentInk = useToolStore.getState().isTransparentColor;
           const isEraseMode = dragMode === 'lasso-erase' || isTransparentInk;
           const isBg = activeLayerId === 'layer-bg' || activeLayerId.startsWith('layer-bg');
-          if (dragMode === 'paint-unfilled' && isTransparentInk && !isBg) {
+          if (dragMode === 'paint-unfilled' && isTransparentInk && !isBg && !targetMask) {
             showToast?.(t('Switch off Transparent Ink (C) to paint unfilled areas'));
             return true;
           }
@@ -1466,12 +1500,14 @@ export function useShapeAndFillTools({
             opacity: Math.max(0, Math.min(1, fillSettings.opacity ?? 1)),
             referMode: mapFillReferMode(fillSettings.method),
             layerId: targetLayerId,
+            targetMask,
           },
           docId
         )
           .then((fillRes) => {
             if (fillRes?.modified) {
               updateLayerThumbnail(targetLayerId, true);
+              if (docId) documentStoreActions.markDocumentDirty(docId, true);
             }
           })
           .catch((err) => {
@@ -1769,10 +1805,26 @@ export function useShapeAndFillTools({
           void nativeClearToolPreview();
           return true;
         }
-        if (
+        const targetMask = drag.targetMask;
+        if (targetMask) {
+          if (isLayerMaskDisabled(activeLayer)) {
+            showToast?.(t('Layer mask is disabled'));
+            void nativeClearToolPreview();
+            return true;
+          }
+          if (
+            !activeLayer ||
+            !layerHasMask(activeLayer) ||
+            isLayerEffectivelyLocked(layers, activeLayerId) ||
+            !isLayerEffectivelyVisible(activeLayer)
+          ) {
+            void nativeClearToolPreview();
+            return true;
+          }
+        } else if (
           !activeLayer ||
           activeLayer.type !== 'raster' ||
-          activeLayer.locked ||
+          isLayerEffectivelyLocked(layers, activeLayerId) ||
           !isLayerEffectivelyVisible(activeLayer)
         ) {
           void nativeClearToolPreview();
@@ -1780,7 +1832,9 @@ export function useShapeAndFillTools({
         }
 
         flushPendingHistoryTasks?.();
-        const fillColor = resolveShapeFillColor(shapeSettings, primaryColor, secondaryColor);
+        const isTransparentInk = useToolStore.getState().isTransparentColor;
+        const effectivePrimary = targetMask && isTransparentInk ? '#000000' : primaryColor;
+        const fillColor = resolveShapeFillColor(shapeSettings, effectivePrimary, secondaryColor);
         const finalPreview: ShapeDragPreview = {
           start: drag.start,
           end: pt,
@@ -1796,12 +1850,13 @@ export function useShapeAndFillTools({
         }
 
         void nativeShapeCommit(
-          buildNativeShapeParams(finalPreview, primaryColor, fillColor, targetLayerId),
+          buildNativeShapeParams(finalPreview, effectivePrimary, fillColor, targetLayerId, targetMask),
           docId
         )
           .then((res) => {
             if (res?.modified) {
               updateLayerThumbnail(targetLayerId, true);
+              if (docId) documentStoreActions.markDocumentDirty(docId, true);
             }
           })
           .catch(() => {
@@ -1868,6 +1923,22 @@ export function useShapeAndFillTools({
         if (!isBrush && pts.length < 3) {
           return true;
         }
+        if (
+          activeMethod === 'easy-fill' &&
+          isMaskEditTargetActive(
+            useDocumentStore.getState().activeEditTarget,
+            activeLayer,
+            selectedLayerIds
+          )
+        ) {
+          cancelFillAreaPreview();
+          return true;
+        }
+        if (targetMask && isLayerMaskDisabled(activeLayer)) {
+          cancelFillAreaPreview();
+          showToast?.(t('Layer mask is disabled'));
+          return true;
+        }
         flushPendingHistoryTasks?.();
         const isInvalidTarget =
           !activeLayerId ||
@@ -1907,6 +1978,7 @@ export function useShapeAndFillTools({
                   referMode: mapFillReferMode(fillSettings.smartReferMode ?? 'refer-reference'),
                   encloseTarget: fillSettings.encloseTarget ?? 'all-enclosed',
                   layerId: targetLayerId,
+                  targetMask,
                 },
                 docId
               )
@@ -1923,6 +1995,7 @@ export function useShapeAndFillTools({
                     opacity: fillOpacity,
                     referMode: mapFillReferMode(fillSettings.smartReferMode ?? 'refer-reference'),
                     layerId: targetLayerId,
+                    targetMask,
                   },
                   docId
                 )
