@@ -91,6 +91,30 @@ pub fn is_truthy_env(val: Option<&str>) -> bool {
     v != "0" && !v.eq_ignore_ascii_case("false")
 }
 
+/// Zoom that WebKitGTK 2.46+ puts on the whole page by itself: the system's font DPI over 96
+/// (`refreshInternalScaling`). It comes on top of `set_zoom_level` and shows in neither
+/// `zoom_level` nor GTK's `scale_factor`. `previous` starts at 1; like WebKit, changes of up to
+/// 2% are ignored. Older versions only enlarge the text, so the page keeps its scale.
+pub fn page_scale_for_dpi(font_dpi: f64, version: Option<(u32, u32, u32)>, previous: f64) -> f64 {
+    let scales_page = matches!(version, Some((major, minor, _)) if major > 2 || (major == 2 && minor >= 46));
+    if !scales_page {
+        return 1.0;
+    }
+    // GDK reports -1 while no resolution is set.
+    if !font_dpi.is_finite() || font_dpi <= 0.0 {
+        return previous;
+    }
+    let next = font_dpi / 96.0;
+    if (next / previous - 1.0).abs() > 0.02 { next } else { previous }
+}
+
+/// [`page_scale_for_dpi`] with the current font DPI, read the way WebKitGTK does. Main thread only.
+#[cfg(target_os = "linux")]
+pub fn current_page_scale(previous: f64) -> f64 {
+    let dpi = gtk::gdk::Screen::default().map_or(-1.0, |s| s.resolution());
+    page_scale_for_dpi(dpi, runtime_webkit_version(), previous)
+}
+
 /// Queries the runtime `libwebkit2gtk-4.1` version (`major, minor, micro`) via `dlsym`.
 #[cfg(target_os = "linux")]
 fn runtime_webkit_version() -> Option<(u32, u32, u32)> {
@@ -309,6 +333,19 @@ pub fn configure_webview(webview: &webkit2gtk::WebView) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn page_scale_follows_the_font_dpi_like_webkit() {
+        let v = Some((2, 52, 6));
+        assert_eq!(page_scale_for_dpi(96.0, v, 1.0), 1.0);
+        assert_eq!(page_scale_for_dpi(128.0, v, 1.0), 128.0 / 96.0);
+        assert_eq!(page_scale_for_dpi(96.0, v, 128.0 / 96.0), 1.0, "back to the default DPI");
+        assert_eq!(page_scale_for_dpi(97.0, v, 1.0), 1.0, "WebKit ignores changes of up to 2%");
+        assert_eq!(page_scale_for_dpi(-1.0, v, 1.0), 1.0, "GDK has no resolution yet");
+        assert_eq!(page_scale_for_dpi(128.0, Some((2, 46, 0)), 1.0), 128.0 / 96.0);
+        assert_eq!(page_scale_for_dpi(128.0, Some((2, 44, 4)), 1.0), 1.0, "older versions scale only the text");
+        assert_eq!(page_scale_for_dpi(128.0, None, 1.0), 1.0);
+    }
 
     #[test]
     fn dmabuf_force_shm_requires_webkitgtk_2_44_or_newer() {

@@ -138,6 +138,8 @@ pub const EVENT_BRUSH_TEXTURES_EVICTED: &str = "native-engine://brush-textures-e
 /// another scale). tao never emits `ScaleFactorChanged` on GTK, so the web view would keep
 /// converting CSS to physical pixels with the startup scale. Payload: the new integer scale.
 pub const EVENT_WINDOW_SCALE_CHANGED: &str = "native-engine://window-scale-changed";
+/// Linux only: WebKitGTK's own page scale (system font DPI / 96) changed. Payload: the new scale.
+pub const EVENT_PAGE_SCALE_CHANGED: &str = "native-engine://page-scale-changed";
 /// Document pixels changed outside local strokes / history (e.g. collaborators' tile deltas),
 /// so previews such as the Navigator must refresh. Payload: [`DocPixelsChangedPayload`].
 pub const EVENT_DOC_PIXELS_CHANGED: &str = "native-engine://doc-pixels-changed";
@@ -3552,7 +3554,7 @@ pub use linux_host::{
     barrier_flush_active_stroke, clean_dirty_brush, clear_canvas, clear_tool_preview,
     flush_gpu_pool, get_diagnostics, gpu_pool_stats, init_for_main_window,
     invalidate_compositor_cache, invalidate_document, is_active, is_stroke_active, liquify_begin, liquify_cancel,
-    liquify_commit, liquify_step, notify_window_activated, notify_window_shown,
+    liquify_commit, liquify_step, notify_window_activated, notify_window_shown, page_scale,
     remote_drafts_clear, remote_layer_dispose, remote_strokes_handoff,
     remote_peer_dispose,
     remote_stroke_chunk, remote_stroke_dispose, remote_stroke_finish, remote_stroke_start,

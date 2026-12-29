@@ -1599,6 +1599,15 @@ fn native_engine_is_stroke_active() -> bool {
     native_engine::is_stroke_active()
 }
 
+/// Scale WebKitGTK puts on the page by itself, from the system's font DPI. Always 1 elsewhere.
+#[tauri::command]
+fn native_engine_get_page_scale() -> f64 {
+    #[cfg(target_os = "linux")]
+    return native_engine::page_scale();
+    #[cfg(not(target_os = "linux"))]
+    1.0
+}
+
 #[tauri::command]
 fn native_engine_set_viewport(
     x_px: i32,
@@ -3942,6 +3951,7 @@ pub fn run() {
             native_engine_get_status,
             native_engine_retry_gpu,
             native_engine_is_stroke_active,
+            native_engine_get_page_scale,
             native_engine_set_viewport,
             native_engine_set_occluded_rects,
             native_engine_set_document,

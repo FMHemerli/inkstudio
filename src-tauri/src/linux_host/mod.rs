@@ -95,6 +95,9 @@ static TOPLEVEL_DRAW_QUEUED: AtomicBool = AtomicBool::new(false);
 /// the frontend) sees it: a `SetViewport` measured at the new scale never meets a stale one.
 static WINDOW_SCALE: LazyLock<Arc<AtomicI32>> = LazyLock::new(|| Arc::new(AtomicI32::new(1)));
 
+/// WebKitGTK's own page scale as `f64` bits (`webkit::page_scale_for_dpi`); 0 = not read yet.
+static PAGE_SCALE_BITS: AtomicU64 = AtomicU64::new(0);
+
 const NOT_ACTIVE: &str = "Native engine is not active";
 
 /// GTK-side state of the host. Main thread only.
@@ -165,6 +168,25 @@ fn monitor_pixels(display: &gtk::gdk::Display) -> u64 {
         })
         .collect();
     geometry::largest_monitor_pixels(&monitors)
+}
+
+/// Factor between the page's CSS pixels and GTK's logical pixels, without the interface scale.
+pub fn page_scale() -> f64 {
+    match PAGE_SCALE_BITS.load(Ordering::Acquire) {
+        0 => 1.0,
+        bits => f64::from_bits(bits),
+    }
+}
+
+/// Reads the font DPI again and tells the frontend when the page scale changed. Main thread only.
+fn refresh_page_scale(app_handle: &tauri::AppHandle) {
+    let previous = page_scale();
+    let scale = webkit::current_page_scale(previous);
+    PAGE_SCALE_BITS.store(scale.to_bits(), Ordering::Release);
+    if scale != previous {
+        log_engine_line(&format!("WebKitGTK page scale changed to {scale:.4} (system font DPI)"));
+        let _ = app_handle.emit(EVENT_PAGE_SCALE_CHANGED, scale);
+    }
 }
 
 fn setup_gtk_host(webview: &webkit2gtk::WebView, app_handle: tauri::AppHandle) -> Result<HostSetup, String> {
@@ -238,6 +260,12 @@ fn setup_gtk_host(webview: &webkit2gtk::WebView, app_handle: tauri::AppHandle) -
     };
 
     let mut handlers = Vec::new();
+    refresh_page_scale(&app_handle);
+    if let Some(settings) = gtk::Settings::default() {
+        let app_handle = app_handle.clone();
+        let id = settings.connect_gtk_xft_dpi_notify(move |_| refresh_page_scale(&app_handle));
+        handlers.push((settings.upcast::<glib::Object>(), id));
+    }
     let win_obj: glib::Object = window.clone().upcast();
     let view_obj: glib::Object = widget.clone().upcast();
 
@@ -277,6 +305,7 @@ fn setup_gtk_host(webview: &webkit2gtk::WebView, app_handle: tauri::AppHandle) -
             // The web view converts CSS to physical pixels with this scale; without the
             // event it keeps sending viewports sized for the scale the window started with.
             let _ = app_handle.emit(EVENT_WINDOW_SCALE_CHANGED, scale);
+            refresh_page_scale(&app_handle);
         }),
     ));
     handlers.push((
