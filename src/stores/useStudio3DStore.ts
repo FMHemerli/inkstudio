@@ -1,4 +1,5 @@
 import { createStore } from './createStore';
+import { model3DFormat } from '../utils/loadModel3D';
 import { safeLocalStorageGetItem, safeLocalStorageSetItem } from '../utils/safeStorage';
 import {
   BUILTIN_STUDIO_3D_MODELS,
@@ -140,7 +141,7 @@ function sanitizeCustomModelMeta(raw: unknown): Studio3DCustomModelMeta | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Partial<Studio3DCustomModelMeta>;
   if (typeof r.id !== 'string' || !r.id.trim()) return null;
-  const fmt = r.format === 'glb' || r.format === 'gltf' || r.format === 'obj' ? r.format : null;
+  const fmt = r.format && model3DFormat(`.${r.format}`);
   if (!fmt) return null;
   return {
     id: r.id.trim(),

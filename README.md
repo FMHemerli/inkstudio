@@ -67,7 +67,7 @@ Interface languages: English, Japanese, Spanish.
 | Animation export | `.gif` `.apng` `.webm` `.mp4` `.mov` PNG sequence |
 | Brushes | `.inkb` `.sut` `.sutg` |
 | Palettes | `.cls` `.png` |
-| 3D models | `.glb` `.gltf` `.obj` |
+| 3D models | `.glb` `.gltf` `.obj` `.fbx` |
 | Fonts | `.ttf` `.otf` `.ttc` `.otc` |
 
 ## Building

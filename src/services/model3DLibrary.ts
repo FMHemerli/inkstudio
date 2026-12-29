@@ -6,8 +6,7 @@
  */
 import { useSyncExternalStore } from 'react';
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
+import { model3DFormat, parseModel3D } from '../utils/loadModel3D';
 import { handleIndexedDbError } from '../utils/safeStorage';
 import { createSafeWebGLRenderer, disposeThreeResources } from './bake3DService';
 
@@ -21,7 +20,6 @@ export interface Model3DEntry {
   addedAt: number;
 }
 
-export const MODEL_3D_ACCEPT = '.glb,.gltf,.obj';
 const DB_NAME = 'InkStudioModels3DDB';
 const META = 'meta';
 const FILES = 'files';
@@ -108,15 +106,6 @@ export const markLibraryFile = (file: File): File => {
 };
 export const isLibraryFile = (file: File): boolean => libraryFiles.has(file);
 
-async function parseModel(fileName: string, data: ArrayBuffer): Promise<THREE.Object3D> {
-  const lower = fileName.toLowerCase();
-  if (lower.endsWith('.obj')) return new OBJLoader().parse(new TextDecoder().decode(data));
-  const source = lower.endsWith('.gltf') ? new TextDecoder().decode(data) : data;
-  return new Promise((resolve, reject) =>
-    new GLTFLoader().parse(source, '', (gltf) => resolve(gltf.scene), reject)
-  );
-}
-
 export interface ThumbnailView {
   center: THREE.Vector3;
   radius: number;
@@ -178,7 +167,9 @@ export async function addModel3D(file: File): Promise<Model3DEntry> {
   const known = entries.find((e) => e.id === id);
   if (known) return known;
 
-  const model = await parseModel(file.name, data);
+  const format = model3DFormat(file.name);
+  if (!format) throw new Error('Unsupported 3D format.');
+  const model = await parseModel3D(data, format);
   const thumbnail = renderThumbnail(model);
   disposeThreeResources(model, null);
   const entry: Model3DEntry = {

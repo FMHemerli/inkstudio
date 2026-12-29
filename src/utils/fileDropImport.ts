@@ -32,6 +32,7 @@ const MODEL_3D_EXTENSION_TO_MIME: Record<string, string> = {
   '.glb': 'model/gltf-binary',
   '.gltf': 'model/gltf+json',
   '.obj': 'text/plain',
+  '.fbx': 'application/octet-stream',
 };
 
 const ALLOWED_MIME_TYPES = new Set<string>([

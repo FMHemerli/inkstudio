@@ -375,7 +375,7 @@ export const Csp3DToolbar: React.FC<Csp3DToolbarProps> = ({
       <button
         type="button"
         onClick={onTriggerImport}
-        title={t('Import 3D Model (.glb, .gltf, .obj) — or drag & drop onto canvas')}
+        title={t('Import 3D Model (.glb, .gltf, .obj, .fbx) — or drag & drop onto canvas')}
         className={`flex items-center gap-1 px-2 py-1 rounded-ui-sm text-[11px] border border-ui-subtle transition-colors cursor-pointer max-w-[110px] truncate ${
           loadedModelName
             ? 'bg-ui-control-active text-ui-primary font-medium'

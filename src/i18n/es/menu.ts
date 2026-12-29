@@ -16,7 +16,7 @@ export const ES_MENU: TranslationDictionary = {
   'Export Active Brush (.inkb)...': 'Exportar el pincel activo (.inkb)...',
   'Exported brush "{name}"': 'Pincel "{name}" exportado',
   'Failed to export brush.': 'No se pudo exportar el pincel.',
-  'Import 3D Model (.glb, .obj)...': 'Importar modelo 3D (.glb, .obj)...',
+  'Import 3D Model (.glb, .fbx, .obj)...': 'Importar modelo 3D (.glb, .fbx, .obj)...',
   'Export Image...': 'Exportar imagen...',
   'Time-lapse': 'Time-lapse',
   'Pause Time-lapse Recording': 'Pausar la grabación del time-lapse',
@@ -27,7 +27,7 @@ export const ES_MENU: TranslationDictionary = {
   // Edit menu
   'Move Selection to New Layer': 'Mover la selección a una capa nueva',
   'Paste from file...': 'Pegar desde archivo...',
-  'Import 3D File (.glb, .obj)...': 'Importar archivo 3D (.glb, .obj)...',
+  'Import 3D File (.glb, .fbx, .obj)...': 'Importar archivo 3D (.glb, .fbx, .obj)...',
   'Clear Active Layer': 'Borrar la capa activa',
   'Free Transform': 'Transformación libre',
   'Puppet Warp': 'Deformación de marioneta',

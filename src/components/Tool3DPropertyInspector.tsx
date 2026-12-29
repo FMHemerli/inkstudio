@@ -149,7 +149,7 @@ export const Tool3DPropertyInspector: React.FC = () => {
       <div className="p-2.5 space-y-2.5 overflow-y-auto flex-1">
         <div className="text-[11px] font-medium text-ui-primary">{t('3D Studio Tool')}</div>
         <p className="text-[10px] text-ui-muted leading-relaxed">
-          {t('Open the 3D reference stage to create primitives or drop .glb / .gltf / .obj models directly onto the canvas.')}
+          {t('Open the 3D reference stage to create primitives or drop .glb / .gltf / .obj / .fbx models directly onto the canvas.')}
         </p>
         <button
           type="button"
@@ -221,11 +221,11 @@ export const Tool3DPropertyInspector: React.FC = () => {
         <button
           type="button"
           onClick={() => scene3DBridge.triggerFilePicker?.()}
-          title={t('Click to browse or drag & drop .glb, .gltf, or .obj onto canvas')}
+          title={t('Click to browse or drag & drop .glb, .gltf, .obj, or .fbx onto canvas')}
           className="w-full flex items-center justify-center gap-1.5 py-1 rounded-ui-sm bg-ui-input hover:bg-ui-control-hover border border-ui-subtle text-[10px] text-ui-secondary hover:text-ui-primary transition-colors cursor-pointer"
         >
           <Upload className="w-3 h-3 text-ui-accent" />
-          <span>{t('Import 3D Model (.glb / .obj)')}</span>
+          <span>{t('Import 3D Model (.glb / .fbx / .obj)')}</span>
         </button>
 
         <button

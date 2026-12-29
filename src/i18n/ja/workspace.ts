@@ -629,11 +629,11 @@ export const JA_WORKSPACE: TranslationDictionary = {
   'Size {size}px': 'サイズ {size}px',
   'Hard {value}%': '硬さ {value}%',
   'Quick Palette': 'クイックパレット',
-  'Drop 3D model (.glb, .gltf, .obj) to load':
-    '3Dモデル（.glb / .gltf / .obj）をドロップして読み込み',
+  'Drop 3D model (.glb, .gltf, .obj, .fbx) to load':
+    '3Dモデル（.glb / .gltf / .obj / .fbx）をドロップして読み込み',
   'Drop image to import as layer': '画像をドロップしてレイヤーとして読み込み',
-  'Drop 3D model (.glb, .gltf, .obj) or image':
-    '3Dモデル（.glb / .gltf / .obj）または画像をドロップ',
+  'Drop 3D model (.glb, .gltf, .obj, .fbx) or image':
+    '3Dモデル（.glb / .gltf / .obj / .fbx）または画像をドロップ',
 
   // =========================================================================
   // Document Lifecycle, App Close, File Dialogs, Save Manager & External Drop
@@ -786,10 +786,10 @@ export const JA_WORKSPACE: TranslationDictionary = {
   'Failed to import dropped 3D model.': 'ドロップされた3Dモデルの読み込みに失敗しました。',
   'Failed to read dropped image file.': 'ドロップされた画像ファイルを読み込めませんでした。',
   'Failed to import dropped image.': 'ドロップされた画像の読み込みに失敗しました。',
-  'Unsupported file type. Drop .glb, .gltf, .obj 3D models or PNG, JPG, WebP, GIF, BMP, SVG images.':
-    '未対応のファイル形式です。.glb / .gltf / .obj の3Dモデル、または PNG / JPG / WebP / GIF / BMP / SVG 画像をドロップしてください。',
-  'Unsupported file type. Drop a .glb, .gltf, or .obj 3D model.':
-    '未対応のファイル形式です。.glb / .gltf / .obj の3Dモデルをドロップしてください。',
+  'Unsupported file type. Drop .glb, .gltf, .obj, .fbx 3D models or PNG, JPG, WebP, GIF, BMP, SVG images.':
+    '未対応のファイル形式です。.glb / .gltf / .obj / .fbx の3Dモデル、または PNG / JPG / WebP / GIF / BMP / SVG 画像をドロップしてください。',
+  'Unsupported file type. Drop a .glb, .gltf, .obj, or .fbx 3D model.':
+    '未対応のファイル形式です。.glb / .gltf / .obj / .fbx の3Dモデルをドロップしてください。',
   'Unsupported file type. Drop PNG, JPG, WebP, GIF, BMP, or SVG images.':
     '未対応のファイル形式です。PNG / JPG / WebP / GIF / BMP / SVG 画像をドロップしてください。',
 

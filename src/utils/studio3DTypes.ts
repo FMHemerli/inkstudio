@@ -1,3 +1,4 @@
+import type { Model3DFormat } from './loadModel3D';
 import { t } from '../i18n';
 
 export type BuiltinStudio3DModelId =
@@ -226,7 +227,7 @@ export interface Studio3DCameraState {
 export interface Studio3DCustomModelMeta {
   id: string;
   name: string;
-  format: 'glb' | 'gltf' | 'obj';
+  format: Model3DFormat;
   sizeBytes: number;
   addedAt: string;
 }

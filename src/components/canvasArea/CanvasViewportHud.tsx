@@ -1013,9 +1013,9 @@ export const CanvasViewportHud: React.FC<CanvasViewportHudProps> = ({
         >
           <div className="px-3.5 py-2 rounded-ui-md bg-ui-floating border border-ui-accent-border text-xs font-medium text-ui-primary shadow-ui-popover">
             {externalFileDropKind === '3d-model'
-              ? t('Drop 3D model (.glb, .gltf, .obj) to load')
+              ? t('Drop 3D model (.glb, .gltf, .obj, .fbx) to load')
               : externalFileDropKind === 'any-3d'
-                ? t('Drop 3D model (.glb, .gltf, .obj) or image')
+                ? t('Drop 3D model (.glb, .gltf, .obj, .fbx) or image')
                 : t('Drop image to import as layer')}
           </div>
         </div>

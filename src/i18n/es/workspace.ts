@@ -629,11 +629,11 @@ export const ES_WORKSPACE: TranslationDictionary = {
   'Size {size}px': 'Tamaño {size}px',
   'Hard {value}%': 'Dureza {value}%',
   'Quick Palette': 'Paleta rápida',
-  'Drop 3D model (.glb, .gltf, .obj) to load':
-    'Suelta un modelo 3D (.glb, .gltf, .obj) para cargarlo',
+  'Drop 3D model (.glb, .gltf, .obj, .fbx) to load':
+    'Suelta un modelo 3D (.glb, .gltf, .obj, .fbx) para cargarlo',
   'Drop image to import as layer': 'Suelta una imagen para importarla como capa',
-  'Drop 3D model (.glb, .gltf, .obj) or image':
-    'Suelta un modelo 3D (.glb, .gltf, .obj) o una imagen',
+  'Drop 3D model (.glb, .gltf, .obj, .fbx) or image':
+    'Suelta un modelo 3D (.glb, .gltf, .obj, .fbx) o una imagen',
 
   // =========================================================================
   // Document Lifecycle, App Close, File Dialogs, Save Manager & External Drop
@@ -787,10 +787,10 @@ export const ES_WORKSPACE: TranslationDictionary = {
   'Failed to import dropped 3D model.': 'No se pudo importar el modelo 3D arrastrado.',
   'Failed to read dropped image file.': 'No se pudo leer el archivo de imagen arrastrado.',
   'Failed to import dropped image.': 'No se pudo importar la imagen arrastrada.',
-  'Unsupported file type. Drop .glb, .gltf, .obj 3D models or PNG, JPG, WebP, GIF, BMP, SVG images.':
-    'Tipo de archivo no compatible. Suelta modelos 3D .glb, .gltf u .obj, o imágenes PNG, JPG, WebP, GIF, BMP o SVG.',
-  'Unsupported file type. Drop a .glb, .gltf, or .obj 3D model.':
-    'Tipo de archivo no compatible. Suelta un modelo 3D .glb, .gltf u .obj.',
+  'Unsupported file type. Drop .glb, .gltf, .obj, .fbx 3D models or PNG, JPG, WebP, GIF, BMP, SVG images.':
+    'Tipo de archivo no compatible. Suelta modelos 3D .glb, .gltf, .obj o .fbx, o imágenes PNG, JPG, WebP, GIF, BMP o SVG.',
+  'Unsupported file type. Drop a .glb, .gltf, .obj, or .fbx 3D model.':
+    'Tipo de archivo no compatible. Suelta un modelo 3D .glb, .gltf, .obj o .fbx.',
   'Unsupported file type. Drop PNG, JPG, WebP, GIF, BMP, or SVG images.':
     'Tipo de archivo no compatible. Suelta imágenes PNG, JPG, WebP, GIF, BMP o SVG.',
 

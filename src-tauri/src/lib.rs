@@ -191,8 +191,8 @@ fn legacy_sanitize_id(raw: &str) -> String {
 
 const ALLOWED_DOCUMENT_EXTS: &[&str] = &[
     "ink", "inkb", "psd", "psb", "clip", "csp", "lip", "sut", "sutg", "png", "jpg", "jpeg", "webp",
-    "bmp", "gif", "svg", "avif", "ico", "tif", "tiff", "glb", "gltf", "obj", "cls", "json", "inkproj",
-    "cmc", "sora", // .sora: read-only legacy migrator
+    "bmp", "gif", "svg", "avif", "ico", "tif", "tiff", "glb", "gltf", "obj", "fbx", "cls", "json",
+    "inkproj", "cmc", "sora", // .sora: read-only legacy migrator
 ];
 
 const DIRECT_SAVE_ALLOWED_EXTS: &[&str] =

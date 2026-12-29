@@ -16,7 +16,7 @@ export const JA_MENU: TranslationDictionary = {
   'Export Active Brush (.inkb)...': '使用中のブラシを書き出し (.inkb)...',
   'Exported brush "{name}"': 'ブラシ「{name}」を書き出しました',
   'Failed to export brush.': 'ブラシの書き出しに失敗しました。',
-  'Import 3D Model (.glb, .obj)...': '3Dモデルを読み込み (.glb, .obj)...',
+  'Import 3D Model (.glb, .fbx, .obj)...': '3Dモデルを読み込み (.glb, .fbx, .obj)...',
   'Export Image...': '画像を書き出し...',
   'Time-lapse': 'タイムラプス',
   'Pause Time-lapse Recording': 'タイムラプス記録を一時停止',
@@ -27,7 +27,7 @@ export const JA_MENU: TranslationDictionary = {
   // Edit menu
   'Move Selection to New Layer': '選択範囲を新規レイヤーへ移動',
   'Paste from file...': 'ファイルから貼り付け...',
-  'Import 3D File (.glb, .obj)...': '3Dファイルを読み込み (.glb, .obj)...',
+  'Import 3D File (.glb, .fbx, .obj)...': '3Dファイルを読み込み (.glb, .fbx, .obj)...',
   'Clear Active Layer': '現在のレイヤーを消去',
   'Free Transform': '自由変形',
   'Puppet Warp': 'パペットワープ',

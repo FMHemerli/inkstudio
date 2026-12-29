@@ -2,8 +2,6 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import * as THREE from 'three';
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { LayerItem, LTConversionSettings, ToolType } from '../types/editor';
 import { PerspectiveRuler } from '../types/perspective';
@@ -19,7 +17,9 @@ import {
 } from '../services/bake3DService';
 import { performanceManager } from '../utils/performanceManager';
 import {
+  aimBoneAt,
   findHumanoidBones,
+  findOtherBones,
   solveTwoBoneIK,
   createIKHandles,
   syncIKHandlesToBones,
@@ -41,6 +41,7 @@ import {
   setupMannequinBody,
 } from '../utils/mannequinBody';
 import { loadSkeleton, skeletonFile } from '../utils/figureSkeleton';
+import { model3DFormat, parseModel3D } from '../utils/loadModel3D';
 import { modelAssetUrl } from '../utils/materials3D';
 import { addOutline } from '../utils/outline3D';
 import {
@@ -1174,8 +1175,8 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
             toWorldPole(new THREE.Vector3(-0.15, 0.5, 0.8))
           );
         } else if (handleName === 'head' && bones.head) {
-          bones.head.lookAt(targetPos);
-          bones.head.updateMatrixWorld(true);
+          const neck = bones.neck ?? bones.head.parent;
+          if (neck && (neck as THREE.Bone).isBone) aimBoneAt(neck as THREE.Bone, bones.head, targetPos);
         }
       } else if (targetObj === modelRootRef.current) {
         // Enforce uniform scaling if locked in TransformControls scale mode
@@ -1757,10 +1758,7 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
       root.name = 'UserModelRoot';
       root.add(innerContent);
       const { body } = init;
-      const posable = Boolean(
-        detectedBones &&
-          (body || detectedBones.hips || detectedBones.leftHand || detectedBones.rightHand || detectedBones.head)
-      );
+      const posable = Boolean(detectedBones && Object.values(detectedBones).some(Boolean));
       const obj: StageObject = {
         ...init,
         id: crypto.randomUUID(),
@@ -1773,7 +1771,8 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
       };
       if (obj.bones) {
         rememberRestPose(obj.bones);
-        if (!body || body.isFullFigure) {
+        const { head, leftHand, rightHand, leftFoot, rightFoot } = obj.bones;
+        if (body ? body.isFullFigure : head || leftHand || rightHand || leftFoot || rightFoot) {
           const { container, handles } = createIKHandles();
           obj.ikHandles = handles;
           obj.ikContainer = container;
@@ -1828,13 +1827,14 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
     [addStageObject]
   );
 
-  // Load 3D model from file (.glb, .gltf, .obj) via direct buffer/text parsing (CSP-safe in Tauri & Web)
+  // Load 3D model from file (.glb, .gltf, .obj, .fbx) via direct buffer/text parsing (CSP-safe in Tauri & Web)
   const loadFromFile = useCallback(
     (file: File, options: Load3DModelOptions = {}) => {
       // Several models can load at once, but never into a stage that was closed or rebuilt meanwhile
       const scene = sceneRef.current;
       if (!scene) return;
-      const fileName = file.name.toLowerCase();
+      const format = model3DFormat(file.name);
+      if (!format) return;
 
       const fitAndAttach = (model: THREE.Group | THREE.Object3D) => {
         if (sceneRef.current !== scene) {
@@ -1893,13 +1893,16 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
         normalizedWrapper.add(model);
 
         const body = setupMannequinBody(model);
-        const detectedBones = findHumanoidBones(model);
+        let detectedBones = findHumanoidBones(model);
         let start: MannequinState | null = null;
         if (body) {
           Object.assign(detectedBones, mannequinJointBones(body));
           start = createDefaultMannequinState();
           Object.assign(start.shape, options.shape);
           applyBodyShape(body, start.shape);
+        } else {
+          // Limbs come last, so where joints overlap the limb is the one that gets clicked
+          detectedBones = { ...findOtherBones(model, detectedBones), ...detectedBones };
         }
         // Models brought in from outside stay available in the 3D Materials panel
         if (!isLibraryFile(file)) {
@@ -1921,48 +1924,16 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
         );
       };
 
-      const reportLoadError = (kindLabel: string, err: unknown) => {
-        console.error(`[3D] ${kindLabel} load error:`, err);
-        if (sceneRef.current === scene) {
-          uiStoreActions.showToast(t('Failed to load 3D model "{name}".', { name: file.name }));
-        }
-      };
-
-      if (fileName.endsWith('.glb') || fileName.endsWith('.gltf')) {
-        const loader = new GLTFLoader();
-        const readPromise: Promise<ArrayBuffer | string> = fileName.endsWith('.gltf')
-          ? file.text()
-          : file.arrayBuffer();
-        void readPromise
-          .then((data) => {
-            if (sceneRef.current !== scene) return;
-            loader.parse(
-              data,
-              '',
-              (gltf) => {
-                fitAndAttach(gltf.scene);
-              },
-              (err) => {
-                reportLoadError('GLTF', err);
-              }
-            );
-          })
-          .catch((err) => {
-            reportLoadError('GLTF', err);
-          });
-      } else if (fileName.endsWith('.obj')) {
-        const loader = new OBJLoader();
-        void file
-          .text()
-          .then((text) => {
-            if (sceneRef.current !== scene) return;
-            const obj = loader.parse(text);
-            fitAndAttach(obj);
-          })
-          .catch((err) => {
-            reportLoadError('OBJ', err);
-          });
-      }
+      void file
+        .arrayBuffer()
+        .then((data) => (sceneRef.current === scene ? parseModel3D(data, format) : null))
+        .then((model) => model && fitAndAttach(model))
+        .catch((err) => {
+          console.error(`[3D] ${format} load error:`, err);
+          if (sceneRef.current === scene) {
+            uiStoreActions.showToast(t('Failed to load 3D model "{name}".', { name: file.name }));
+          }
+        });
     },
     [addStageObject, t]
   );
@@ -2896,7 +2867,7 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
             ref={fileInputRef}
             type="file"
             multiple
-            accept=".glb,.gltf,.obj"
+            accept=".glb,.gltf,.obj,.fbx"
             className="hidden"
             onChange={handleFileUpload}
           />

@@ -434,7 +434,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
           },
           {
             id: 'file-import-3d',
-            label: t('Import 3D Model (.glb, .obj)...'),
+            label: t('Import 3D Model (.glb, .fbx, .obj)...'),
             disabled: !hasOpenDocument,
             onClick: handleTriggerImport3DFile,
           },
@@ -561,7 +561,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
           },
           {
             id: 'edit-import-3d',
-            label: t('Import 3D File (.glb, .obj)...'),
+            label: t('Import 3D File (.glb, .fbx, .obj)...'),
             disabled: !hasOpenDocument,
             onClick: handleTriggerImport3DFile,
           },

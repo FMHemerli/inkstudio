@@ -1193,7 +1193,7 @@ export const AppShell: React.FC<AppShellProps> = React.memo(
         <input
           ref={import3DFileInputRef}
           type="file"
-          accept=".glb,.gltf,.obj"
+          accept=".glb,.gltf,.obj,.fbx"
           onChange={handleImport3DFileInputChange}
           className="hidden"
         />
