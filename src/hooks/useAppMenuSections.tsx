@@ -959,6 +959,24 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
                 disabled: Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas),
                 onClick: () => addLayerMask(activeLayerId, { invert: true }),
               },
+              { id: 'layer-mask-div-1', label: '', divider: true },
+              {
+                id: 'layer-mask-toggle',
+                label:
+                  activeLayer?.maskEnabled === false ? t('Enable Layer Mask') : t('Disable Layer Mask'),
+                disabled: !Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas),
+                onClick: () => toggleLayerMask(activeLayerId),
+              },
+              {
+                id: 'layer-mask-link',
+                label:
+                  activeLayer?.maskLinked === false
+                    ? t('Link Mask to Layer')
+                    : t('Unlink Mask from Layer'),
+                disabled: !Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas),
+                onClick: () => toggleMaskLinked(activeLayerId),
+              },
+              { id: 'layer-mask-div-2', label: '', divider: true },
               {
                 id: 'layer-mask-apply',
                 label: t('Apply Layer Mask'),
@@ -977,22 +995,6 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
                   !Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas) ||
                   isLayerEffectivelyLocked(layers, activeLayer?.id),
                 onClick: () => removeLayerMask(activeLayerId),
-              },
-              {
-                id: 'layer-mask-toggle',
-                label:
-                  activeLayer?.maskEnabled === false ? t('Enable Layer Mask') : t('Disable Layer Mask'),
-                disabled: !Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas),
-                onClick: () => toggleLayerMask(activeLayerId),
-              },
-              {
-                id: 'layer-mask-link',
-                label:
-                  activeLayer?.maskLinked === false
-                    ? t('Link Mask to Layer')
-                    : t('Unlink Mask from Layer'),
-                disabled: !Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas),
-                onClick: () => toggleMaskLinked(activeLayerId),
               },
             ],
           },

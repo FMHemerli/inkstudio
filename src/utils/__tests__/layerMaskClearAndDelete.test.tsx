@@ -746,7 +746,7 @@ describe('Layer Mask Clear & Delete targeting', () => {
     expect(mockNative.removeNativeLayerMask).toHaveBeenCalledWith('doc-1', 'r1', true, true);
   });
 
-  it('RightSidebar context menu places Apply Mask directly above Delete Mask and disables it on non-raster/locked layers', () => {
+  it('RightSidebar mask context menu places Apply Mask directly above Delete Mask and disables it on non-raster/locked layers', () => {
     const onRemoveLayerMask = vi.fn();
     const raster = makeLayer({ id: 'r1', name: 'Raster 1', type: 'raster', hasMask: true });
     const vector = makeLayer({ id: 'v1', name: 'Vector 1', type: 'vector', hasMask: true });
@@ -805,12 +805,12 @@ describe('Layer Mask Clear & Delete targeting', () => {
         }
         return null;
       };
-      const rowEl = findByAttr(dom.container, 'data-layer-id', targetId);
-      expect(rowEl).not.toBeNull();
+      const maskThumbEl = findByAttr(dom.container, 'data-testid', `layer-mask-thumb-${targetId}`);
+      expect(maskThumbEl).not.toBeNull();
       act(() => {
-        const propsKey = Object.keys(rowEl!).find((k) => k.startsWith('__reactProps$'));
+        const propsKey = Object.keys(maskThumbEl!).find((k) => k.startsWith('__reactProps$'));
         const onContextMenu = propsKey
-          ? (rowEl as unknown as Record<string, { onContextMenu?: (e: unknown) => void }>)[
+          ? (maskThumbEl as unknown as Record<string, { onContextMenu?: (e: unknown) => void }>)[
               propsKey
             ]?.onContextMenu
           : undefined;
@@ -855,6 +855,182 @@ describe('Layer Mask Clear & Delete targeting', () => {
     const lockedApply = findButtons(dom.doc.body).find((b) => b.textContent === 'Apply Mask');
     expect(lockedApply?.disabled).toBe(true);
     expect(lockedApply?.getAttribute('title')).toBe('Unlock layer to apply mask');
+  });
+
+  it('right-clicking the Layer Mask thumbnail shows only Layer Mask actions, while right-clicking the Layer row keeps Add Layer Mask (disabled when a mask exists)', () => {
+    const onSelectLayer = vi.fn();
+    const onSelectEditTarget = vi.fn();
+    const onAddLayerMask = vi.fn();
+    const adj = makeLayer({
+      id: 'a1',
+      name: 'Hue/Saturation/Luminosity 1',
+      type: 'adjustment',
+      hasMask: true,
+    });
+    const plain = makeLayer({
+      id: 'p1',
+      name: 'Plain Layer',
+      type: 'raster',
+      hasMask: false,
+    });
+
+    root = createRoot(dom.container as unknown as Element);
+    act(() => {
+      root!.render(
+        <RightSidebar
+          dockedMode="layers"
+          hideColorPanel
+          hasOpenDocument
+          layers={[plain, adj]}
+          activeLayerId="a1"
+          selectedLayerIds={['a1']}
+          activeEditTarget="layer"
+          onSelectEditTarget={onSelectEditTarget}
+          historyList={[]}
+          historyIndex={-1}
+          onJumpToHistory={vi.fn()}
+          canUndo={false}
+          canRedo={false}
+          onUndo={vi.fn()}
+          onRedo={vi.fn()}
+          onSelectLayer={onSelectLayer}
+          onAddLayer={vi.fn()}
+          onDuplicateLayer={vi.fn()}
+          onDeleteLayer={vi.fn()}
+          onToggleVisibility={vi.fn()}
+          onToggleLock={vi.fn()}
+          onToggleAlphaLock={vi.fn()}
+          onToggleClipping={vi.fn()}
+          onToggleCollapse={vi.fn()}
+          onSetOpacity={vi.fn()}
+          onSetBlendMode={vi.fn()}
+          onRenameLayer={vi.fn()}
+          onMoveLayerToFolder={vi.fn()}
+          onSetLayerColorLabel={vi.fn()}
+          onSoloLayer={vi.fn()}
+          onRemoveLayerMask={vi.fn()}
+          onToggleLayerMask={vi.fn()}
+          onToggleMaskLinked={vi.fn()}
+          onAddLayerMask={onAddLayerMask}
+          onOpenAdjustmentModal={vi.fn()}
+          onOpenLayerStylesModal={vi.fn()}
+        />
+      );
+    });
+
+    const findByAttr = (node: MiniEl, attr: string, val: string): MiniEl | null => {
+      if (node.getAttribute(attr) === val) return node;
+      for (const c of node.childNodes) {
+        if (c instanceof MiniEl) {
+          const hit = findByAttr(c, attr, val);
+          if (hit) return hit;
+        }
+      }
+      return null;
+    };
+
+    const maskThumb = findByAttr(dom.container, 'data-testid', 'layer-mask-thumb-a1');
+    expect(maskThumb).not.toBeNull();
+    act(() => {
+      const propsKey = Object.keys(maskThumb!).find((k) => k.startsWith('__reactProps$'));
+      const onContextMenu = propsKey
+        ? (maskThumb as unknown as Record<string, { onContextMenu?: (e: unknown) => void }>)[
+            propsKey
+          ]?.onContextMenu
+        : undefined;
+      expect(typeof onContextMenu).toBe('function');
+      onContextMenu!({
+        preventDefault: () => {},
+        stopPropagation: () => {},
+        clientX: 60,
+        clientY: 60,
+      });
+    });
+
+    expect(onSelectLayer).toHaveBeenCalledWith('a1');
+    expect(onSelectEditTarget).toHaveBeenCalledWith('mask');
+
+    const menuEl = findByAttr(dom.doc.body, 'role', 'menu');
+    expect(menuEl).not.toBeNull();
+    const menuButtons = findButtons(menuEl!);
+    expect(menuButtons.map((b) => b.textContent)).toEqual([
+      'Disable Mask',
+      'Unlink Mask',
+      'Apply Mask',
+      'Delete Mask',
+    ]);
+    expect(findByAttr(menuEl!, 'data-testid', 'context-menu-color-labels')).toBeNull();
+    expect(findByAttr(menuEl!, 'data-testid', 'context-menu-solo-btn')).toBeNull();
+    expect(menuEl!.textContent).not.toContain('Hue/Saturation/Luminosity 1');
+    expect(menuEl!.textContent).not.toContain('Edit Adjustment...');
+    expect(menuEl!.textContent).not.toContain('Duplicate');
+    expect(menuEl!.textContent).not.toContain('Rename');
+
+    // Right-clicking a masked layer row opens the full Layer context menu with disabled Add Layer Mask (not the 4 mask actions)
+    const rowEl = findByAttr(dom.container, 'data-layer-id', 'a1');
+    expect(rowEl).not.toBeNull();
+    act(() => {
+      const propsKey = Object.keys(rowEl!).find((k) => k.startsWith('__reactProps$'));
+      const onContextMenu = propsKey
+        ? (rowEl as unknown as Record<string, { onContextMenu?: (e: unknown) => void }>)[
+            propsKey
+          ]?.onContextMenu
+        : undefined;
+      onContextMenu!({
+        preventDefault: () => {},
+        stopPropagation: () => {},
+        clientX: 60,
+        clientY: 60,
+      });
+    });
+
+    const fullMenuEl = findByAttr(dom.doc.body, 'role', 'menu');
+    expect(findByAttr(fullMenuEl!, 'data-testid', 'context-menu-color-labels')).not.toBeNull();
+    expect(findByAttr(fullMenuEl!, 'data-testid', 'context-menu-solo-btn')).not.toBeNull();
+    expect(fullMenuEl!.textContent).toContain('Edit Adjustment...');
+    const maskedLayerButtons = findButtons(fullMenuEl!);
+    const disabledAddBtn = maskedLayerButtons.find((b) => b.textContent === 'Add Layer Mask');
+    expect(disabledAddBtn).toBeDefined();
+    expect(disabledAddBtn?.disabled).toBe(true);
+    expect(disabledAddBtn?.getAttribute('title')).toBeNull();
+    expect(maskedLayerButtons.map((b) => b.textContent)).not.toContain('Disable Mask');
+    expect(maskedLayerButtons.map((b) => b.textContent)).not.toContain('Unlink Mask');
+    expect(maskedLayerButtons.map((b) => b.textContent)).not.toContain('Apply Mask');
+    expect(maskedLayerButtons.map((b) => b.textContent)).not.toContain('Delete Mask');
+    act(() => {
+      disabledAddBtn!.click();
+    });
+    expect(onAddLayerMask).not.toHaveBeenCalled();
+
+    // Right-clicking an unmasked layer row shows an enabled Add Layer Mask button that invokes onAddLayerMask
+    const plainRowEl = findByAttr(dom.container, 'data-layer-id', 'p1');
+    expect(plainRowEl).not.toBeNull();
+    act(() => {
+      const propsKey = Object.keys(plainRowEl!).find((k) => k.startsWith('__reactProps$'));
+      const onContextMenu = propsKey
+        ? (plainRowEl as unknown as Record<string, { onContextMenu?: (e: unknown) => void }>)[
+            propsKey
+          ]?.onContextMenu
+        : undefined;
+      onContextMenu!({
+        preventDefault: () => {},
+        stopPropagation: () => {},
+        clientX: 60,
+        clientY: 60,
+      });
+    });
+
+    const plainMenuEl = findByAttr(dom.doc.body, 'role', 'menu');
+    const enabledAddBtn = findButtons(plainMenuEl!).find((b) => b.textContent === 'Add Layer Mask');
+    expect(enabledAddBtn).toBeDefined();
+    expect(enabledAddBtn?.disabled).toBe(false);
+    expect(enabledAddBtn?.getAttribute('title')).toBe('Add Layer Mask (Alt+click to invert)');
+    act(() => {
+      enabledAddBtn!.click();
+    });
+    expect(onAddLayerMask).toHaveBeenCalledTimes(1);
+    expect(onAddLayerMask.mock.calls[0][0]).toBe('p1');
+    expect(Boolean(onAddLayerMask.mock.calls[0][1]?.invert)).toBe(false);
   });
 
   it('Layer > Layer Mask places Apply Layer Mask above Delete Layer Mask and exposes layer.applyMask shortcut defaulting to None', () => {
@@ -966,6 +1142,18 @@ describe('Layer Mask Clear & Delete targeting', () => {
 
       const layerMenu = sections.find((s) => s.id === 'layer');
       const maskSub = layerMenu?.items.find((i) => i.id === 'layer-mask-submenu')?.submenu ?? [];
+      expect(maskSub.map((i) => i.id)).toEqual([
+        'layer-mask-add',
+        'layer-mask-add-inverted',
+        'layer-mask-div-1',
+        'layer-mask-toggle',
+        'layer-mask-link',
+        'layer-mask-div-2',
+        'layer-mask-apply',
+        'layer-mask-delete',
+      ]);
+      expect(maskSub[2].divider).toBe(true);
+      expect(maskSub[5].divider).toBe(true);
       const applyIdx = maskSub.findIndex((i) => i.id === 'layer-mask-apply');
       const deleteIdx = maskSub.findIndex((i) => i.id === 'layer-mask-delete');
       expect(applyIdx).toBeGreaterThanOrEqual(0);
