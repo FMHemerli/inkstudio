@@ -17,6 +17,7 @@ import { HeldCanvasAction, getHeldCanvasAction } from './heldCanvasAction';
 import { isWebKitGtkRuntime } from './interfaceScale';
 import { isPenNearby } from './penActivity';
 import { CustomSubToolGroup, buildBrushToCustomGroupMap } from './subToolGroups';
+import { TOOL_MODE_COMMANDS, TOOL_MODE_DESCRIPTIONS } from './toolModes';
 import { t, td } from '../i18n';
 import { ALL_DOCK_PANEL_IDS, DOCK_PANEL_META, DockPanelId } from '../types/workspace';
 
@@ -24,6 +25,10 @@ export const SPRING_LOADED_HOLD_MS = 250;
 
 export const SUBTOOL_COMMAND_PREFIX = 'subtool:';
 export const SUBTOOL_GROUP_COMMAND_PREFIX = 'subtool-group:';
+
+/** Commands of menu items and Auto Actions, see extraShortcutCommands.ts */
+export const MENU_COMMAND_PREFIX = 'menu:';
+export const AUTO_ACTION_COMMAND_PREFIX = 'auto-action:';
 
 export function getSubToolCommandId(presetId: BrushPresetId): string {
   return `${SUBTOOL_COMMAND_PREFIX}${presetId}`;
@@ -129,6 +134,7 @@ export const SHORTCUT_CATEGORIES: readonly ShortcutCategory[] = [
   'Layer',
   'Edit',
   'Panels',
+  'Auto Actions',
 ];
 
 /** Command id prefix for the per-dock-panel show/hide shortcuts (no default keys). */
@@ -344,6 +350,15 @@ export const DEFAULT_COMMANDS: readonly CommandDefinition[] = [
     toolId: 'object',
     springLoaded: true,
   },
+  ...TOOL_MODE_COMMANDS.map(
+    (mode): CommandDefinition => ({
+      id: mode.id,
+      label: mode.label,
+      description: TOOL_MODE_DESCRIPTIONS[mode.target.tool],
+      category: 'Tools',
+      defaultShortcut: '',
+    })
+  ),
   {
     id: 'tool.prevSubTool',
     label: 'Previous Sub Tool',
@@ -792,6 +807,13 @@ export const DEFAULT_COMMANDS: readonly CommandDefinition[] = [
     id: 'layer.toggleVisibility',
     label: 'Show / Hide Layer',
     description: 'Toggle visibility of the active layer',
+    category: 'Layer',
+    defaultShortcut: '',
+  },
+  {
+    id: 'layer.solo',
+    label: 'Solo / Isolate Layer',
+    description: 'Show only the active layer, press again to bring the other layers back',
     category: 'Layer',
     defaultShortcut: '',
   },

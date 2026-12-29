@@ -116,7 +116,8 @@ export type ShortcutCategory =
   | 'Canvas View'
   | 'Layer'
   | 'Edit'
-  | 'Panels';
+  | 'Panels'
+  | 'Auto Actions';
 
 export type ShortcutOverrides = Record<string, string>;
 

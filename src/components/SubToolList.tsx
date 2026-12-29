@@ -122,6 +122,7 @@ import {
   isDecorationCustomGroup,
 } from '../utils/subToolGroups';
 import { activateSubToolPreset } from '../utils/subToolNavigation';
+import { useExtraCommandStore } from '../stores/useExtraCommandStore';
 import {
   DEFAULT_COMMANDS,
   buildSubToolShortcutCommands,
@@ -905,10 +906,15 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
     );
     const deletedBuiltinSet = useMemo(() => new Set(deletedBuiltinIds), [deletedBuiltinIds]);
 
+    const extraCommands = useExtraCommandStore((s) => s.commands);
     const allShortcutCommands = useMemo(
-      () => [...DEFAULT_COMMANDS, ...buildSubToolShortcutCommands(customBrushes, customGroups)],
+      () => [
+        ...DEFAULT_COMMANDS,
+        ...extraCommands,
+        ...buildSubToolShortcutCommands(customBrushes, customGroups),
+      ],
       // eslint-disable-next-line react-hooks/exhaustive-deps
-      [customBrushes, customGroups, deletedBuiltinIds]
+      [customBrushes, customGroups, extraCommands, deletedBuiltinIds]
     );
 
     const [isImportingSut, setIsImportingSut] = useState(false);

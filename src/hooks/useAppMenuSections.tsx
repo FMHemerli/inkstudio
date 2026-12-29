@@ -8,6 +8,7 @@ import {
   ExpressionColor,
   FilterType,
   LayerItem,
+  MenuItem,
   MenuSection,
   SoftProofSettings,
   TransformMode,
@@ -70,6 +71,7 @@ import { useUpdaterStore } from '../stores/useUpdaterStore';
 import { useI18n } from '../i18n';
 import {
   DEFAULT_COMMANDS,
+  MENU_COMMAND_PREFIX,
   detectShortcutPlatform,
   getOsModifierDisplayName,
   parseShortcut,
@@ -141,6 +143,8 @@ export interface UseAppMenuSectionsParams {
   handleMoveActiveLayer?: (direction: 'up' | 'down') => void;
   handleToggleActiveLayerProperty?: (prop: 'clipping' | 'alphaLock' | 'lock' | 'visibility') => void;
   rotateViewBy?: (deltaDeg: number) => void;
+  soloLayerId?: string | null;
+  handleSoloLayer?: (layerId: string) => void;
   handleAddLayer: (type?: 'raster' | 'folder') => void;
   handleFillScreentone?: () => void;
   toggleTone?: (layerId: string) => void;
@@ -235,6 +239,8 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
     handleMoveActiveLayer,
     handleToggleActiveLayerProperty,
     rotateViewBy,
+    soloLayerId = null,
+    handleSoloLayer,
     handleAddLayer,
     handleFillScreentone,
     toggleTone,
@@ -296,9 +302,12 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
     return (commandId: string): string | undefined => {
       if (cache.has(commandId)) return cache.get(commandId);
       const cmd = DEFAULT_COMMANDS.find((c) => c.id === commandId);
+      const keys = cmd
+        ? resolveCommandShortcut(cmd, shortcutOverrides)
+        : shortcutOverrides?.[commandId];
       let label: string | undefined;
-      if (cmd) {
-        const parsed = parseShortcut(resolveCommandShortcut(cmd, shortcutOverrides));
+      if (keys) {
+        const parsed = parseShortcut(keys);
         if (parsed) {
           const parts: string[] = [];
           if (parsed.ctrl) parts.push(platform === 'mac' && !parsed.meta ? 'Cmd' : 'Ctrl');
@@ -337,7 +346,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
     [activeAnimationTimeline, validLayerIds]
   );
 
-  return useMemo(
+  const sections = useMemo<MenuSection[]>(
     () => [
       {
         id: 'file',
@@ -1233,6 +1242,16 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
             shortcut: sc('layer.toggleVisibility'),
             disabled: !hasOpenDocument || !activeLayer || !handleToggleActiveLayerProperty,
             onClick: () => handleToggleActiveLayerProperty?.('visibility'),
+          },
+          {
+            id: 'layer-solo',
+            label:
+              soloLayerId && soloLayerId === activeLayerId
+                ? t('Exit Solo Mode')
+                : t('Solo / Isolate Layer'),
+            shortcut: sc('layer.solo'),
+            disabled: !hasOpenDocument || !activeLayer || !handleSoloLayer,
+            onClick: () => handleSoloLayer?.(activeLayerId),
           },
           { id: 'layer-div-delete', label: '', divider: true },
           {
@@ -2316,6 +2335,8 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
       handleMoveActiveLayer,
       handleToggleActiveLayerProperty,
       rotateViewBy,
+      soloLayerId,
+      handleSoloLayer,
       canRedo,
       canUndo,
       clearCanvas,
@@ -2415,4 +2436,15 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
       zoomOut,
     ]
   );
+
+  // Items without a command of their own show the key that the user gave them
+  return useMemo(() => {
+    const withKeys = (items: MenuItem[]): MenuItem[] =>
+      items.map((item) => {
+        if (item.submenu) return { ...item, submenu: withKeys(item.submenu) };
+        const shortcut = item.divider ? undefined : sc(`${MENU_COMMAND_PREFIX}${item.id}`);
+        return shortcut ? { ...item, shortcut } : item;
+      });
+    return sections.map((section) => ({ ...section, items: withKeys(section.items) }));
+  }, [sections, sc]);
 }

@@ -4,7 +4,7 @@ import { ALL_DOCK_PANEL_IDS, DOCK_PANEL_META, DockPanelId } from '../types/works
 import { ALL_BUILTIN_BRUSHES, ALL_BUILTIN_BRUSH_SECTIONS } from './presetBrushes';
 import { isBuiltinBrushDeleted } from './brushStorage';
 import { CustomSubToolGroup, buildBrushToCustomGroupMap } from './subToolGroups';
-import { activateSubToolGroup, activateSubToolPreset } from './subToolNavigation';
+import { activateSubToolGroup, activateSubToolPreset, activateToolMode } from './subToolNavigation';
 import { safeLocalStorageGetItem, safeLocalStorageSetItem } from './safeStorage';
 import {
   DEFAULT_COMMANDS,
@@ -23,7 +23,13 @@ import {
   workspaceStoreActions,
 } from '../stores';
 import { t, td } from '../i18n';
-import type { RetouchMode } from './toolConfigs';
+import { TOOL_MODE_COMMANDS } from './toolModes';
+import type { AutoActionSet } from './autoActionEngine';
+import {
+  buildAutoActionShortcutCommands,
+  getMenuItemCommandId,
+  stripTrailingEllipsis,
+} from './extraShortcutCommands';
 
 export type SearchCommandKind = 'tool' | 'panel' | 'command' | 'subtool';
 
@@ -128,64 +134,6 @@ export function recordRecentSearchCommandId(commandId: string): string[] {
   return next;
 }
 
-// Map menu item IDs to centralized ShortcutManager command IDs so custom user
-// shortcut overrides automatically appear in Search Commands.
-const MENU_ITEM_TO_SHORTCUT_ID: Record<string, string> = {
-  'file-new': 'file.new',
-  'file-open': 'file.open',
-  'file-save': 'file.save',
-  'file-save-incremental': 'file.saveIncremental',
-  'file-save-as': 'file.saveAs',
-  'edit-undo': 'edit.undo',
-  'edit-redo': 'edit.redo',
-  'edit-cut': 'edit.cut',
-  'edit-copy': 'edit.copy',
-  'edit-paste': 'edit.paste',
-  'edit-move-selection-layer': 'edit.moveSelectionToNewLayer',
-  'edit-delete': 'edit.delete',
-  'edit-clear-layer': 'layer.clear',
-  'edit-transform': 'edit.transform',
-  'edit-puppet-warp': 'edit.puppetWarp',
-  'edit-cage-transform': 'edit.cageTransform',
-  'edit-deselect': 'edit.deselect',
-  'edit-tonal-hue-saturation': 'edit.hueSaturation',
-  'edit-tonal-reverse-gradient': 'edit.invertColors',
-  'edit-settings': 'app.preferences',
-  'select-all': 'edit.selectAll',
-  'select-deselect': 'edit.deselect',
-  'select-invert': 'edit.invertSelection',
-  'select-outline': 'view.selectionOutline',
-  'select-cut': 'edit.cut',
-  'select-copy': 'edit.copy',
-  'select-move-to-layer': 'edit.moveSelectionToNewLayer',
-  'select-delete': 'edit.delete',
-  'select-transform': 'edit.transform',
-  'layer-new-raster': 'layer.newRaster',
-  'layer-duplicate': 'layer.duplicate',
-  'layer-delete': 'layer.delete',
-  'view-zoom-in': 'view.zoomIn',
-  'view-zoom-out': 'view.zoomOut',
-  'view-reset-zoom': 'view.resetZoom',
-  'view-zoom-100': 'view.zoomActualSize',
-  'view-reset-rotation': 'view.resetRotation',
-  'view-flip-horizontal': 'view.flipHorizontal',
-  'view-flip-vertical': 'view.flipVertical',
-  'view-value-check': 'view.valueCheck',
-  'view-nav-mode-split': 'view.navigatorValueMode',
-  'view-straight-ruler': 'view.straightRuler',
-  'view-toggle-ruler': 'view.perspectiveRuler',
-  'view-toggle-snap': 'view.perspectiveSnap',
-  'view-proof-colors': 'view.softProof',
-  'view-gamut-warning': 'view.gamutWarning',
-  'ruler-toggle-visibility': 'view.perspectiveRuler',
-  'ruler-toggle-snap': 'view.perspectiveSnap',
-  'anim-toggle-timeline': 'anim.toggleTimeline',
-  'anim-new-cel': 'anim.addCel',
-  'window-toggle-palettes': 'view.togglePalettes',
-  'window-toggle-quick-brushes': 'view.toggleQuickBrushPanel',
-  'edit-touch-settings': 'app.touchSettings',
-};
-
 // Menu item IDs skipped when flattening menuSections to prevent duplicates
 // (already represented as dedicated Panel entries, Search Commands itself, or duplicate aliases).
 const SKIPPED_MENU_ITEM_IDS = new Set<string>([
@@ -251,6 +199,7 @@ const COMMAND_KEYWORDS: Record<string, string[]> = {
   'filter-emboss': ['relief', 'bump'],
   'layer-new-raster': ['add layer', 'create layer'],
   'layer-new-folder': ['group', 'directory'],
+  'layer-solo': ['solo mode', 'isolate', 'only this layer', 'hide others'],
   'layer-styles': ['stroke', 'drop shadow', 'outer glow', 'effects', 'fx'],
 };
 
@@ -276,24 +225,6 @@ const PANEL_KEYWORDS: Record<DockPanelId, string[]> = {
   pages: ['page manager', 'comic', 'manga', 'project', 'story', 'spread'],
 };
 
-const RETOUCH_SUBTOOLS: ReadonlyArray<{
-  mode: RetouchMode;
-  label: string;
-  keywords: string[];
-}> = [
-  { mode: 'smudge', label: 'Smudge Tool', keywords: ['retouch', 'blend', 'finger', 'smear'] },
-  { mode: 'blur', label: 'Blur Tool', keywords: ['retouch', 'soften', 'smooth'] },
-  { mode: 'dodge', label: 'Dodge Tool', keywords: ['retouch', 'lighten', 'brighten', 'highlight'] },
-  { mode: 'burn', label: 'Burn Tool', keywords: ['retouch', 'darken', 'shadow'] },
-  { mode: 'sponge', label: 'Sponge Tool', keywords: ['retouch', 'saturate', 'desaturate'] },
-  { mode: 'clone-stamp', label: 'Clone Stamp Tool', keywords: ['retouch', 'stamp', 'duplicate', 'copy'] },
-  { mode: 'heal', label: 'Healing Brush Tool', keywords: ['retouch', 'repair', 'spot', 'blemish'] },
-];
-
-function stripTrailingEllipsis(label: string): string {
-  return label.replace(/(\.{3}|…)\s*$/, '').trim();
-}
-
 export interface BuildSearchCatalogParams {
   menuSections: MenuSection[];
   shortcuts: ShortcutOverrides;
@@ -303,6 +234,7 @@ export interface BuildSearchCatalogParams {
   isAppearanceStudioOpen: boolean;
   customBrushes: readonly CspBrush[];
   customSubToolGroups: readonly CustomSubToolGroup[];
+  autoActionSets?: readonly AutoActionSet[];
   onExecuteShortcutCommand: (commandId: string) => boolean;
   onOpenCollabModal?: () => void;
   onShowToast?: (msg: string) => void;
@@ -323,6 +255,7 @@ export function buildSearchCommandCatalog(params: BuildSearchCatalogParams): Sea
     isAppearanceStudioOpen,
     customBrushes,
     customSubToolGroups,
+    autoActionSets = [],
     onExecuteShortcutCommand,
     onOpenCollabModal,
     onShowToast,
@@ -384,42 +317,21 @@ export function buildSearchCommandCatalog(params: BuildSearchCatalogParams): Sea
     });
   }
 
-  // Dedicated Retouch sub-mode tools (Smudge, Blur, Dodge, Burn, Sponge, Clone Stamp, Healing Brush)
-  const retouchShortcut = getShortcut('tool.retouch');
-  for (const sub of RETOUCH_SUBTOOLS) {
+  // Single shapes and modes of the tools (Ellipse, Lasso Fill, Smudge...)
+  for (const mode of TOOL_MODE_COMMANDS) {
     entries.push({
-      id: `tool.retouch.${sub.mode}`,
-      label: t(sub.label),
-      englishLabel: sub.label,
+      id: mode.id,
+      label: td(mode.label),
+      englishLabel: mode.label,
       category: toolCategory,
       englishCategory: 'Tool',
       kind: 'tool',
-      shortcut: retouchShortcut,
-      shortcutCommandId: 'tool.retouch',
-      keywords: sub.keywords,
-      execute: () => {
-        toolStoreActions.updateRetouchSettings({ mode: sub.mode });
-        toolStoreActions.selectTool('retouch');
-      },
+      shortcut: getShortcut(mode.id),
+      shortcutCommandId: mode.id,
+      keywords: [...mode.keywords],
+      execute: () => activateToolMode(mode.target),
     });
   }
-
-  // Dedicated Mesh Gradient tool entry
-  entries.push({
-    id: 'tool.gradient.mesh',
-    label: t('Mesh Gradient Tool'),
-    englishLabel: 'Mesh Gradient Tool',
-    category: toolCategory,
-    englishCategory: 'Tool',
-    kind: 'tool',
-    shortcut: getShortcut('tool.gradient'),
-    shortcutCommandId: 'tool.gradient',
-    keywords: ['gradient', 'mesh', 'warp', 'nodes', 'color blend'],
-    execute: () => {
-      toolStoreActions.updateGradientSettings({ type: 'mesh' });
-      toolStoreActions.selectTool('gradient');
-    },
-  });
 
   // -------------------------------------------------------------------------
   // 2. Panels & Studio Drawers
@@ -537,6 +449,30 @@ export function buildSearchCommandCatalog(params: BuildSearchCatalogParams): Sea
       keywords: ['smaller', 'radius', 'diameter'],
     },
     {
+      id: 'tool.lassoErase',
+      category: t('Tool'),
+      englishCategory: 'Tool',
+      keywords: ['eraser', 'freehand', 'enclose'],
+    },
+    {
+      id: 'tool.prevTool',
+      category: t('Tool'),
+      englishCategory: 'Tool',
+      keywords: ['cycle', 'previous'],
+    },
+    {
+      id: 'tool.nextTool',
+      category: t('Tool'),
+      englishCategory: 'Tool',
+      keywords: ['cycle', 'next'],
+    },
+    {
+      id: 'touch.toggleFingerTools',
+      category: t('Tool'),
+      englishCategory: 'Tool',
+      keywords: ['touch', 'draw with finger'],
+    },
+    {
       id: 'color.swap',
       category: t('Color'),
       englishCategory: 'Color',
@@ -637,10 +573,10 @@ export function buildSearchCommandCatalog(params: BuildSearchCatalogParams): Sea
 
       if (!item.onClick) continue;
 
-      const shortcutCmdId = MENU_ITEM_TO_SHORTCUT_ID[item.id];
+      const shortcutCmdId = getMenuItemCommandId(item.id) ?? undefined;
       const liveShortcut = shortcutCmdId
         ? getShortcut(shortcutCmdId)
-        : formatCompactShortcut(item.shortcut, platform);
+        : '';
       const cleanLabel = stripTrailingEllipsis(item.label);
       const subtitle = parentTrail.length > 0 ? parentTrail.join(' › ') : undefined;
       const shortcutDef = shortcutCmdId ? DEFAULT_COMMAND_MAP.get(shortcutCmdId) : undefined;
@@ -673,6 +609,24 @@ export function buildSearchCommandCatalog(params: BuildSearchCatalogParams): Sea
 
   for (const section of menuSections) {
     pushMenuItems(section.items, section.label, section.id);
+  }
+
+  for (const cmd of buildAutoActionShortcutCommands(autoActionSets)) {
+    entries.push({
+      id: cmd.id,
+      label: cmd.label,
+      category: t('Auto Actions'),
+      englishCategory: 'Auto Actions',
+      kind: 'command',
+      shortcut: getShortcut(cmd.id) || undefined,
+      shortcutCommandId: cmd.id,
+      subtitle: cmd.groupBadge,
+      keywords: ['macro', 'play', 'batch'],
+      disabled: !hasOpenDocument,
+      execute: () => {
+        if (hasOpenDocument) onExecuteShortcutCommand(cmd.id);
+      },
+    });
   }
 
   // -------------------------------------------------------------------------

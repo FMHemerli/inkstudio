@@ -15,6 +15,7 @@ import {
   saveActiveDecorationPresetId,
   saveActivePresetId,
 } from './brushPresetManager';
+import type { ToolModeTarget } from './toolModes';
 import { getCachedCustomBrushes, prepareBrushSettingsForCsp } from './brushStorage';
 import {
   ActiveSubToolGroupTab,
@@ -399,6 +400,28 @@ export function activateSubToolGroup(
   }
 
   return null;
+}
+
+/** Switches to a tool with one of its shapes or modes already chosen. */
+export function activateToolMode(target: ToolModeTarget): void {
+  toolStoreActions.selectTool(target.tool);
+  switch (target.tool) {
+    case 'shape':
+      toolStoreActions.updateShapeSettings(target.settings);
+      break;
+    case 'fill':
+      toolStoreActions.updateFillSettings(target.settings);
+      break;
+    case 'gradient':
+      toolStoreActions.updateGradientSettings(target.settings);
+      break;
+    case 'retouch':
+      toolStoreActions.updateRetouchSettings(target.settings);
+      break;
+    case 'liquify':
+      toolStoreActions.updateLiquifySettings(target.settings);
+      break;
+  }
 }
 
 /**

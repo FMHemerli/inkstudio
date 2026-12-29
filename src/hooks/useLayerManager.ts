@@ -386,6 +386,7 @@ export function useLayerManager({
   return {
     layers,
     layersRef,
+    activeLayerIdRef,
     layersSessionId,
     setLayers,
     activeLayerId,

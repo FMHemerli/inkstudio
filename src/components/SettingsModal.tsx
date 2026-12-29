@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useExtraCommandStore } from '../stores/useExtraCommandStore';
 import { version as APP_VERSION } from '../../package.json';
 import { safeLocalStorageSetItem } from '../utils/safeStorage';
 import {
@@ -251,6 +252,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [recordWithOsModifier, setRecordWithOsModifier] = useState<boolean>(false);
   const [customBrushes, setCustomBrushes] = useState<CspBrush[]>(() => getCachedCustomBrushes());
   const customSubToolGroups = useSubToolGroupStore((s) => s.groups);
+  const extraCommands = useExtraCommandStore((s) => s.commands);
   const [pendingConflict, setPendingConflict] = useState<{
     commandId: string;
     shortcut: string;
@@ -261,8 +263,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const osKeyLabel = getOsModifierDisplayName(shortcutPlatform);
 
   const allCommands = useMemo(
-    () => [...DEFAULT_COMMANDS, ...buildSubToolShortcutCommands(customBrushes, customSubToolGroups)],
-    [customBrushes, customSubToolGroups, lang]
+    () => [
+      ...DEFAULT_COMMANDS,
+      ...extraCommands,
+      ...buildSubToolShortcutCommands(customBrushes, customSubToolGroups),
+    ],
+    [customBrushes, customSubToolGroups, extraCommands, lang]
   );
 
   useEffect(() => {

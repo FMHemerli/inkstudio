@@ -27,6 +27,7 @@ import { notifyOccludersDirty } from './focus/focusHudUtils';
 import {
   selectHasOpenDocument,
   uiStoreActions,
+  useAutoActionStore,
   useDocumentStore,
   useSubToolGroupStore,
   useUiStore,
@@ -85,6 +86,7 @@ export const SearchCommandsPanel: React.FC<SearchCommandsPanelProps> = React.mem
     const workspaceLayout = useWorkspaceStore((s) => s.layout);
     const quickBrushPanelVisible = useWorkspaceStore((s) => s.quickBrushPanel.visible);
     const customSubToolGroups = useSubToolGroupStore((s) => s.groups);
+    const autoActionSets = useAutoActionStore((s) => s.sets);
 
     const [query, setQuery] = useState('');
     const [selectedIndex, setSelectedIndex] = useState(0);
@@ -158,6 +160,7 @@ export const SearchCommandsPanel: React.FC<SearchCommandsPanelProps> = React.mem
         isAppearanceStudioOpen,
         customBrushes,
         customSubToolGroups,
+        autoActionSets,
         onExecuteShortcutCommand: (cmdId) => shortcutManager.executeCommand(cmdId),
         onOpenCollabModal,
         onShowToast: showToast,
@@ -172,6 +175,7 @@ export const SearchCommandsPanel: React.FC<SearchCommandsPanelProps> = React.mem
       isAppearanceStudioOpen,
       customBrushes,
       customSubToolGroups,
+      autoActionSets,
       onOpenCollabModal,
       showToast,
       lang,
