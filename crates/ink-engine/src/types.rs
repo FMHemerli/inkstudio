@@ -547,7 +547,7 @@ impl Default for InteractionPolicy {
 
 /// High-frequency tablet/pen sample pushed directly into the lock-free `rtrb` ring buffer
 /// from `src-tauri/src/tablet_input.rs` (zero JSON, zero IPC).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct NativeInputSample {
     /// Sub-pixel physical X coordinate relative to the top-level window client origin.
     pub phys_x: f32,
@@ -711,6 +711,10 @@ pub enum EngineCommand {
         straight: Option<crate::stroke::StraightRulerConfig>,
         perspective: Option<crate::stroke::PerspectiveRulerConfig>,
     },
+    /// Turns the QuickShape hold detection on or off.
+    SetQuickShapeEnabled(bool),
+    /// Paints the held stroke `id` again along a shape (`[x, y, corner]` in canvas pixels).
+    QuickShapeApply { id: u32, points: Vec<[f64; 3]> },
     /// Updates active symmetry / mirror / radial / kaleidoscope ruler configuration.
     SetSymmetryRuler(Option<crate::stroke::SymmetryRulerConfig>),
     /// Updates stabilizer physics mode (`WeightedEma` vs `PullString` "Lazy Mouse") & radius.
@@ -969,6 +973,31 @@ pub struct ThumbnailUpdate {
     pub mask_thumbnail_url: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum QuickShapePhase {
+    /// The pen rests at the end of a stroke; `points` is the raw path so far.
+    Hold,
+    /// The pen moved after the stroke became a shape.
+    Drag,
+    /// The stroke is over.
+    End,
+}
+
+/// QuickShape progress of the stroke `id`, in canvas pixels.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuickShapeEvent {
+    pub id: u32,
+    pub phase: QuickShapePhase,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub points: Vec<[f64; 2]>,
+    pub x: f64,
+    pub y: f64,
+    pub shift: bool,
+    pub alt: bool,
+}
+
 /// Lightweight events emitted from `ink-engine` back to the host (throttled outside hot strokes).
 #[derive(Debug, Clone)]
 pub enum EngineEvent {
@@ -987,6 +1016,8 @@ pub enum EngineEvent {
         doc_y: Option<i32>,
         pressure: f32,
     },
+    /// The pen rests on a stroke, adjusts its shape, or lifted from it.
+    QuickShape(QuickShapeEvent),
     /// Emitted whenever Rust-side undo/redo history mutates (e.g. native stroke commit).
     HistoryChanged {
         doc_id: String,

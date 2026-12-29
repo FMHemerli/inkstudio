@@ -1802,6 +1802,17 @@ async fn native_flush_active_stroke(commit: Option<bool>) -> Result<(), String> 
 }
 
 #[tauri::command]
+fn native_set_quick_shape_enabled(enabled: bool) {
+    native_engine::set_quick_shape_enabled(enabled);
+}
+
+/// Not async: the shapes of one drag must reach the engine in order.
+#[tauri::command]
+fn native_quick_shape_apply(id: u32, points: Vec<[f64; 3]>) {
+    native_engine::quick_shape_apply(id, points);
+}
+
+#[tauri::command]
 fn native_set_symmetry_ruler(config: Option<ink_engine::SymmetryRulerConfig>) {
     native_engine::set_symmetry_ruler(config);
 }
@@ -3973,6 +3984,8 @@ pub fn run() {
             native_engine_set_pressure_curve,
             native_engine_set_rulers,
             native_flush_active_stroke,
+            native_set_quick_shape_enabled,
+            native_quick_shape_apply,
             native_set_symmetry_ruler,
             native_set_stabilizer_mode,
             native_set_cursor_pro_options,

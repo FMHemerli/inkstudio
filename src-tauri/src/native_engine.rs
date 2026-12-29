@@ -121,6 +121,7 @@ pub struct NativeAutoCreatedCelPayload {
 pub const EVENT_CAMERA: &str = "native-engine://camera";
 pub const EVENT_DIAGNOSTICS: &str = "native-engine://diagnostics";
 pub const EVENT_POINTER_STAT: &str = "native-engine://pointer-stat";
+pub const EVENT_QUICK_SHAPE: &str = "native-engine://quick-shape";
 pub const EVENT_HISTORY: &str = "native-engine://history";
 pub const EVENT_THUMBNAILS: &str = "native-engine://thumbnails";
 pub const EVENT_STROKE_COMMITTED: &str = "native-engine://stroke-committed";
@@ -442,6 +443,7 @@ mod win_host {
         pressure_curve: Option<GlobalPressureCurve>,
         rulers: Option<(Option<StraightRulerConfig>, Option<PerspectiveRulerConfig>)>,
         symmetry_ruler: Option<Option<SymmetryRulerConfig>>,
+        quick_shape_enabled: Option<bool>,
         stabilizer_mode: Option<(StabilizerMode, f32)>,
         cursor_pro_options: Option<CursorProConfig>,
         policy: Option<InteractionPolicy>,
@@ -2062,6 +2064,9 @@ mod win_host {
                                             }
                                             let _ = app_handle.emit(EVENT_DIAGNOSTICS, diag);
                                         }
+                                        EngineEvent::QuickShape(ev) => {
+                                            let _ = app_handle.emit(EVENT_QUICK_SHAPE, ev);
+                                        }
                                         EngineEvent::PointerStat {
                                             doc_x,
                                             doc_y,
@@ -2297,6 +2302,9 @@ mod win_host {
                                 straight,
                                 perspective,
                             });
+                        }
+                        if let Some(enabled) = pending.quick_shape_enabled {
+                            engine_arc.send_command(EngineCommand::SetQuickShapeEnabled(enabled));
                         }
                         if let Some(sym) = pending.symmetry_ruler {
                             engine_arc.send_command(EngineCommand::SetSymmetryRuler(sym));
@@ -2894,6 +2902,26 @@ mod win_host {
         }
     }
 
+    pub fn set_quick_shape_enabled(enabled: bool) {
+        if let Ok(guard) = RUNTIME.lock() {
+            if let Some(rt) = guard.as_ref() {
+                rt.engine
+                    .send_command(EngineCommand::SetQuickShapeEnabled(enabled));
+            } else if let Ok(mut pending) = PENDING_STARTUP.lock() {
+                pending.quick_shape_enabled = Some(enabled);
+            }
+        }
+    }
+
+    pub fn quick_shape_apply(id: u32, points: Vec<[f64; 3]>) {
+        if let Ok(guard) = RUNTIME.lock() {
+            if let Some(rt) = guard.as_ref() {
+                rt.engine
+                    .send_command(EngineCommand::QuickShapeApply { id, points });
+            }
+        }
+    }
+
     pub fn set_symmetry_ruler(config: Option<SymmetryRulerConfig>) {
         if let Ok(guard) = RUNTIME.lock() {
             if let Some(rt) = guard.as_ref() {
@@ -3393,6 +3421,8 @@ mod win_host {
         _perspective: Option<PerspectiveRulerConfig>,
     ) {
     }
+    pub fn set_quick_shape_enabled(_enabled: bool) {}
+    pub fn quick_shape_apply(_id: u32, _points: Vec<[f64; 3]>) {}
     pub fn set_symmetry_ruler(_config: Option<SymmetryRulerConfig>) {}
     pub fn set_stabilizer_mode(_mode: StabilizerMode, _pull_string_radius_px: f32) {}
     pub fn set_cursor_pro_options(_options: CursorProConfig) {}
@@ -3497,7 +3527,7 @@ pub use win_host::{
     render_scratchpad_preview, render_snapshot_flattened, retouch_session, set_appearance, set_brush, set_camera,
     set_collab_points_enabled, set_cursor, set_cursor_pro_options, set_cursor_shape,
     set_display_config, set_document, set_full_brush, set_mask_mode, set_occluded_rects,
-    set_policy, set_pressure_curve, set_rulers, set_stabilizer_mode, set_symmetry_ruler,
+    quick_shape_apply, set_policy, set_pressure_curve, set_quick_shape_enabled, set_rulers, set_stabilizer_mode, set_symmetry_ruler,
     set_tool_preview_rgba8, set_viewport, set_vram_budget, shutdown, sync_active_document,
     transform_begin, transform_cancel, transform_commit, transform_switch_mode, transform_update,
     upload_brush_texture,
@@ -3526,7 +3556,7 @@ pub use macos_host::{
     render_scratchpad_preview, render_snapshot_flattened, retouch_session, set_appearance, set_brush, set_camera,
     set_collab_points_enabled, set_cursor, set_cursor_pro_options, set_cursor_shape,
     set_display_config, set_document, set_full_brush, set_mask_mode, set_occluded_rects,
-    set_policy, set_pressure_curve, set_rulers, set_stabilizer_mode, set_symmetry_ruler,
+    quick_shape_apply, set_policy, set_pressure_curve, set_quick_shape_enabled, set_rulers, set_stabilizer_mode, set_symmetry_ruler,
     set_tool_preview_rgba8, set_viewport, set_vram_budget, shutdown, sync_active_document,
     transform_begin, transform_cancel, transform_commit, transform_switch_mode, transform_update,
     upload_brush_texture,
@@ -3562,7 +3592,7 @@ pub use linux_host::{
     render_scratchpad_preview, render_snapshot_flattened, retouch_session, set_appearance, set_brush, set_camera,
     set_collab_points_enabled, set_cursor, set_cursor_pro_options, set_cursor_shape,
     set_display_config, set_document, set_full_brush, set_mask_mode, set_occluded_rects,
-    set_policy, set_pressure_curve, set_rulers, set_stabilizer_mode, set_symmetry_ruler,
+    quick_shape_apply, set_policy, set_pressure_curve, set_quick_shape_enabled, set_rulers, set_stabilizer_mode, set_symmetry_ruler,
     set_tool_preview_rgba8, set_viewport, set_vram_budget, shutdown, sync_active_document,
     transform_begin, transform_cancel, transform_commit, transform_switch_mode, transform_update,
     upload_brush_texture,

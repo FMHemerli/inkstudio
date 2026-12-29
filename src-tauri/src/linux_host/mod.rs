@@ -63,6 +63,7 @@ struct PendingStartupCommands {
     pressure_curve: Option<GlobalPressureCurve>,
     rulers: Option<(Option<StraightRulerConfig>, Option<PerspectiveRulerConfig>)>,
     symmetry_ruler: Option<Option<SymmetryRulerConfig>>,
+    quick_shape_enabled: Option<bool>,
     stabilizer_mode: Option<(StabilizerMode, f32)>,
     cursor_pro_options: Option<CursorProConfig>,
     policy: Option<InteractionPolicy>,
@@ -800,6 +801,9 @@ fn replay_pending(engine: &EngineHandle, pending: PendingStartupCommands) {
     if let Some((straight, perspective)) = pending.rulers {
         engine.send_command(EngineCommand::SetRulers { straight, perspective });
     }
+    if let Some(enabled) = pending.quick_shape_enabled {
+        engine.send_command(EngineCommand::SetQuickShapeEnabled(enabled));
+    }
     if let Some(sym) = pending.symmetry_ruler {
         engine.send_command(EngineCommand::SetSymmetryRuler(sym));
     }
@@ -866,6 +870,9 @@ fn spawn_event_bridge(
                             ));
                         }
                         let _ = app_handle.emit(EVENT_DIAGNOSTICS, diag);
+                    }
+                    EngineEvent::QuickShape(ev) => {
+                        let _ = app_handle.emit(EVENT_QUICK_SHAPE, ev);
                     }
                     EngineEvent::PointerStat { doc_x, doc_y, pressure } => {
                         let _ = app_handle.emit(EVENT_POINTER_STAT, NativePointerStatPayload { doc_x, doc_y, pressure });
@@ -1362,6 +1369,14 @@ pub fn set_rulers(straight: Option<StraightRulerConfig>, perspective: Option<Per
         |(straight, perspective)| EngineCommand::SetRulers { straight, perspective },
         |p, v| p.rulers = Some(v),
     );
+}
+
+pub fn set_quick_shape_enabled(enabled: bool) {
+    send_or_queue(enabled, EngineCommand::SetQuickShapeEnabled, |p, v| p.quick_shape_enabled = Some(v));
+}
+
+pub fn quick_shape_apply(id: u32, points: Vec<[f64; 3]>) {
+    send(EngineCommand::QuickShapeApply { id, points });
 }
 
 pub fn set_symmetry_ruler(config: Option<SymmetryRulerConfig>) {

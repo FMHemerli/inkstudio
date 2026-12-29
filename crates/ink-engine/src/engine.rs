@@ -46,6 +46,7 @@ use std::time::Duration;
 
 mod brush_prep;
 mod collab_live;
+mod quick_shape;
 mod cpu_mode;
 
 #[cfg(not(target_os = "linux"))]
@@ -1300,6 +1301,13 @@ struct EngineThreadState {
     symmetry_ruler: Option<SymmetryRulerConfig>,
     policy: InteractionPolicy,
 
+    // QuickShape (see `engine/quick_shape.rs`)
+    quick_shape_enabled: bool,
+    quick_shape_counter: u32,
+    quick_shape: Option<quick_shape::QuickShapeStroke>,
+    quick_shape_style: NativeInputSample,
+    quick_shape_replay: Option<quick_shape::QuickShapeReplay>,
+
     navigator: NativeCameraNavigator,
     stylus_nav_backend: u8,
 
@@ -1489,6 +1497,11 @@ impl EngineThreadState {
             perspective_ruler: None,
             symmetry_ruler: None,
             policy: InteractionPolicy::default(),
+            quick_shape_enabled: false,
+            quick_shape_counter: 0,
+            quick_shape: None,
+            quick_shape_style: NativeInputSample::default(),
+            quick_shape_replay: None,
             navigator: NativeCameraNavigator::default(),
             stylus_nav_backend: 0,
             stroke_pipeline: NativeStrokePipeline::new(),
@@ -2260,6 +2273,13 @@ impl EngineThreadState {
                 stroke_brush.adopt_layer_impasto_light(light);
             }
         }
+        let replay = self.quick_shape_replay.take();
+        if replay.is_some() {
+            // A shape has the same line all the way round.
+            stroke_brush.taper = None;
+            stroke_brush.enable_flick_taper = false;
+            stroke_brush.post_correction = 0;
+        }
         let cpu_mode = self.is_cpu_mode();
         if cpu_mode {
             // Natural paint, colour mixing, ribbons and impasto paint as plain stamps on the CPU.
@@ -2271,6 +2291,7 @@ impl EngineThreadState {
             .stroke_id_counter
             .wrapping_mul(0x9E37_79B9_7F4A_7C15)
             ^ (sample.timestamp_ms.to_bits());
+        let stroke_seed = replay.as_ref().and_then(|r| r.seed).unwrap_or(stroke_seed);
 
         let primary_metrics = self.brush_tip_metrics(&stroke_brush);
         let mut primary_emitter = StrokeDabEmitter::new(
@@ -2410,10 +2431,10 @@ impl EngineThreadState {
             post_correction: stroke_brush.post_correction,
             smoothing: stroke_brush.smoothing,
             enable_flick_taper: stroke_brush.enable_flick_taper,
-            natural_pressure_tips: stroke_brush.natural_pressure_tips(),
+            natural_pressure_tips: replay.is_none() && stroke_brush.natural_pressure_tips(),
             zoom: self.camera.zoom.max(0.05) as f64,
-            straight_ruler: self.straight_ruler.clone(),
-            perspective_ruler: self.perspective_ruler.clone(),
+            straight_ruler: self.straight_ruler.clone().filter(|_| replay.is_none()),
+            perspective_ruler: self.perspective_ruler.clone().filter(|_| replay.is_none()),
         };
 
         let shift_anchor = if straight_line_anchor {
@@ -2439,6 +2460,10 @@ impl EngineThreadState {
             shift_anchor,
             pipe_cfg,
         );
+        let step = match replay.as_ref() {
+            Some(r) => self.stroke_pipeline.replace_with_path(&r.points, &r.corners),
+            None => step,
+        };
 
         let symmetry_branches = self
             .symmetry_ruler
@@ -2471,16 +2496,19 @@ impl EngineThreadState {
         self.active_stroke_dabs = 0;
         self.frame_dirty_doc_bounds = None;
 
-        self.begin_collab_live_stroke(
-            &active.doc_id,
-            &active.layer_id,
-            active.stroke_seed,
-            active.brush.size,
-            active.is_mask_stroke,
-            active.is_selection_stroke,
-            step.initial_point.as_ref(),
-            &step.sealed_segments,
-        );
+        // Peers get a shape with the commit: streaming every adjustment would flood them.
+        if replay.is_none() {
+            self.begin_collab_live_stroke(
+                &active.doc_id,
+                &active.layer_id,
+                active.stroke_seed,
+                active.brush.size,
+                active.is_mask_stroke,
+                active.is_selection_stroke,
+                step.initial_point.as_ref(),
+                &step.sealed_segments,
+            );
+        }
         self.accumulate_stroke_step(&mut active, step.initial_point, &step.sealed_segments);
         self.active_gpu_stroke = Some(active);
         self.sync_stroke_active_flag();
@@ -2883,6 +2911,9 @@ impl EngineThreadState {
         doc_y: f64,
         sample: NativeInputSample,
     ) {
+        if self.quick_shape_move(doc_x, doc_y, sample) {
+            return;
+        }
         if self.active_gpu_stroke.is_none() {
             if self.legacy_stroke_gen.is_active() {
                 let before = self.legacy_pending_dabs.len();
@@ -4404,6 +4435,12 @@ impl EngineThreadState {
                     self.straight_ruler = straight;
                     self.perspective_ruler = perspective;
                 }
+                EngineCommand::SetQuickShapeEnabled(enabled) => {
+                    self.quick_shape_enabled = enabled;
+                }
+                EngineCommand::QuickShapeApply { id, points } => {
+                    self.quick_shape_apply(id, &points);
+                }
                 EngineCommand::SetSymmetryRuler(cfg) => {
                     self.symmetry_ruler = cfg;
                 }
@@ -4465,9 +4502,12 @@ impl EngineThreadState {
                 EngineCommand::SetInteractionPolicy(policy) => {
                     let tool_changed = self.policy.active_tool != policy.active_tool;
                     self.policy = policy;
+                    // Shift and Alt adjust a held shape, although Alt also picks the eyedropper.
+                    let adjusts_shape = self.is_quick_shape_applied() && !policy.modal_open;
                     if (!policy.native_stroke_enabled
                         || !policy.active_tool.is_native_stroke_tool()
                         || policy.modal_open)
+                        && !adjusts_shape
                         && self.is_any_stroke_active()
                     {
                         self.finish_and_commit_gpu_stroke(clock::now_ms());
@@ -5266,6 +5306,9 @@ impl EngineThreadState {
                         force_temp_eraser,
                         straight_line_anchor,
                     );
+                    if !straight_line_anchor {
+                        self.quick_shape_begin(doc_x as f64, doc_y as f64, sample);
+                    }
                     self.active_stroke_backend = if self.is_any_stroke_active() {
                         sample.backend
                     } else {
@@ -6135,6 +6178,7 @@ impl EngineThreadState {
     }
 
     fn flush_throttled_events(&mut self, now_ms: f64) {
+        self.quick_shape_tick(now_ms);
         if let Some(deadline_ms) = self.pending_wheel_commit_deadline_ms {
             if now_ms >= deadline_ms {
                 self.pending_wheel_commit_deadline_ms = None;
