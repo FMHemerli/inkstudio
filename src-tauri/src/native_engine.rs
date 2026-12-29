@@ -380,16 +380,16 @@ mod win_host {
         GetCurrentThread, GetCurrentThreadId, SetThreadPriority, THREAD_PRIORITY_ABOVE_NORMAL,
     };
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-        GetAsyncKeyState, VK_CONTROL, VK_LBUTTON, VK_MBUTTON, VK_MENU, VK_RBUTTON, VK_SHIFT,
-        VK_SPACE,
+        GetAsyncKeyState, IsWindowEnabled, VK_CONTROL, VK_LBUTTON, VK_MBUTTON, VK_MENU,
+        VK_RBUTTON, VK_SHIFT, VK_SPACE,
     };
     use windows_sys::Win32::UI::Shell::{
         DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CallNextHookEx, DispatchMessageW, GetAncestor, GetClientRect, GetForegroundWindow,
-        GetMessageW, GetSystemMetrics, GetWindow, GetWindowLongW, GetWindowRect, IsIconic,
-        IsWindow, IsWindowVisible, PostThreadMessageW, SetWindowsHookExW, TranslateMessage,
+        CallNextHookEx, DispatchMessageW, GetAncestor, GetClientRect, GetCursorPos,
+        GetForegroundWindow, GetMessageW, GetSystemMetrics, GetWindow, GetWindowLongW,
+        GetWindowRect, IsIconic, IsWindow, IsWindowVisible, PostThreadMessageW, SetWindowsHookExW, TranslateMessage,
         UnhookWindowsHookEx, GA_ROOT, GA_ROOTOWNER, GWL_EXSTYLE, GW_HWNDPREV, HHOOK, MSG,
         MSLLHOOKSTRUCT, SC_KEYMENU, SIZE_MINIMIZED, SM_SWAPBUTTON, WA_INACTIVE, WH_MOUSE_LL,
         WM_ACTIVATE, WM_ACTIVATEAPP, WM_APP, WM_CANCELMODE, WM_CAPTURECHANGED, WM_DISPLAYCHANGE,
@@ -635,6 +635,7 @@ mod win_host {
         if (bits & LIFECYCLE_BIT_MINIMIZED) == 0 {
             if (bits & LIFECYCLE_BIT_DEACTIVATED) != 0 && !did_activate {
                 engine.send_command(EngineCommand::ResetActiveInteractions);
+                refresh_foreign_occluders(main_hwnd as HWND);
                 tablet_input::notify_window_deactivated();
             } else if (bits & LIFECYCLE_BIT_ACTIVATED) != 0 && !did_activate {
                 refresh_foreign_occluders(main_hwnd as HWND);
@@ -872,6 +873,8 @@ mod win_host {
     /// off the mouse-hook thread (`event_thread` on activation/restore and periodic low-rate tick).
     /// Uses pure kernel USER queries (`GetWindow` / `GetWindowRect` / `GetWindowLongW`) with
     /// ZERO `WM_NCHITTEST` message sends.
+    /// While another window is active, ordinary windows can cover the canvas too, so every visible
+    /// window above ours counts then, the app's own ones included.
     fn refresh_foreign_occluders(main_hwnd: HWND) {
         if main_hwnd.is_null() {
             return;
@@ -887,6 +890,7 @@ mod win_host {
         // Invisible windows cost only a couple of message-free USER calls, so walk far enough to
         // cover any realistic desktop; the expensive checks run only for visible topmost ones.
         const MAX_ZORDER_STEPS: usize = 8192;
+        let in_background = !is_main_window_foreground(main_hwnd);
         let mut next: Vec<(i32, i32, i32, i32)> = Vec::new();
         unsafe {
             let mut cur = GetWindow(main_hwnd, GW_HWNDPREV);
@@ -899,11 +903,11 @@ mod win_host {
                     let is_clickthrough = (ex & WS_EX_TRANSPARENT) != 0;
                     let is_shell_helper =
                         (ex & WS_EX_LAYERED) != 0 && (ex & WS_EX_NOACTIVATE) != 0;
-                    if is_topmost
+                    if (is_topmost || in_background)
                         && !is_clickthrough
                         && !is_shell_helper
                         && GetAncestor(cur, GA_ROOT) != main_hwnd
-                        && GetAncestor(cur, GA_ROOTOWNER) != main_hwnd
+                        && (in_background || GetAncestor(cur, GA_ROOTOWNER) != main_hwnd)
                         && !is_window_cloaked(cur)
                     {
                         let mut wr: RECT = std::mem::zeroed();
@@ -930,6 +934,16 @@ mod win_host {
         if *FOREIGN_OCCLUDERS.read() != next {
             *FOREIGN_OCCLUDERS.write() = next;
         }
+    }
+
+    /// True while the mouse is inside the cached client rect, whatever window covers it there.
+    fn is_cursor_in_client_rect() -> bool {
+        let Some(Some((l, t, r, b))) = load_cached_client_rect() else {
+            return false;
+        };
+        let mut pt = POINT { x: 0, y: 0 };
+        let known = unsafe { GetCursorPos(&mut pt) } != 0;
+        known && pt.x >= l && pt.x < r && pt.y >= t && pt.y < b
     }
 
     /// Lock-free, zero-`WM_NCHITTEST` hit-check for `WH_MOUSE_LL`: verifies `screen_pt` lies
@@ -1079,11 +1093,19 @@ mod win_host {
 
                 let has_active_capture = *nav_button != ActiveNavButton::None || *mouse_drawing;
                 if !has_active_capture && !is_main_window_foreground(main_hwnd) {
-                    if *was_hovering_canvas {
-                        *was_hovering_canvas = false;
-                        nav_tx.push(NativeNavEvent::HoverLeave);
+                    // The page hides the system cursor over the canvas even while another window
+                    // is active, so the brush cursor keeps following the mouse there. Clicks and
+                    // the wheel stay with the OS, and so do drags that began in another window.
+                    if msg != WM_MOUSEMOVE {
+                        return false;
                     }
-                    return false;
+                    if IsWindowEnabled(main_hwnd) == 0 || is_primary_mouse_button_down() {
+                        if *was_hovering_canvas {
+                            *was_hovering_canvas = false;
+                            nav_tx.push(NativeNavEvent::HoverLeave);
+                        }
+                        return false;
+                    }
                 }
 
                 let now_ms = ink_engine::clock::now_ms();
@@ -1182,7 +1204,6 @@ mod win_host {
                         {
                             return false;
                         }
-                        // Foreground already verified above when !has_active_capture.
                         // Check lock-free `hit_test` + cached screen rect & topmost occluders
                         // (zero synchronous `WindowFromPoint` / `WM_NCHITTEST` inside WH_MOUSE_LL).
                         let over_unoccluded = hit_test.try_is_unoccluded_canvas_point(px, py)
@@ -2005,7 +2026,8 @@ mod win_host {
                                 recv(occluder_tick) -> _ => {
                                     if ENGINE_ACTIVE.load(Ordering::Relaxed)
                                         && !WINDOW_MINIMIZED.load(Ordering::Relaxed)
-                                        && !WINDOW_INACTIVE.load(Ordering::Relaxed)
+                                        && (!WINDOW_INACTIVE.load(Ordering::Relaxed)
+                                            || is_cursor_in_client_rect())
                                     {
                                         refresh_foreign_occluders(main_hwnd_for_events as HWND);
                                     }
