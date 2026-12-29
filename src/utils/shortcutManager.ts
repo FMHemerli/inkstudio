@@ -669,6 +669,13 @@ export const DEFAULT_COMMANDS: readonly CommandDefinition[] = [
     defaultShortcut: 'Ctrl+Shift+P',
   },
   {
+    id: 'view.compositionGuides',
+    label: 'Toggle Composition Guides',
+    description: 'Toggle the non-destructive composition guides',
+    category: 'Canvas View',
+    defaultShortcut: 'Ctrl+;',
+  },
+  {
     id: 'view.selectionOutline',
     label: 'Show Selection Outline',
     description: 'Show or hide the outline around the selection',

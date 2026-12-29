@@ -85,6 +85,7 @@ export const MENU_ITEM_TO_SHORTCUT_ID: Record<string, string> = {
   'view-rotate-left': 'view.rotateLeft',
   'view-rotate-right': 'view.rotateRight',
   'view-grid-toggle': 'view.grid',
+  'view-composition-toggle': 'view.compositionGuides',
   'view-page-previous': 'page.previous',
   'view-page-next': 'page.next',
   'view-read-comic': 'page.read',

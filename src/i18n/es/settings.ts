@@ -396,6 +396,7 @@ export const ES_SETTINGS: TranslationDictionary = {
   'Toggle interactive straight ruler overlay': 'Muestra u oculta la regla recta interactiva',
   'Toggle Perspective Ruler': 'Mostrar u ocultar la regla de perspectiva',
   'Add or toggle 2-point perspective ruler': 'Añade o muestra la regla de perspectiva de dos puntos',
+  'Toggle Composition Guides': 'Mostrar u ocultar las guías de composición',
   'Toggle Perspective Snapping': 'Activar o desactivar el ajuste a la perspectiva',
   'Enable or disable brush snapping to perspective guides':
     'Activa o desactiva el ajuste del pincel a las guías de perspectiva',

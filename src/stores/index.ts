@@ -23,6 +23,7 @@ export {
   useDocumentStore,
   documentStoreActions,
   INITIAL_CANVAS_DIMENSIONS,
+  selectCompositionGuides,
   selectHasOpenDocument,
 } from './useDocumentStore';
 export type { DocumentStoreState } from './useDocumentStore';
