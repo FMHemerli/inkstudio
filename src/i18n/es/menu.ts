@@ -222,6 +222,7 @@ export const ES_MENU: TranslationDictionary = {
   'Hide Palettes': 'Ocultar las paletas',
   'Quick-Access Brush Panel': 'Panel de acceso rápido a pinceles',
   'Contextual Tool Options Bar': 'Barra de opciones de herramienta contextual',
+  'Quiet Panels': 'Paneles discretos',
   'Command Bar': 'Barra de comandos',
   'Document Tab Bar': 'Barra de pestañas de documentos',
   'Status Bar': 'Barra de estado',

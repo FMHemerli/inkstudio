@@ -91,6 +91,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
   const modifierKeys = useUiStore((s) => s.appSettings.modifierKeys);
   const showBrushSizeStrip = useUiStore((s) => s.appSettings.showBrushSizeStrip);
   const activeEditTarget = useDocumentStore((s) => s.activeEditTarget);
+  const quietPanels = useWorkspaceStore((s) => s.quietPanels);
   const palettesHidden = useWorkspaceStore((s) => s.palettesHidden);
 
   const activeLayer = Array.isArray(layers)
@@ -380,6 +381,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
   const showFloatingPill =
     showBrushSizeStrip &&
     !palettesHidden &&
+    !quietPanels &&
     !isResizeCanvasOpen &&
     !isTransformActive &&
     (effectiveTool === 'brush' ||

@@ -22,6 +22,7 @@ import {
   CommandActionId,
   HeaderButtonId,
   DEFAULT_STATUS_BAR_MODULES,
+  QUIET_HIDDEN_MODULES,
   DEFAULT_WORKSPACE_LOCKS,
   DOCK_PANEL_META,
   DockBottomZone,
@@ -1021,6 +1022,10 @@ export function getPresetLayout(preset: BuiltInWorkspacePresetId): WorkspaceLayo
 
 export function getPresetDefaultToolOptionsBar(preset: BuiltInWorkspacePresetId): boolean {
   return preset === 'photoshop-studio' || preset === 'toonz-studio';
+}
+
+export function isQuietPreset(preset: BuiltInWorkspacePresetId): boolean {
+  return preset === 'clip-studio';
 }
 
 function mirrorColumnSplitRows(col: DockColumn): DockColumn {
@@ -2787,7 +2792,11 @@ export function sanitizeStatusBarModules(raw: unknown): StatusBarModulesConfig {
     return { ...DEFAULT_STATUS_BAR_MODULES };
   }
   const r = raw as Record<string, unknown>;
+  const hiddenByQuiet = QUIET_HIDDEN_MODULES.filter(
+    (id) => r[id] === false && Array.isArray(r.hiddenByQuiet) && r.hiddenByQuiet.includes(id)
+  );
   return {
+    ...(hiddenByQuiet.length > 0 ? { hiddenByQuiet } : {}),
     toolInfo: typeof r.toolInfo === 'boolean' ? r.toolInfo : DEFAULT_STATUS_BAR_MODULES.toolInfo,
     canvasInfo:
       typeof r.canvasInfo === 'boolean' ? r.canvasInfo : DEFAULT_STATUS_BAR_MODULES.canvasInfo,
@@ -2839,6 +2848,7 @@ export function sanitizeSavedWorkspaces(raw: unknown): SavedWorkspaceProfile[] {
       layout,
       leftHandedMode: Boolean(r.leftHandedMode),
       showToolOptionsBar: Boolean(r.showToolOptionsBar),
+      quietPanels: Boolean(r.quietPanels),
       showStatusBar: typeof r.showStatusBar === 'boolean' ? r.showStatusBar : true,
       showDocumentTabs: typeof r.showDocumentTabs === 'boolean' ? r.showDocumentTabs : true,
       showCommandBar: typeof r.showCommandBar === 'boolean' ? r.showCommandBar : true,
@@ -2859,6 +2869,7 @@ export interface SerializeWorkspaceBundleInput {
   layout: WorkspaceLayout;
   leftHandedMode: boolean;
   showToolOptionsBar: boolean;
+  quietPanels?: boolean;
   showStatusBar: boolean;
   showDocumentTabs: boolean;
   showCommandBar: boolean;
@@ -2890,6 +2901,7 @@ export function serializeWorkspaceBundle(input: SerializeWorkspaceBundleInput): 
     layout: cloneLayout(input.layout),
     leftHandedMode: Boolean(input.leftHandedMode),
     showToolOptionsBar: Boolean(input.showToolOptionsBar),
+    quietPanels: Boolean(input.quietPanels),
     showStatusBar: Boolean(input.showStatusBar),
     showDocumentTabs: Boolean(input.showDocumentTabs),
     showCommandBar: Boolean(input.showCommandBar),
@@ -2991,6 +3003,7 @@ export function parseWorkspaceBundle(rawJson: string): ParseWorkspaceBundleResul
     layout,
     leftHandedMode: Boolean(root.leftHandedMode),
     showToolOptionsBar: Boolean(root.showToolOptionsBar),
+    quietPanels: Boolean(root.quietPanels),
     showStatusBar: typeof root.showStatusBar === 'boolean' ? root.showStatusBar : true,
     showDocumentTabs: typeof root.showDocumentTabs === 'boolean' ? root.showDocumentTabs : true,
     showCommandBar: typeof root.showCommandBar === 'boolean' ? root.showCommandBar : true,
@@ -3025,6 +3038,7 @@ export function createDefaultPersistedWorkspace(): PersistedWorkspaceState {
     showDocumentTabs: true,
     showCommandBar: true,
     showToolOptionsBar: false,
+    quietPanels: false,
     statusBarModules: { ...DEFAULT_STATUS_BAR_MODULES },
     workspaceLocks: { ...DEFAULT_WORKSPACE_LOCKS },
     navigatorPreviewMode: 'color',
@@ -3167,6 +3181,7 @@ export function loadWorkspaceState(): PersistedWorkspaceState {
       showDocumentTabs: typeof parsed.showDocumentTabs === 'boolean' ? parsed.showDocumentTabs : true,
       showCommandBar: typeof parsed.showCommandBar === 'boolean' ? parsed.showCommandBar : true,
       showToolOptionsBar,
+      quietPanels: Boolean(parsed.quietPanels),
       statusBarModules,
       workspaceLocks,
       navigatorPreviewMode,

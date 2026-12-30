@@ -311,6 +311,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
   const showStatusBar = useWorkspaceStore((s) => s.showStatusBar);
   const showDocumentTabs = useWorkspaceStore((s) => s.showDocumentTabs);
   const showCommandBar = useWorkspaceStore((s) => s.showCommandBar);
+  const quietPanels = useWorkspaceStore((s) => s.quietPanels);
   const showToolOptionsBar = useWorkspaceStore((s) => s.showToolOptionsBar);
   const navigatorPreviewMode = useWorkspaceStore((s) => s.navigatorPreviewMode);
   const isAppearanceStudioOpen = useUiStore((s) => s.isAppearanceStudioOpen);
@@ -2318,6 +2319,12 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
             checked: showStatusBar,
             onClick: () => workspaceStoreActions.setShowStatusBar(!showStatusBar),
           },
+          {
+            id: 'window-toggle-quiet-panels',
+            label: t('Quiet Panels'),
+            checked: quietPanels,
+            onClick: () => workspaceStoreActions.setQuietPanels(!quietPanels),
+          },
           { id: 'window-div-appearance', label: '', divider: true },
           ...(onOpenCollabModal
             ? [
@@ -2492,6 +2499,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
       showCommandBar,
       showDocumentTabs,
       showStatusBar,
+      quietPanels,
       showToolOptionsBar,
       showToast,
       softProofSettings.enabled,

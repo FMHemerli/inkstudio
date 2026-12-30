@@ -47,6 +47,7 @@ const ExtraBars: React.FC<
 > = ({ showSizeStrip, onShowSizeStripChange, testIdPrefix }) => {
   const { t } = useI18n();
   const showStatusBar = useWorkspaceStore((s) => s.showStatusBar);
+  const quietPanels = useWorkspaceStore((s) => s.quietPanels);
   const showSizeGrid = useWorkspaceStore((s) =>
     Boolean(findPanelLocation(s.layout, 'brush-size') || findFloatingPanelLocation(s.layout, 'brush-size'))
   );
@@ -63,7 +64,9 @@ const ExtraBars: React.FC<
       <ToggleSwitch
         size="xs"
         label={t('Size and opacity strip')}
-        checked={showSizeStrip}
+        checked={showSizeStrip && !quietPanels}
+        disabled={quietPanels}
+        title={quietPanels ? t('Hidden by Quiet Panels') : undefined}
         onChange={onShowSizeStripChange}
         data-testid={`${testIdPrefix}-show-size-strip`}
       />

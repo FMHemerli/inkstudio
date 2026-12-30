@@ -957,6 +957,10 @@ export const JA_SETTINGS: TranslationDictionary = {
   'Focus HUD positions reset': 'フォーカス HUD の位置をリセットしました',
   'Bars & Chrome': 'バーとUI表示',
   'Contextual Tool Options Bar': 'ツールオプションバー',
+  'Quiet Panels': 'シンプルなパネル',
+  'Hidden by Quiet Panels': '「シンプルなパネル」により非表示',
+  'Hides controls that are shown twice, such as the size slider on the canvas and the zoom in the top bar':
+    'キャンバス上のサイズスライダーや上部バーのズームなど、重複して表示される操作を隠します',
   'Command Bar': 'コマンドバー',
   'Document Tab Bar': 'ドキュメントタブバー',
   'Status Bar': 'ステータスバー',

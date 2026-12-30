@@ -1735,6 +1735,42 @@ describe('UI & GlobalShortcutListener Integration for Custom Groups, SubTool Sho
     expect(targetAt(112)).toContain('Create New Group');
   });
 
+  it('takes no brush on the button bar, where rows scrolled out of sight lie behind it', () => {
+    act(() => {
+      root = createRoot(dom.container as unknown as Element);
+      root.render(<SubToolList customBrushes={[customBrush]} setCustomBrushes={() => {}} />);
+    });
+    const rect = (top: number, height: number) => ({ left: 0, top, right: 200, bottom: top + height });
+    for (const [selector, top, height] of [
+      ['[data-subtool-drop="create-group"]', 0, 0],
+      ['[data-subtool-tab-bar]', 0, 0],
+      ['[data-subtool-drop-section]', 0, 0],
+      ['[data-subtool-drop-row]', 0, 0],
+      ['[data-subtool-actions]', 300, 24],
+    ] as const) {
+      for (const el of dom.container.querySelectorAll(selector)) {
+        el.getBoundingClientRect = () => rect(top, height) as DOMRect;
+      }
+    }
+    const row = (id: string) => dom.container.findByAttr('data-testid', `subtool-row-${id}`)!;
+    row('real-g-pen').getBoundingClientRect = () => rect(280, 44) as DOMRect;
+    act(() => {
+      invokeReactProp(row('g-pen'), 'onPointerDown', { button: 0, ctrlKey: true, clientX: 40, clientY: 120 });
+    });
+    const hintAt = (clientY: number) => {
+      act(() => {
+        dom.window.dispatchEvent({ type: 'pointermove', clientX: 40, clientY } as never);
+      });
+      return dom.body.findByAttr('data-testid', 'subtool-drag-ghost')?.textContent;
+    };
+    const overRow = hintAt(290);
+    expect(hintAt(310)).not.toBe(overRow);
+    expect(hintAt(310)).toBe(hintAt(900));
+    act(() => {
+      dom.window.dispatchEvent({ type: 'pointerup', clientX: 40, clientY: 900 } as never);
+    });
+  });
+
   it('has one New Group button, which gets its label and room while a brush is dragged', () => {
     act(() => {
       root = createRoot(dom.container as unknown as Element);

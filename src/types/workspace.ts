@@ -74,9 +74,17 @@ export interface StatusBarModulesConfig {
   cursorCoords: boolean;
   pressureMeter: boolean;
   rotationZoom: boolean;
+  /** Switched off by quiet panels and not by hand, so they come back without them */
+  hiddenByQuiet?: StatusBarModuleId[];
 }
 
-export type StatusBarModuleId = keyof StatusBarModulesConfig;
+export type StatusBarModuleId =
+  | 'toolInfo'
+  | 'canvasInfo'
+  | 'valueCheck'
+  | 'cursorCoords'
+  | 'pressureMeter'
+  | 'rotationZoom';
 
 export const DEFAULT_STATUS_BAR_MODULES: StatusBarModulesConfig = {
   toolInfo: true,
@@ -87,6 +95,13 @@ export const DEFAULT_STATUS_BAR_MODULES: StatusBarModulesConfig = {
   rotationZoom: true,
 };
 
+/** The Navigator and Info panels show these as well. */
+export const QUIET_HIDDEN_MODULES: StatusBarModuleId[] = [
+  'valueCheck',
+  'cursorCoords',
+  'pressureMeter',
+];
+
 export interface SavedWorkspaceProfile {
   id: string;
   name: string;
@@ -95,6 +110,8 @@ export interface SavedWorkspaceProfile {
   layout: WorkspaceLayout;
   leftHandedMode: boolean;
   showToolOptionsBar: boolean;
+  /** Panels and bars show a value or button only once */
+  quietPanels?: boolean;
   showStatusBar: boolean;
   showDocumentTabs: boolean;
   showCommandBar: boolean;
@@ -116,6 +133,8 @@ export interface InkWorkspaceBundleFile {
   layout: WorkspaceLayout;
   leftHandedMode: boolean;
   showToolOptionsBar: boolean;
+  /** Panels and bars show a value or button only once */
+  quietPanels?: boolean;
   showStatusBar: boolean;
   showDocumentTabs: boolean;
   showCommandBar: boolean;
@@ -342,6 +361,7 @@ export interface PersistedWorkspaceState {
   showDocumentTabs: boolean;
   showCommandBar: boolean;
   showToolOptionsBar?: boolean;
+  quietPanels?: boolean;
   statusBarModules?: StatusBarModulesConfig;
   workspaceLocks?: WorkspaceLocks;
   navigatorPreviewMode?: NavigatorPreviewMode;

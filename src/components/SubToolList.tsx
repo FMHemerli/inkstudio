@@ -731,6 +731,10 @@ function detectBrushDropTarget(
     }
   }
 
+  // Rows and sections continue below the button bar when the list is scrolled
+  const actionBar = rootEl.querySelector?.('[data-subtool-actions]');
+  if (actionBar && pointInRect(clientX, clientY, actionBar.getBoundingClientRect())) return null;
+
   // 3. Group tabs, only where the bar shows them: scrolled out tabs lie under other panels.
   // Empty space on the bar -> CSP drag-to-create new group! A row that is too long has none:
   // its gaps and its end belong to the nearest tab.
@@ -824,6 +828,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
     const currentTool = useToolStore((s) => s.tool);
     const activePreset = useToolStore(selectActiveSubToolPresetId);
     const quickBrushIds = useWorkspaceStore((s) => s.quickBrushPanel.brushIds);
+    const quietPanels = useWorkspaceStore((s) => s.quietPanels);
     const quickBrushVisible = useWorkspaceStore((s) => s.quickBrushPanel.visible);
     const customGroups = useSubToolGroupStore((s) => s.groups);
     const activeTab = useSubToolGroupStore((s) => s.activeTab);
@@ -3180,6 +3185,110 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
         'flex-1 min-w-0 pl-2 pr-4 scroll-px-4 flex items-center gap-0.5 overflow-x-auto overflow-y-hidden no-scrollbar [mask-image:linear-gradient(to_right,transparent,black_8px,black_calc(100%-16px),transparent)]',
     };
 
+    // Quiet panels keep the brush buttons below the list; the group menu has its own place for them
+    const isActionBarBelow = quietPanels && !isGroupMenu;
+    const actionBar = (
+      <div
+        data-subtool-actions
+        className={`px-1.5 flex flex-wrap items-center justify-between gap-0.5 shrink-0 bg-ui-header ${
+          isActionBarBelow ? 'py-0.5 border-t border-ui-subtle' : 'pt-0.5'
+        }`}
+      >
+        <div className="flex flex-wrap items-center gap-0.5">
+          {!activeBrushDrag && (
+            <IconButton
+              size="xs"
+              onClick={handleCreateNewBrush}
+              title={t('Create New Brush in Brush Studio')}
+              icon={<Plus className="w-3 h-3" />}
+              label={t('New')}
+            />
+          )}
+          {/* Makes room for its label while a brush is dragged: it is a drop target too */}
+          <IconButton
+            size="xs"
+            data-testid="subtool-create-group-btn"
+            data-subtool-drop="create-group"
+            active={isCreatingGroup || isCreateGroupDropActive}
+            onClick={() => {
+              setIsCreatingGroup((v) => !v);
+              setNewGroupName('');
+            }}
+            title={t('Create Custom Sub Tool Group (click or Ctrl+drag any brush here)')}
+            aria-label={t('Create Custom Sub Tool Group')}
+            icon={<FolderPlus className="w-3 h-3" />}
+            label={activeBrushDrag ? t('New Group') : undefined}
+            className={activeBrushDrag ? 'border-dashed border-ui-accent-border' : undefined}
+          />
+          {!activeBrushDrag && (
+            <>
+              <IconButton
+                size="xs"
+                onClick={() => void handleDuplicateActiveBrush()}
+                title={t('Duplicate Active Brush')}
+                icon={<Copy className="w-2.5 h-2.5" />}
+              />
+              <IconButton
+                size="xs"
+                onClick={() => uiStoreActions.setBrushStudioModalOpen(true)}
+                title={t('Edit Active Brush in Brush Studio')}
+                icon={<Sliders className="w-2.5 h-2.5" />}
+              />
+            </>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-0.5">
+          {deletedBuiltinIds.length > 0 && (
+            <IconButton
+              size="xs"
+              data-testid="subtool-restore-defaults-btn"
+              onClick={() => void handleRestoreDefaultBrushes()}
+              title={t('Restore Default Brushes ({count} deleted)', {
+                count: deletedBuiltinIds.length,
+              })}
+              icon={<RotateCcw className="w-2.5 h-2.5" />}
+            />
+          )}
+          <IconButton
+            size="xs"
+            variant="warning"
+            data-testid="subtool-toggle-quick-brush-panel"
+            active={quickBrushVisible}
+            onClick={() => workspaceStoreActions.toggleQuickBrushPanelVisible()}
+            title={
+              quickBrushVisible
+                ? t('Hide Quick-Access Brush Panel (Shift+B)')
+                : t('Show Quick-Access Brush Panel (Shift+B)')
+            }
+            aria-pressed={quickBrushVisible}
+            icon={<Star className="w-2.5 h-2.5" fill={quickBrushVisible ? 'currentColor' : 'none'} />}
+          />
+          <IconButton
+            size="xs"
+            onClick={() => {
+              pendingImportTargetGroupRef.current = null;
+              sutInputRef.current?.click();
+            }}
+            title={t('Import Brush (.inkb, .sut, .sutg, .mokobrushes)')}
+            icon={<FolderDown className="w-2.5 h-2.5" />}
+          />
+          <IconButton
+            size="xs"
+            onClick={() =>
+              handleExportBrush(
+                activePreset ||
+                  (isDecorationMode
+                    ? DEFAULT_DECORATION_PRESET_ID || DEFAULT_BRUSH_PRESET_ID
+                    : DEFAULT_BRUSH_PRESET_ID)
+              )
+            }
+            title={t('Export Active Brush (.inkb)')}
+            icon={<Download className="w-2.5 h-2.5" />}
+          />
+        </div>
+      </div>
+    );
+
     return (
       <div
         ref={rootRef}
@@ -3212,101 +3321,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
                 : 'hidden'
           }
         >
-          {/* Top Action Bar */}
-          <div data-subtool-actions className="px-1.5 pt-0.5 flex items-center justify-between gap-0.5 shrink-0 bg-ui-header">
-            <div className="flex items-center gap-0.5">
-              {!activeBrushDrag && (
-                <IconButton
-                  size="xs"
-                  onClick={handleCreateNewBrush}
-                  title={t('Create New Brush in Brush Studio')}
-                  icon={<Plus className="w-3 h-3" />}
-                  label={t('New')}
-                />
-              )}
-              {/* Makes room for its label while a brush is dragged: it is a drop target too */}
-              <IconButton
-                size="xs"
-                data-testid="subtool-create-group-btn"
-                data-subtool-drop="create-group"
-                active={isCreatingGroup || isCreateGroupDropActive}
-                onClick={() => {
-                  setIsCreatingGroup((v) => !v);
-                  setNewGroupName('');
-                }}
-                title={t('Create Custom Sub Tool Group (click or Ctrl+drag any brush here)')}
-                aria-label={t('Create Custom Sub Tool Group')}
-                icon={<FolderPlus className="w-3 h-3" />}
-                label={activeBrushDrag ? t('New Group') : undefined}
-                className={activeBrushDrag ? 'border-dashed border-ui-accent-border' : undefined}
-              />
-              {!activeBrushDrag && (
-                <>
-                  <IconButton
-                    size="xs"
-                    onClick={() => void handleDuplicateActiveBrush()}
-                    title={t('Duplicate Active Brush')}
-                    icon={<Copy className="w-2.5 h-2.5" />}
-                  />
-                  <IconButton
-                    size="xs"
-                    onClick={() => uiStoreActions.setBrushStudioModalOpen(true)}
-                    title={t('Edit Active Brush in Brush Studio')}
-                    icon={<Sliders className="w-2.5 h-2.5" />}
-                  />
-                </>
-              )}
-            </div>
-            <div className="flex items-center gap-0.5">
-              {deletedBuiltinIds.length > 0 && (
-                <IconButton
-                  size="xs"
-                  data-testid="subtool-restore-defaults-btn"
-                  onClick={() => void handleRestoreDefaultBrushes()}
-                  title={t('Restore Default Brushes ({count} deleted)', {
-                    count: deletedBuiltinIds.length,
-                  })}
-                  icon={<RotateCcw className="w-2.5 h-2.5" />}
-                />
-              )}
-              <IconButton
-                size="xs"
-                variant="warning"
-                data-testid="subtool-toggle-quick-brush-panel"
-                active={quickBrushVisible}
-                onClick={() => workspaceStoreActions.toggleQuickBrushPanelVisible()}
-                title={
-                  quickBrushVisible
-                    ? t('Hide Quick-Access Brush Panel (Shift+B)')
-                    : t('Show Quick-Access Brush Panel (Shift+B)')
-                }
-                aria-pressed={quickBrushVisible}
-                icon={<Star className="w-2.5 h-2.5" fill={quickBrushVisible ? 'currentColor' : 'none'} />}
-              />
-              <IconButton
-                size="xs"
-                onClick={() => {
-                  pendingImportTargetGroupRef.current = null;
-                  sutInputRef.current?.click();
-                }}
-                title={t('Import Brush (.inkb, .sut, .sutg, .mokobrushes)')}
-                icon={<FolderDown className="w-2.5 h-2.5" />}
-              />
-              <IconButton
-                size="xs"
-                onClick={() =>
-                  handleExportBrush(
-                    activePreset ||
-                      (isDecorationMode
-                        ? DEFAULT_DECORATION_PRESET_ID || DEFAULT_BRUSH_PRESET_ID
-                        : DEFAULT_BRUSH_PRESET_ID)
-                  )
-                }
-                title={t('Export Active Brush (.inkb)')}
-                icon={<Download className="w-2.5 h-2.5" />}
-              />
-            </div>
-          </div>
+          {!isActionBarBelow && actionBar}
 
           {/* CSP-Style Sub Tool Group Tabs on one scrolling row (scoped to Decoration when Decoration tool is active) */}
           {isDecorationMode ? (
@@ -4046,6 +4061,8 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
             />
           </div>
         )}
+
+        {isActionBarBelow && actionBar}
 
         {/* Portaled Floating Drag Ghost (Brush Move / Reorder / Create Group) */}
         {activeBrushDrag &&

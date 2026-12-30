@@ -531,6 +531,88 @@ describe('Side-by-Side Split Palettes, Bottom Dock Zone & Granular Locks', () =>
     expect(useWorkspaceStore.getState().layout.bottomDock).toBeUndefined();
   });
 
+  it('keeps quiet panels with the workspace they belong to', () => {
+    const state = () => useWorkspaceStore.getState();
+    workspaceStoreActions.applyPreset('default-illustration');
+    const allModules = { ...state().statusBarModules };
+    expect(state().quietPanels).toBe(false);
+
+    workspaceStoreActions.applyPreset('clip-studio');
+    expect(state().quietPanels).toBe(true);
+    expect(state().statusBarModules).toMatchObject({ pressureMeter: false, rotationZoom: true });
+    expect(loadWorkspaceState().quietPanels).toBe(true);
+
+    // Own workspace, exported file and import
+    const profile = workspaceStoreActions.saveCustomWorkspace('Quiet');
+    const bundle = workspaceStoreActions.exportWorkspaceBundleJson({ profileId: profile.id });
+    workspaceStoreActions.applyPreset('manga-studio');
+    expect(state().quietPanels).toBe(false);
+    expect(state().statusBarModules).toEqual(allModules);
+    expect(workspaceStoreActions.importWorkspaceBundleJson(bundle).ok).toBe(true);
+    expect(state().quietPanels).toBe(true);
+    workspaceStoreActions.setQuietPanels(false);
+    workspaceStoreActions.loadCustomWorkspace(profile.id);
+    expect(state().quietPanels).toBe(true);
+    expect(loadWorkspaceState().savedWorkspaces?.[0].quietPanels).toBe(true);
+
+    // A module switched by hand stays so and does not hold back the others
+    workspaceStoreActions.setStatusBarModule('canvasInfo', false);
+    workspaceStoreActions.applyPreset('default-illustration');
+    expect(state().statusBarModules).toEqual({ ...allModules, canvasInfo: false });
+
+    workspaceStoreActions.applyPreset('clip-studio');
+    workspaceStoreActions.resetWorkspace();
+    expect(state().quietPanels).toBe(true);
+    expect(state().statusBarModules).toMatchObject({ canvasInfo: true, pressureMeter: false });
+  });
+
+  it('brings back only the status bar modules that quiet panels hid', () => {
+    const modules = () => useWorkspaceStore.getState().statusBarModules;
+    workspaceStoreActions.applyPreset('default-illustration');
+    workspaceStoreActions.setStatusBarModule('valueCheck', false);
+    workspaceStoreActions.setQuietPanels(true);
+    expect(modules()).toMatchObject({ valueCheck: false, cursorCoords: false, pressureMeter: false });
+
+    // On by hand: stays on in quiet panels, also when the same preset is chosen
+    workspaceStoreActions.setStatusBarModule('pressureMeter', true);
+    workspaceStoreActions.applyPreset('clip-studio');
+    expect(modules().pressureMeter).toBe(true);
+    workspaceStoreActions.setStatusBarModule('pressureMeter', false);
+
+    // Also after a restart
+    expect(loadWorkspaceState().statusBarModules).toMatchObject({ hiddenByQuiet: ['cursorCoords'] });
+    workspaceStoreActions.setQuietPanels(false);
+    expect(modules()).toMatchObject({ valueCheck: false, cursorCoords: true, pressureMeter: false });
+  });
+
+  it('shows the modules again for a saved workspace without a list of its own', () => {
+    workspaceStoreActions.resetWorkspace();
+    workspaceStoreActions.applyPreset('default-illustration');
+    workspaceStoreActions.resetWorkspace();
+    const { id } = workspaceStoreActions.saveCustomWorkspace('Old');
+    useWorkspaceStore.setState((s) => ({
+      savedWorkspaces: s.savedWorkspaces.map((w) =>
+        w.id === id ? { ...w, quietPanels: undefined, statusBarModules: undefined } : w
+      ),
+    }));
+    workspaceStoreActions.applyPreset('clip-studio');
+    workspaceStoreActions.loadCustomWorkspace(id);
+    expect(useWorkspaceStore.getState().quietPanels).toBe(false);
+    expect(useWorkspaceStore.getState().statusBarModules).toMatchObject({
+      valueCheck: true,
+      cursorCoords: true,
+      pressureMeter: true,
+    });
+  });
+
+  it('leaves a layout stored before quiet panels existed as it was', () => {
+    workspaceStoreActions.applyPreset('clip-studio');
+    const stored = JSON.parse(localStorage.getItem(WORKSPACE_STORAGE_KEY)!);
+    delete stored.quietPanels;
+    localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(stored));
+    expect(loadWorkspaceState().quietPanels).toBe(false);
+  });
+
   it('persists granular workspaceLocks across storage, SavedWorkspaceProfile, and .inkworkspace bundles', () => {
     workspaceStoreActions.setWorkspaceLock('lockWidth', true);
     workspaceStoreActions.setWorkspaceLock('lockMove', true);
