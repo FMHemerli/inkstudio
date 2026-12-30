@@ -239,7 +239,23 @@ fn upload_tip(rig: &Rig) {
     });
 }
 
+/// The GPU tests take turns with those of the other modules. `None`: the test has to be left out,
+/// because brush strokes crash WARP, the only adapter of the Windows CI. The app never draws on it.
+fn gpu_turn(cpu: bool) -> Option<Option<std::sync::MutexGuard<'static, ()>>> {
+    if cpu {
+        return Some(None);
+    }
+    let guard = crate::lock_dx12_test();
+    let rig = Rig::new(false, false)?;
+    if rig.handle.diagnostics().adapter_name.contains("Basic Render") {
+        eprintln!("Skipping: brush strokes crash WARP");
+        return None;
+    }
+    Some(Some(guard))
+}
+
 fn looks_like_raster(cpu: bool) {
+    let Some(_gpu) = gpu_turn(cpu) else { return };
     let mut wrong = Vec::new();
     for (name, brush, allowed) in brushes() {
         let (Some(mut raster), Some(mut vector)) = (Rig::new(false, cpu), Rig::new(true, cpu)) else { return };
@@ -275,6 +291,7 @@ fn lines_look_like_raster_strokes_on_the_cpu() {
 }
 
 fn edits(cpu: bool) {
+    let Some(_gpu) = gpu_turn(cpu) else { return };
     let Some(mut rig) = Rig::new(true, cpu) else { return };
     rig.brush(&NativeBrushConfig { grain: 0.5, ..plain() });
     for y in [150.0, 200.0, 250.0] {
@@ -354,6 +371,7 @@ fn eraser_removes_touched_lines() {
 
 /// Moves the lines with the transform tool; `selected` limits it to a part of the canvas.
 fn transformed(cpu: bool) {
+    let Some(_gpu) = gpu_turn(cpu) else { return };
     use crate::tools::{TransformMode, TransformUpdatePayload};
     let Some(mut rig) = Rig::new(true, cpu) else { return };
     rig.brush(&NativeBrushConfig { grain: 0.5, ..plain() });
