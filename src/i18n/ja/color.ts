@@ -149,7 +149,7 @@ export const JA_COLOR: TranslationDictionary = {
   'Add active color ({hex}) to "{set}"': '描画色 ({hex}) を「{set}」に追加',
   'Set': 'セット',
   'Add current color to set': '現在の色をセットに追加',
-  'Swatches per row (1–8)': '1行あたりの色数（1〜8）',
+  'Swatches per row (1–20)': '1行あたりの色数（1〜20）',
   'Color Sets columns': 'カラーセットの列数',
   'Empty color set': 'カラーセットが空です',
   '+ Add {hex}': '+ {hex} を追加',

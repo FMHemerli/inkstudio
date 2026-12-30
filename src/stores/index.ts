@@ -85,6 +85,7 @@ export {
   COLOR_SET_EXPORT_VERSION,
   normalizeSwatchHex,
   clampSwatchColumns,
+  swatchGridColumns,
   createDefaultColorSets,
   serializeColorSetJson,
   parseColorSetJson,

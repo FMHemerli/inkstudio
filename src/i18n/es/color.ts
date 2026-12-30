@@ -154,7 +154,7 @@ export const ES_COLOR: TranslationDictionary = {
   'Add active color ({hex}) to "{set}"': 'Añadir el color de dibujo ({hex}) a «{set}»',
   'Set': 'Conjunto',
   'Add current color to set': 'Añadir el color actual al conjunto',
-  'Swatches per row (1–8)': 'Muestras por fila (1–8)',
+  'Swatches per row (1–20)': 'Muestras por fila (1–20)',
   'Color Sets columns': 'Columnas de los conjuntos de colores',
   'Empty color set': 'Conjunto de colores vacío',
   '+ Add {hex}': '+ Añadir {hex}',
