@@ -1677,7 +1677,7 @@ impl CompositorPipelines {
                 "ink-comp-stroke-sdf-horiz",
                 &blur_pl,
                 &stroke_sdf_h_shader,
-                self.target_format,
+                wgpu::TextureFormat::Rgba16Float,
                 Some(wgpu::BlendState::REPLACE),
             )
         })
@@ -1700,7 +1700,7 @@ impl CompositorPipelines {
                 "ink-comp-stroke-sdf-vert",
                 &blur_pl,
                 &stroke_sdf_v_shader,
-                self.target_format,
+                wgpu::TextureFormat::Rgba16Float,
                 Some(wgpu::BlendState::REPLACE),
             )
         })
