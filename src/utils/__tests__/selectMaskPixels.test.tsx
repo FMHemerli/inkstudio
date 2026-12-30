@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LayerItem, TransformSession } from '../../types/editor';
 import { documentStoreActions, useUiStore } from '../../stores';
 import { shortcutManager } from '../shortcutManager';
+import { positionContextSubmenu } from '../contextMenuPosition';
 
 const mockBridge = vi.hoisted(() => ({
   nativeSelectLayerAlpha: vi.fn(async () => ({
@@ -331,13 +332,21 @@ describe('Select Mask Pixels across RightSidebar, Menus, useSelectionTools, and 
     const onSelectEditTarget = vi.fn();
     const onSelectLayerPixels = vi.fn();
 
-    const raster = makeLayer({ id: 'r1', name: 'Layer 1', hasMask: true, maskEnabled: true });
+    const onToggleMaskLinked = vi.fn();
+    const raster = makeLayer({
+      id: 'r1',
+      name: 'Layer 1',
+      hasMask: true,
+      maskEnabled: true,
+      maskLinked: true,
+    });
     const adj = makeLayer({
       id: 'a1',
       name: 'Levels 1',
       type: 'adjustment',
       hasMask: true,
       maskEnabled: false,
+      maskLinked: false,
     });
 
     root = createRoot(dom.container as unknown as Element);
@@ -377,13 +386,28 @@ describe('Select Mask Pixels across RightSidebar, Menus, useSelectionTools, and 
           onSoloLayer={vi.fn()}
           onRemoveLayerMask={vi.fn()}
           onToggleLayerMask={vi.fn()}
-          onToggleMaskLinked={vi.fn()}
+          onToggleMaskLinked={onToggleMaskLinked}
           onAddLayerMask={vi.fn()}
+          onMergeDown={vi.fn()}
           onOpenAdjustmentModal={vi.fn()}
           onOpenLayerStylesModal={vi.fn()}
         />
       );
     });
+
+    // Linked mask renders a link icon; unlinked mask renders no icon in the gap but remains clickable
+    const linkedBtn = findByAttr(dom.container, 'data-testid', 'layer-mask-link-r1')!;
+    const unlinkedBtn = findByAttr(dom.container, 'data-testid', 'layer-mask-link-a1')!;
+    expect(linkedBtn).not.toBeNull();
+    expect(unlinkedBtn).not.toBeNull();
+    expect(linkedBtn.children.length).toBeGreaterThan(0);
+    expect(unlinkedBtn.children.length).toBe(0);
+    act(() => {
+      getReactProps<{ onClick?: (e: unknown) => void }>(unlinkedBtn).onClick?.({
+        stopPropagation: () => {},
+      });
+    });
+    expect(onToggleMaskLinked).toHaveBeenCalledWith('a1');
 
     const adjMaskThumb = findByAttr(dom.container, 'data-testid', 'layer-mask-thumb-a1')!;
     expect(adjMaskThumb).not.toBeNull();
@@ -411,12 +435,82 @@ describe('Select Mask Pixels across RightSidebar, Menus, useSelectionTools, and 
     });
     expect(onSelectLayerPixels).toHaveBeenNthCalledWith(5, 'r1', 'replace', 'layer');
 
-    // Right-click mask thumbnail -> context menu has Select Mask Pixels
+    // Right-click mask thumbnail -> context menu has "Selection from Layer" flyout submenu
     const maskOnContextMenu = getReactProps<{ onContextMenu?: (e: unknown) => void }>(
       adjMaskThumb
     ).onContextMenu!;
+    const maskModes: Array<['replace' | 'add' | 'subtract' | 'intersect', string]> = [
+      ['replace', 'New Selection'],
+      ['add', 'Add to Selection'],
+      ['subtract', 'Subtract from Selection'],
+      ['intersect', 'Intersect with Selection'],
+    ];
+
+    for (const [mode, expectedLabel] of maskModes) {
+      act(() => {
+        maskOnContextMenu({
+          preventDefault: () => {},
+          stopPropagation: () => {},
+          clientX: 40,
+          clientY: 40,
+        });
+      });
+
+      const trigger = findByAttr(dom.doc.body, 'data-testid', 'context-menu-selection-from-layer');
+      expect(trigger).not.toBeNull();
+      expect(trigger!.textContent).toContain('Selection from Layer');
+      // In the mask context menu, Selection from Layer sits below Delete Mask with a divider above it
+      const maskMenu = findByAttr(dom.doc.body, 'role', 'menu')!;
+      const maskMenuChildren = maskMenu.children;
+      const triggerIdx = maskMenuChildren.indexOf(trigger!);
+      expect(triggerIdx).toBeGreaterThan(1);
+      expect(maskMenuChildren[triggerIdx - 1].tagName).toBe('DIV');
+      expect(maskMenuChildren[triggerIdx - 2].textContent).toBe('Delete Mask');
+      expect(
+        findByAttr(dom.doc.body, 'data-testid', 'context-menu-selection-from-layer-submenu')
+      ).toBeNull();
+
+      act(() => {
+        getReactProps<{ onMouseEnter?: () => void }>(trigger!).onMouseEnter?.();
+      });
+
+      const submenu = findByAttr(
+        dom.doc.body,
+        'data-testid',
+        'context-menu-selection-from-layer-submenu'
+      );
+      expect(submenu).not.toBeNull();
+
+      const itemBtn = findByAttr(
+        dom.doc.body,
+        'data-testid',
+        `context-menu-select-from-layer-${mode}`
+      );
+      expect(itemBtn).not.toBeNull();
+      expect(itemBtn!.textContent).toContain(expectedLabel);
+      // Only New Selection shows Ctrl+Click hint in the right-click context menu
+      if (mode === 'replace') {
+        expect(itemBtn!.textContent).toContain('Ctrl+Click');
+      } else {
+        expect(itemBtn!.textContent).not.toContain('Ctrl+');
+      }
+
+      act(() => {
+        getReactProps<{ onClick?: () => void }>(itemBtn!).onClick?.();
+      });
+      expect(onSelectLayerPixels).toHaveBeenLastCalledWith('a1', mode, 'mask');
+      expect(
+        findByAttr(dom.doc.body, 'data-testid', 'context-menu-selection-from-layer-submenu')
+      ).toBeNull();
+    }
+
+    // Right-click raster layer row -> "Selection from Layer" submenu targets 'layer' and Escape closes submenu first
+    const rasterRow = findByAttr(dom.container, 'data-layer-id', 'r1')!;
+    const layerOnContextMenu = getReactProps<{ onContextMenu?: (e: unknown) => void }>(
+      rasterRow
+    ).onContextMenu!;
     act(() => {
-      maskOnContextMenu({
+      layerOnContextMenu({
         preventDefault: () => {},
         stopPropagation: () => {},
         clientX: 40,
@@ -424,20 +518,89 @@ describe('Select Mask Pixels across RightSidebar, Menus, useSelectionTools, and 
       });
     });
 
-    const selectMaskBtn = findByAttr(
+    const layerTrigger = findByAttr(
       dom.doc.body,
       'data-testid',
-      'context-menu-select-mask-pixels'
+      'context-menu-selection-from-layer'
     );
-    expect(selectMaskBtn).not.toBeNull();
-    expect(selectMaskBtn!.textContent).toContain('Select Mask Pixels');
+    expect(layerTrigger).not.toBeNull();
+    // In the layer context menu, Selection from Layer sits directly below Merge with Layer Below
+    const layerMenu = findByAttr(dom.doc.body, 'role', 'menu')!;
+    const mergeDownBtn = findByAttr(layerMenu, 'data-testid', 'context-menu-merge-down');
+    expect(mergeDownBtn).not.toBeNull();
+    expect(layerMenu.children.indexOf(layerTrigger!)).toBe(
+      layerMenu.children.indexOf(mergeDownBtn!) + 1
+    );
     act(() => {
-      getReactProps<{ onClick?: () => void }>(selectMaskBtn!).onClick?.();
+      getReactProps<{ onClick?: () => void }>(layerTrigger!).onClick?.();
     });
-    expect(onSelectLayerPixels).toHaveBeenNthCalledWith(6, 'a1', 'replace', 'mask');
+    expect(
+      findByAttr(dom.doc.body, 'data-testid', 'context-menu-selection-from-layer-submenu')
+    ).not.toBeNull();
+
+    // First Escape closes only the flyout submenu, leaving the parent context menu open
+    act(() => {
+      dom.dispatchKeyDown({ key: 'Escape', code: 'Escape' });
+    });
+    expect(
+      findByAttr(dom.doc.body, 'data-testid', 'context-menu-selection-from-layer-submenu')
+    ).toBeNull();
+    expect(
+      findByAttr(dom.doc.body, 'data-testid', 'context-menu-selection-from-layer')
+    ).not.toBeNull();
+
+    // Re-open via click and invoke Subtract from Selection on layer target
+    act(() => {
+      getReactProps<{ onClick?: () => void }>(
+        findByAttr(dom.doc.body, 'data-testid', 'context-menu-selection-from-layer')!
+      ).onClick?.();
+    });
+    act(() => {
+      getReactProps<{ onClick?: () => void }>(
+        findByAttr(dom.doc.body, 'data-testid', 'context-menu-select-from-layer-subtract')!
+      ).onClick?.();
+    });
+    expect(onSelectLayerPixels).toHaveBeenLastCalledWith('r1', 'subtract', 'layer');
   });
 
-  it('useAppMenuSections: adapts Select menu label & enabled state for masked adjustment layer, and does not add to Layer -> Layer Mask', () => {
+  it('positionContextSubmenu: opens to the right when space permits and flips left near right edge', () => {
+    const fakeSubmenu = {
+      offsetWidth: 200,
+      offsetHeight: 120,
+      style: {} as CSSStyleDeclaration,
+    } as unknown as HTMLElement;
+
+    // Viewport width is 1280 in mini DOM; trigger near left -> opens right
+    positionContextSubmenu(fakeSubmenu, {
+      left: 100,
+      right: 260,
+      top: 120,
+      bottom: 144,
+      width: 160,
+      height: 24,
+      x: 100,
+      y: 120,
+      toJSON: () => ({}),
+    });
+    expect(fakeSubmenu.style.left).toBe('264px');
+    expect(fakeSubmenu.style.top).toBe('116px');
+
+    // Trigger near right edge -> flips left
+    positionContextSubmenu(fakeSubmenu, {
+      left: 1080,
+      right: 1260,
+      top: 120,
+      bottom: 144,
+      width: 180,
+      height: 24,
+      x: 1080,
+      y: 120,
+      toJSON: () => ({}),
+    });
+    expect(fakeSubmenu.style.left).toBe('876px');
+  });
+
+  it('useAppMenuSections: exposes Selection from Layer submenu in Select menu with all 4 modes & hints, adapts disabled state, and does not add to Layer menu', () => {
     const adj = makeLayer({
       id: 'a1',
       name: 'Curves',
@@ -445,6 +608,7 @@ describe('Select Mask Pixels across RightSidebar, Menus, useSelectionTools, and 
       hasMask: true,
       maskEnabled: false,
     });
+    const handleSelectLayerPixels = vi.fn();
     let sections: ReturnType<typeof useAppMenuSections> = [];
 
     function Harness() {
@@ -494,7 +658,7 @@ describe('Select Mask Pixels across RightSidebar, Menus, useSelectionTools, and 
         handleApplyReverseGradient: vi.fn(),
         handleSelectAll: vi.fn(),
         handleInvertSelection: vi.fn(),
-        handleSelectLayerPixels: vi.fn(),
+        handleSelectLayerPixels,
         handleExpandSelection: vi.fn(),
         handleContractSelection: vi.fn(),
         handleFeatherSelection: vi.fn(),
@@ -532,21 +696,42 @@ describe('Select Mask Pixels across RightSidebar, Menus, useSelectionTools, and 
       root!.render(<Harness />);
     });
 
-    const getSelectItem = () =>
-      sections.find((s) => s.id === 'select')?.items.find((i) => i.id === 'select-layer-pixels');
+    const getSelectionFromLayer = () =>
+      sections
+        .find((s) => s.id === 'select')
+        ?.items.find((i) => i.id === 'select-from-layer-submenu');
+    const getLayerMenu = () => sections.find((s) => s.id === 'layer')?.items ?? [];
     const getMaskSubmenu = () =>
-      sections.find((s) => s.id === 'layer')?.items.find((i) => i.id === 'layer-mask-submenu')
-        ?.submenu ?? [];
+      getLayerMenu().find((i) => i.id === 'layer-mask-submenu')?.submenu ?? [];
 
-    expect(getSelectItem()?.label).toBe('Select Layer Pixels');
-    expect(getSelectItem()?.disabled).toBe(true);
+    expect(getSelectionFromLayer()?.label).toBe('Selection from Layer');
+    expect(getSelectionFromLayer()?.disabled).toBe(true);
 
     act(() => {
       documentStoreActions.setActiveEditTarget('mask');
     });
 
-    expect(getSelectItem()?.label).toBe('Select Mask Pixels');
-    expect(getSelectItem()?.disabled).toBe(false);
+    const parent = getSelectionFromLayer();
+    expect(parent?.label).toBe('Selection from Layer');
+    expect(parent?.disabled).toBe(false);
+    expect(parent?.submenu?.map((i) => [i.id, i.label, i.shortcutHint])).toEqual([
+      ['select-layer-pixels', 'New Selection', 'Ctrl+Click'],
+      ['select-layer-pixels-add', 'Add to Selection', 'Ctrl+Shift+Click'],
+      ['select-layer-pixels-subtract', 'Subtract from Selection', 'Ctrl+Alt+Click'],
+      ['select-layer-pixels-intersect', 'Intersect with Selection', 'Ctrl+Shift+Alt+Click'],
+    ]);
+
+    // Every submenu action forwards its combine mode
+    for (const item of parent?.submenu ?? []) {
+      item.onClick?.();
+    }
+    expect(handleSelectLayerPixels).toHaveBeenNthCalledWith(1, undefined, 'replace');
+    expect(handleSelectLayerPixels).toHaveBeenNthCalledWith(2, undefined, 'add');
+    expect(handleSelectLayerPixels).toHaveBeenNthCalledWith(3, undefined, 'subtract');
+    expect(handleSelectLayerPixels).toHaveBeenNthCalledWith(4, undefined, 'intersect');
+
+    // Only in Select menu, not added to Layer menu or Layer -> Layer Mask
+    expect(getLayerMenu().some((i) => i.id === 'select-from-layer-submenu')).toBe(false);
     expect(getMaskSubmenu().some((i) => i.label === 'Select Mask Pixels')).toBe(false);
   });
 

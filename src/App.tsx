@@ -3002,7 +3002,7 @@ export function App() {
     handleContractSelection: selectionTools.handleContractSelection,
     handleFeatherSelection: selectionTools.handleFeatherSelection,
     handlePromptSelectionAmount,
-    handleSelectLayerPixels: () => selectionTools.handleSelectLayerPixels(),
+    handleSelectLayerPixels: selectionTools.handleSelectLayerPixels,
     handleCropToSelection,
     handleQuickTransformLayer: selectionTools.handleQuickTransformLayer,
     handleMergeVisibleToNewLayer: () => void handleMergeVisibleToNewLayer(),

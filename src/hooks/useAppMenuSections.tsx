@@ -142,7 +142,11 @@ export interface UseAppMenuSectionsParams {
   handleFeatherSelection: (radius?: number) => void;
   /** Opens the amount dialog for Expand / Contract / Feather. Falls back to 5px when absent. */
   handlePromptSelectionAmount?: (kind: 'expand' | 'contract' | 'feather') => void;
-  handleSelectLayerPixels?: () => void;
+  handleSelectLayerPixels?: (
+    layerId?: string,
+    mode?: 'replace' | 'add' | 'subtract' | 'intersect',
+    target?: 'layer' | 'mask'
+  ) => void;
   handleCropToSelection?: () => void;
   handleQuickTransformLayer?: (
     op: 'flip-h' | 'flip-v' | 'rotate-cw' | 'rotate-ccw' | 'rotate-180'
@@ -822,16 +826,41 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
           },
           { id: 'select-div-1', label: '', divider: true },
           {
-            id: 'select-layer-pixels',
-            label: isMaskTargetActive ? t('Select Mask Pixels') : t('Select Layer Pixels'),
-            shortcut: sc('layer.selectPixels'),
+            id: 'select-from-layer-submenu',
+            label: t('Selection from Layer'),
             disabled:
               !hasOpenDocument ||
               !handleSelectLayerPixels ||
               !activeLayer ||
               (!isMaskTargetActive &&
                 (isFolderLikeLayer(activeLayer) || activeLayer.type === 'adjustment')),
-            onClick: () => handleSelectLayerPixels?.(),
+            submenu: [
+              {
+                id: 'select-layer-pixels',
+                label: t('New Selection'),
+                shortcut: sc('layer.selectPixels'),
+                shortcutHint: t('Ctrl+Click'),
+                onClick: () => handleSelectLayerPixels?.(undefined, 'replace'),
+              },
+              {
+                id: 'select-layer-pixels-add',
+                label: t('Add to Selection'),
+                shortcutHint: t('Ctrl+Shift+Click'),
+                onClick: () => handleSelectLayerPixels?.(undefined, 'add'),
+              },
+              {
+                id: 'select-layer-pixels-subtract',
+                label: t('Subtract from Selection'),
+                shortcutHint: t('Ctrl+Alt+Click'),
+                onClick: () => handleSelectLayerPixels?.(undefined, 'subtract'),
+              },
+              {
+                id: 'select-layer-pixels-intersect',
+                label: t('Intersect with Selection'),
+                shortcutHint: t('Ctrl+Shift+Alt+Click'),
+                onClick: () => handleSelectLayerPixels?.(undefined, 'intersect'),
+              },
+            ],
           },
           { id: 'select-div-layer', label: '', divider: true },
           {

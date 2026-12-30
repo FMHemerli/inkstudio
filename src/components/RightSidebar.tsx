@@ -25,7 +25,6 @@ import {
   Copy,
   Compass,
   Link2,
-  Unlink2,
   SlidersHorizontal,
   Frame,
   Type,
@@ -85,7 +84,11 @@ import {
 import { ColorPanel } from './ColorPanel';
 import { notifyOccludersDirty } from './focus/focusHudUtils';
 import { acquireWorkspaceInteractionLock } from '../utils/workspacePointerGuard';
-import { CONTEXT_MENU_MARGIN, positionContextMenu } from '../utils/contextMenuPosition';
+import {
+  CONTEXT_MENU_MARGIN,
+  positionContextMenu,
+  positionContextSubmenu,
+} from '../utils/contextMenuPosition';
 import { getActiveCssZoom } from '../utils/interfaceScale';
 import {
   useToolStore,
@@ -494,6 +497,41 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
     target: 'layer' | 'mask';
   } | null>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
+  const [activeContextSubmenu, setActiveContextSubmenu] = useState<'selection-from-layer' | null>(
+    null
+  );
+  const contextSubmenuTriggerRef = useRef<HTMLButtonElement>(null);
+  const contextSubmenuRef = useRef<HTMLDivElement>(null);
+  const contextSubmenuCloseTimerRef = useRef<number | null>(null);
+
+  const clearContextSubmenuTimer = useCallback(() => {
+    if (contextSubmenuCloseTimerRef.current !== null) {
+      window.clearTimeout(contextSubmenuCloseTimerRef.current);
+      contextSubmenuCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const openContextSubmenu = useCallback(
+    (submenuId: 'selection-from-layer') => {
+      clearContextSubmenuTimer();
+      setActiveContextSubmenu(submenuId);
+    },
+    [clearContextSubmenuTimer]
+  );
+
+  const scheduleCloseContextSubmenu = useCallback(() => {
+    clearContextSubmenuTimer();
+    contextSubmenuCloseTimerRef.current = window.setTimeout(() => {
+      setActiveContextSubmenu(null);
+      contextSubmenuCloseTimerRef.current = null;
+    }, 160);
+  }, [clearContextSubmenuTimer]);
+
+  const closeContextMenu = useCallback(() => {
+    clearContextSubmenuTimer();
+    setActiveContextSubmenu(null);
+    setContextMenu(null);
+  }, [clearContextSubmenuTimer]);
   const [actionBarMenu, setActionBarMenu] = useState<{ x: number; y: number } | null>(null);
   const actionBarMenuRef = useRef<HTMLDivElement>(null);
   const [isNewLayerMenuOpen, setIsNewLayerMenuOpen] = useState(false);
@@ -666,6 +704,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
     return () => notifyOccludersDirty();
   }, [
     Boolean(contextMenu),
+    Boolean(activeContextSubmenu),
     Boolean(actionBarMenu),
     isNewLayerMenuOpen,
     isColorLabelPickerOpen,
@@ -771,15 +810,34 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
   }, [isColorLabelPickerOpen]);
 
   useEffect(() => {
+    return () => clearContextSubmenuTimer();
+  }, [clearContextSubmenuTimer]);
+
+  useEffect(() => {
+    clearContextSubmenuTimer();
+    setActiveContextSubmenu(null);
+  }, [contextMenu, clearContextSubmenuTimer]);
+
+  useEffect(() => {
     if (!contextMenu) return;
     const handleOutsideClick = (e: MouseEvent) => {
-      if (contextMenuRef.current && !contextMenuRef.current.contains(e.target as Node)) {
-        setContextMenu(null);
-      }
+      const target = e.target as Node;
+      if (contextMenuRef.current?.contains(target)) return;
+      if (contextSubmenuRef.current?.contains(target)) return;
+      closeContextMenu();
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (isImeComposing(e)) return;
-      if (e.key === 'Escape') setContextMenu(null);
+      if (e.key === 'Escape') {
+        if (activeContextSubmenu) {
+          e.preventDefault();
+          e.stopPropagation();
+          clearContextSubmenuTimer();
+          setActiveContextSubmenu(null);
+        } else {
+          closeContextMenu();
+        }
+      }
     };
     window.addEventListener('pointerdown', handleOutsideClick);
     window.addEventListener('keydown', handleKeyDown);
@@ -787,7 +845,26 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
       window.removeEventListener('pointerdown', handleOutsideClick);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [contextMenu]);
+  }, [contextMenu, activeContextSubmenu, clearContextSubmenuTimer, closeContextMenu]);
+
+  useLayoutEffect(() => {
+    if (!contextMenu || !activeContextSubmenu) return;
+    const placeSubmenu = () => {
+      const submenuEl = contextSubmenuRef.current;
+      const triggerEl = contextSubmenuTriggerRef.current;
+      if (submenuEl && triggerEl) {
+        positionContextSubmenu(submenuEl, triggerEl.getBoundingClientRect());
+      }
+    };
+    placeSubmenu();
+    const parentMenu = contextMenuRef.current;
+    window.addEventListener('resize', placeSubmenu);
+    parentMenu?.addEventListener('scroll', placeSubmenu, { passive: true });
+    return () => {
+      window.removeEventListener('resize', placeSubmenu);
+      parentMenu?.removeEventListener('scroll', placeSubmenu);
+    };
+  }, [contextMenu, activeContextSubmenu]);
 
   // No dependency list: the menu's size follows the layer it shows, so re-measure on every render.
   useLayoutEffect(() => {
@@ -2735,13 +2812,11 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                                     rowEffectivelyLocked
                                       ? 'text-ui-disabled opacity-40 cursor-not-allowed'
                                       : layer.maskLinked === false
-                                        ? 'cursor-pointer hover:bg-ui-control-hover text-ui-icon-muted opacity-25 hover:opacity-65'
+                                        ? 'cursor-pointer hover:bg-ui-control-hover'
                                         : 'cursor-pointer hover:bg-ui-control-hover text-ui-primary/80 hover:text-ui-primary'
                                   }`}
                                 >
-                                  {layer.maskLinked === false ? (
-                                    <Unlink2 className="w-2.5 h-2.5" />
-                                  ) : (
+                                  {layer.maskLinked !== false && (
                                     <Link2 className="w-2.5 h-2.5" />
                                   )}
                                 </button>
@@ -3286,25 +3361,46 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
             targetLayer.id
           );
 
+          const isSelectionFromLayerOpen = activeContextSubmenu === 'selection-from-layer';
+          const selectionFromLayerTrigger = onSelectLayerPixels ? (
+            <button
+              ref={contextSubmenuTriggerRef}
+              type="button"
+              role="menuitem"
+              data-testid="context-menu-selection-from-layer"
+              aria-haspopup="true"
+              aria-expanded={isSelectionFromLayerOpen}
+              onMouseEnter={() => openContextSubmenu('selection-from-layer')}
+              onMouseLeave={scheduleCloseContextSubmenu}
+              onClick={() => {
+                clearContextSubmenuTimer();
+                setActiveContextSubmenu((prev) =>
+                  prev === 'selection-from-layer' ? null : 'selection-from-layer'
+                );
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowRight') {
+                  e.preventDefault();
+                  openContextSubmenu('selection-from-layer');
+                } else if (e.key === 'ArrowLeft' && isSelectionFromLayerOpen) {
+                  e.preventDefault();
+                  clearContextSubmenuTimer();
+                  setActiveContextSubmenu(null);
+                }
+              }}
+              className={`w-full text-left px-2.5 py-1 rounded-ui-xs flex items-center justify-between gap-3 cursor-pointer ${
+                isSelectionFromLayerOpen
+                  ? 'bg-ui-control-hover'
+                  : 'hover:bg-ui-control-hover'
+              }`}
+            >
+              <span>{t('Selection from Layer')}</span>
+              <ChevronRight className="w-3 h-3 text-ui-muted shrink-0" />
+            </button>
+          ) : null;
+
           const maskActionItems = (
             <>
-              {onSelectLayerPixels && (
-                <>
-                  <button
-                    type="button"
-                    data-testid="context-menu-select-mask-pixels"
-                    onClick={() => {
-                      onSelectLayerPixels(targetLayer.id, 'replace', 'mask');
-                      setContextMenu(null);
-                    }}
-                    className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover flex items-center justify-between gap-3 cursor-pointer"
-                  >
-                    <span>{t('Select Mask Pixels')}</span>
-                    <span className="text-[9px] text-ui-muted font-ui-mono">{t('Ctrl+Click')}</span>
-                  </button>
-                  <div className="my-0.5 border-t border-ui-subtle" />
-                </>
-              )}
               <button
                 type="button"
                 onClick={() => {
@@ -3386,23 +3482,30 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
               >
                 {t('Delete Mask')}
               </button>
+              {selectionFromLayerTrigger && (
+                <>
+                  <div className="my-0.5 border-t border-ui-subtle" />
+                  {selectionFromLayerTrigger}
+                </>
+              )}
             </>
           );
 
           // Portal to <body>: each dock column is its own stacking context (z-10), so a
           // menu rendered inside it is painted under the neighbouring column.
           return createPortal(
-            <div
-              ref={contextMenuRef}
-              role="menu"
-              data-native-occluder="true"
-              // left / top / max-height are set by positionContextMenu() from the measured size.
-              // w-max keeps the width from shrinking to the space left beside the right edge; the flex
-              // column keeps the inline-block buttons' widths from adding up into that width.
-              className="fixed z-[1000] flex flex-col *:shrink-0 w-max min-w-44 max-w-72 overflow-x-hidden overflow-y-auto overscroll-contain bg-ui-elevated border border-ui-default rounded-ui-md shadow-ui-popover p-1 text-[11px] text-ui-primary select-none"
-              onClick={(e) => e.stopPropagation()}
-              onContextMenu={(e) => e.preventDefault()}
-            >
+            <>
+              <div
+                ref={contextMenuRef}
+                role="menu"
+                data-native-occluder="true"
+                // left / top / max-height are set by positionContextMenu() from the measured size.
+                // w-max keeps the width from shrinking to the space left beside the right edge; the flex
+                // column keeps the inline-block buttons' widths from adding up into that width.
+                className="fixed z-[1000] flex flex-col *:shrink-0 w-max min-w-44 max-w-72 overflow-x-hidden overflow-y-auto overscroll-contain bg-ui-elevated border border-ui-default rounded-ui-md shadow-ui-popover p-1 text-[11px] text-ui-primary select-none"
+                onClick={(e) => e.stopPropagation()}
+                onContextMenu={(e) => e.preventDefault()}
+              >
               {contextMenu.target === 'mask' ? (
                 maskActionItems
               ) : (
@@ -3599,20 +3702,6 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
 
               {!isFolderLikeLayer(targetLayer) && targetLayer.type !== 'adjustment' && (
                 <>
-                  {onSelectLayerPixels && (
-                    <button
-                      type="button"
-                      data-testid="context-menu-select-pixels"
-                      onClick={() => {
-                        onSelectLayerPixels(targetLayer.id, 'replace', 'layer');
-                        setContextMenu(null);
-                      }}
-                      className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover flex items-center justify-between gap-3 cursor-pointer"
-                    >
-                      <span>{t('Select Layer Pixels')}</span>
-                      <span className="text-[9px] text-ui-muted font-ui-mono">{t('Ctrl+Click')}</span>
-                    </button>
-                  )}
                   {onToggleClipping && (
                     <button
                       type="button"
@@ -3661,6 +3750,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                       {t('Merge with Layer Below')}
                     </button>
                   )}
+                  {selectionFromLayerTrigger}
                   <div className="my-0.5 border-t border-ui-subtle" />
                 </>
               )}
@@ -3767,7 +3857,71 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
               )}
                 </>
               )}
-            </div>,
+              </div>
+              {isSelectionFromLayerOpen && onSelectLayerPixels && (
+                <div
+                  ref={contextSubmenuRef}
+                  role="menu"
+                  data-testid="context-menu-selection-from-layer-submenu"
+                  data-native-occluder="true"
+                  onMouseEnter={clearContextSubmenuTimer}
+                  onMouseLeave={scheduleCloseContextSubmenu}
+                  onClick={(e) => e.stopPropagation()}
+                  onContextMenu={(e) => e.preventDefault()}
+                  className="fixed z-[1001] flex flex-col *:shrink-0 w-max min-w-48 max-w-72 overflow-x-hidden overflow-y-auto overscroll-contain bg-ui-elevated border border-ui-default rounded-ui-md shadow-ui-popover p-1 text-[11px] text-ui-primary select-none"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="context-menu-select-from-layer-replace"
+                    onClick={() => {
+                      onSelectLayerPixels(targetLayer.id, 'replace', contextMenu.target);
+                      closeContextMenu();
+                    }}
+                    className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover flex items-center justify-between gap-3 cursor-pointer"
+                  >
+                    <span>{t('New Selection')}</span>
+                    <span className="text-[9px] text-ui-muted font-ui-mono">{t('Ctrl+Click')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="context-menu-select-from-layer-add"
+                    onClick={() => {
+                      onSelectLayerPixels(targetLayer.id, 'add', contextMenu.target);
+                      closeContextMenu();
+                    }}
+                    className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover cursor-pointer"
+                  >
+                    {t('Add to Selection')}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="context-menu-select-from-layer-subtract"
+                    onClick={() => {
+                      onSelectLayerPixels(targetLayer.id, 'subtract', contextMenu.target);
+                      closeContextMenu();
+                    }}
+                    className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover cursor-pointer"
+                  >
+                    {t('Subtract from Selection')}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="context-menu-select-from-layer-intersect"
+                    onClick={() => {
+                      onSelectLayerPixels(targetLayer.id, 'intersect', contextMenu.target);
+                      closeContextMenu();
+                    }}
+                    className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover cursor-pointer"
+                  >
+                    {t('Intersect with Selection')}
+                  </button>
+                </div>
+              )}
+            </>,
             document.body
           );
         })()}
