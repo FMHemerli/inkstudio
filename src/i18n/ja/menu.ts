@@ -221,6 +221,7 @@ export const JA_MENU: TranslationDictionary = {
   'Hide Palettes': 'パレットを隠す',
   'Quick-Access Brush Panel': 'クイックブラシパネル',
   'Contextual Tool Options Bar': 'ツールオプションバー',
+  'Quiet Panels': 'シンプルなパネル',
   'Command Bar': 'コマンドバー',
   'Document Tab Bar': 'ドキュメントタブバー',
   'Status Bar': 'ステータスバー',

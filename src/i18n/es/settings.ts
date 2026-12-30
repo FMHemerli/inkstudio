@@ -963,6 +963,10 @@ export const ES_SETTINGS: TranslationDictionary = {
   'Focus HUD positions reset': 'Se restablecieron las posiciones del HUD de enfoque',
   'Bars & Chrome': 'Barras e interfaz',
   'Contextual Tool Options Bar': 'Barra de opciones de herramienta contextual',
+  'Quiet Panels': 'Paneles discretos',
+  'Hidden by Quiet Panels': 'Oculto por los paneles discretos',
+  'Hides controls that are shown twice, such as the size slider on the canvas and the zoom in the top bar':
+    'Oculta los controles que aparecen dos veces, como el deslizador de tamaño sobre el lienzo y el zoom de la barra superior',
   'Command Bar': 'Barra de comandos',
   'Document Tab Bar': 'Barra de pestañas de documentos',
   'Status Bar': 'Barra de estado',

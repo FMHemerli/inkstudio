@@ -80,7 +80,7 @@ import {
   DEFAULT_APPEARANCE_CONFIG,
   switchLookPreset,
 } from '../types/appearance';
-import { uiStoreActions } from '../stores';
+import { uiStoreActions, useWorkspaceStore, workspaceStoreActions } from '../stores';
 import { LookPresetCard } from './AppearanceStudioDrawer';
 import { DesignPicker } from './DesignPicker';
 import { CanvasColorMode, CspBrush } from '../types/editor';
@@ -226,6 +226,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const { t, tc, td, lang } = useI18n();
   const [activeTab, setActiveTab] = useState<SettingsTab>('appearance');
+  const statusBarModules = useWorkspaceStore((s) => s.statusBarModules);
   const [localSettings, setLocalSettings] = useState<AppSettings>(() => ({
     ...DEFAULT_APP_SETTINGS,
     ...settings,
@@ -489,6 +490,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         actionIds: [...DEFAULT_QUICK_PALETTE_CONFIG.actionIds],
       },
     };
+    workspaceStoreActions.setStatusBarModule('cursorCoords', true);
+    workspaceStoreActions.setStatusBarModule('pressureMeter', true);
     setLocalSettings(fresh);
     setDraftInterfaceScale(DEFAULT_INTERFACE_SCALE);
     setInterfaceScaleInput(String(DEFAULT_INTERFACE_SCALE));
@@ -1186,16 +1189,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <span className="text-xs text-ui-primary">{t('Cursor Coordinates')}</span>
                       <input
                         type="checkbox"
-                        checked={localSettings.showCursorCoordinates}
-                        onChange={(e) => handleChange('showCursorCoordinates', e.target.checked)}
+                        checked={localSettings.showCursorCoordinates && statusBarModules.cursorCoords}
+                        onChange={(e) => {
+                          workspaceStoreActions.setStatusBarModule('cursorCoords', e.target.checked);
+                          handleChange('showCursorCoordinates', e.target.checked);
+                        }}
                       />
                     </label>
                     <label className="flex items-center justify-between py-1 cursor-pointer">
                       <span className="text-xs text-ui-primary">{t('Stylus Pressure Readout')}</span>
                       <input
                         type="checkbox"
-                        checked={localSettings.showPressureInStatusBar}
-                        onChange={(e) => handleChange('showPressureInStatusBar', e.target.checked)}
+                        checked={localSettings.showPressureInStatusBar && statusBarModules.pressureMeter}
+                        onChange={(e) => {
+                          workspaceStoreActions.setStatusBarModule('pressureMeter', e.target.checked);
+                          handleChange('showPressureInStatusBar', e.target.checked);
+                        }}
                       />
                     </label>
                   </div>

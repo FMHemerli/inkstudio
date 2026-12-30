@@ -18,7 +18,7 @@ import {
 } from '../hooks/useCanvasNavigation';
 import { useLengthFormat } from '../utils/lengthUnit';
 import { formatRotationDegrees } from '../utils/canvasUtils';
-import { toolStoreActions, uiStoreActions, useDocumentStore } from '../stores';
+import { toolStoreActions, uiStoreActions, useDocumentStore, useWorkspaceStore } from '../stores';
 import { getCanvasTextureLabel } from './CanvasTexturePicker';
 import { notifyOccludersDirty } from './focus/focusHudUtils';
 import { ScrubSlider, ToggleSwitch } from './ui';
@@ -191,6 +191,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   const { t, tc, td } = useI18n();
   const length = useLengthFormat();
   const canvasTexture = useDocumentStore((s) => s.canvasTexture);
+  const quietPanels = useWorkspaceStore((s) => s.quietPanels);
   const posTextRef = useRef<HTMLSpanElement>(null);
   const pressureBarRef = useRef<HTMLDivElement>(null);
   const pressureTextRef = useRef<HTMLSpanElement>(null);
@@ -404,14 +405,18 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             data-testid="status-module-tool-info"
             className="bg-ui-input border border-ui-subtle px-1.5 py-0.5 rounded-ui-sm flex items-center gap-1"
           >
-            <span className="text-ui-primary capitalize font-medium text-[11px]">
-              {tc('toolId', tool)}
-            </span>
-            <span className="text-ui-disabled">|</span>
-            <span className="text-[10px] font-ui-mono text-ui-secondary">
-              {brushSettings.smoothing ? t('Bézier') : t('Direct')}
-            </span>
-            <span className="text-ui-disabled">|</span>
+            {!quietPanels && (
+              <>
+                <span className="text-ui-primary capitalize font-medium text-[11px]">
+                  {tc('toolId', tool)}
+                </span>
+                <span className="text-ui-disabled">|</span>
+                <span className="text-[10px] font-ui-mono text-ui-secondary">
+                  {brushSettings.smoothing ? t('Bézier') : t('Direct')}
+                </span>
+                <span className="text-ui-disabled">|</span>
+              </>
+            )}
             <button
               ref={stabTriggerRef}
               type="button"

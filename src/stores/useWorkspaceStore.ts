@@ -7,6 +7,7 @@ import {
   CommandActionId,
   HeaderButtonId,
   DEFAULT_STATUS_BAR_MODULES,
+  QUIET_HIDDEN_MODULES,
   DEFAULT_WORKSPACE_LOCKS,
   DockPanelId,
   FocusHudConfig,
@@ -52,6 +53,7 @@ import {
   findFloatingPanelLocation,
   findPanelLocation,
   getPresetDefaultToolOptionsBar,
+  isQuietPreset,
   getPresetLayout,
   loadWorkspaceState,
   mergePanelIntoFloatingInLayout,
@@ -109,6 +111,7 @@ export interface WorkspaceStoreState {
   showDocumentTabs: boolean;
   showCommandBar: boolean;
   showToolOptionsBar: boolean;
+  quietPanels: boolean;
   statusBarModules: StatusBarModulesConfig;
   workspaceLocks: WorkspaceLocks;
   navigatorPreviewMode: NavigatorPreviewMode;
@@ -141,6 +144,7 @@ const createInitialWorkspaceState = (): WorkspaceStoreState => {
     showDocumentTabs: loaded.showDocumentTabs,
     showCommandBar: loaded.showCommandBar,
     showToolOptionsBar: Boolean(loaded.showToolOptionsBar),
+    quietPanels: Boolean(loaded.quietPanels),
     statusBarModules: sanitizeStatusBarModules(loaded.statusBarModules),
     workspaceLocks: sanitizeWorkspaceLocks(loaded.workspaceLocks),
     navigatorPreviewMode: loaded.navigatorPreviewMode ?? 'color',
@@ -175,6 +179,7 @@ function persistCurrentWorkspace(): void {
     showDocumentTabs: s.showDocumentTabs,
     showCommandBar: s.showCommandBar,
     showToolOptionsBar: s.showToolOptionsBar,
+    quietPanels: s.quietPanels,
     statusBarModules: s.statusBarModules,
     workspaceLocks: s.workspaceLocks,
     navigatorPreviewMode: s.navigatorPreviewMode,
@@ -248,6 +253,19 @@ function withPagesPanel(
   };
 }
 
+/** Quiet panels switch modules of the status bar off and later bring back only those. */
+function withQuietPanels(
+  modules: StatusBarModulesConfig,
+  quietPanels: boolean
+): Pick<WorkspaceStoreState, 'quietPanels' | 'statusBarModules'> {
+  const { hiddenByQuiet = [], ...statusBarModules }: StatusBarModulesConfig = modules;
+  for (const id of hiddenByQuiet) statusBarModules[id] = true;
+  if (!quietPanels) return { quietPanels, statusBarModules };
+  const hidden = QUIET_HIDDEN_MODULES.filter((id) => statusBarModules[id]);
+  for (const id of hidden) statusBarModules[id] = false;
+  return { quietPanels, statusBarModules: { ...statusBarModules, hiddenByQuiet: hidden } };
+}
+
 let savedWorkspaceSeq = 1;
 function makeSavedWorkspaceId(): string {
   savedWorkspaceSeq += 1;
@@ -270,12 +288,15 @@ export const workspaceStoreActions = {
     );
     const nextShowToolOptionsBar =
       preset === 'custom' ? prev.showToolOptionsBar : getPresetDefaultToolOptionsBar(preset);
+    const quietPanels = preset === 'custom' ? prev.quietPanels : isQuietPreset(preset);
 
     useWorkspaceStore.setState({
       activePreset: preset,
       activeSavedWorkspaceId: null,
       layout: nextLayout,
       showToolOptionsBar: nextShowToolOptionsBar,
+      // Choosing the same kind of workspace again keeps modules that were switched on by hand
+      ...(quietPanels !== prev.quietPanels && withQuietPanels(prev.statusBarModules, quietPanels)),
       openPopover: null,
       palettesHidden: false,
     });
@@ -303,7 +324,7 @@ export const workspaceStoreActions = {
       showDocumentTabs: true,
       showCommandBar: true,
       showToolOptionsBar: getPresetDefaultToolOptionsBar(basePreset),
-      statusBarModules: { ...DEFAULT_STATUS_BAR_MODULES },
+      ...withQuietPanels(DEFAULT_STATUS_BAR_MODULES, isQuietPreset(basePreset)),
       workspaceLocks: { ...DEFAULT_WORKSPACE_LOCKS },
     });
     useUiStore.setState({ isLeftPanelHidden: false, isRightSidebarHidden: false });
@@ -362,6 +383,7 @@ export const workspaceStoreActions = {
       layout: cloneLayout(prev.layout),
       leftHandedMode: prev.leftHandedMode,
       showToolOptionsBar: prev.showToolOptionsBar,
+      quietPanels: prev.quietPanels,
       showStatusBar: prev.showStatusBar,
       showDocumentTabs: prev.showDocumentTabs,
       showCommandBar: prev.showCommandBar,
@@ -405,12 +427,13 @@ export const workspaceStoreActions = {
       savedCustomLayout: cloneLayout(nextLayout),
       leftHandedMode: profile.leftHandedMode,
       showToolOptionsBar: profile.showToolOptionsBar,
+      quietPanels: Boolean(profile.quietPanels),
       showStatusBar: profile.showStatusBar,
       showDocumentTabs: profile.showDocumentTabs,
       showCommandBar: profile.showCommandBar,
       statusBarModules: profile.statusBarModules
         ? sanitizeStatusBarModules(profile.statusBarModules)
-        : prev.statusBarModules,
+        : withQuietPanels(prev.statusBarModules, Boolean(profile.quietPanels)).statusBarModules,
       workspaceLocks: profile.workspaceLocks
         ? sanitizeWorkspaceLocks(profile.workspaceLocks)
         : { ...DEFAULT_WORKSPACE_LOCKS },
@@ -478,6 +501,7 @@ export const workspaceStoreActions = {
         layout: targetProfile.layout,
         leftHandedMode: targetProfile.leftHandedMode,
         showToolOptionsBar: targetProfile.showToolOptionsBar,
+        quietPanels: targetProfile.quietPanels,
         showStatusBar: targetProfile.showStatusBar,
         showDocumentTabs: targetProfile.showDocumentTabs,
         showCommandBar: targetProfile.showCommandBar,
@@ -502,6 +526,7 @@ export const workspaceStoreActions = {
       layout: s.layout,
       leftHandedMode: s.leftHandedMode,
       showToolOptionsBar: s.showToolOptionsBar,
+      quietPanels: s.quietPanels,
       showStatusBar: s.showStatusBar,
       showDocumentTabs: s.showDocumentTabs,
       showCommandBar: s.showCommandBar,
@@ -546,6 +571,7 @@ export const workspaceStoreActions = {
       layout: cloneLayout(bundle.layout),
       leftHandedMode: bundle.leftHandedMode,
       showToolOptionsBar: bundle.showToolOptionsBar,
+      quietPanels: bundle.quietPanels,
       showStatusBar: bundle.showStatusBar,
       showDocumentTabs: bundle.showDocumentTabs,
       showCommandBar: bundle.showCommandBar,
@@ -1182,6 +1208,12 @@ export const workspaceStoreActions = {
     persistCurrentWorkspace();
   },
 
+  setQuietPanels(quiet: boolean): void {
+    if (useWorkspaceStore.getState().quietPanels === quiet) return;
+    useWorkspaceStore.setState((prev) => withQuietPanels(prev.statusBarModules, quiet));
+    persistCurrentWorkspace();
+  },
+
   toggleToolOptionsBar(): boolean {
     const next = !useWorkspaceStore.getState().showToolOptionsBar;
     workspaceStoreActions.setShowToolOptionsBar(next);
@@ -1193,6 +1225,7 @@ export const workspaceStoreActions = {
       statusBarModules: {
         ...prev.statusBarModules,
         [moduleId]: visible,
+        hiddenByQuiet: prev.statusBarModules.hiddenByQuiet?.filter((id) => id !== moduleId),
       },
     }));
     // Keep legacy AppSettings flags in sync for cursorCoords & pressureMeter
