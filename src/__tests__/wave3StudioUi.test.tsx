@@ -38,6 +38,7 @@ import {
   ToolOptionsBar,
 } from '../components/ToolOptionsBar';
 import { ToolPropertyInspector } from '../components/ToolPropertyInspector';
+import { SubToolPanel } from '../components/ToolModeList';
 
 class MiniText {
   nodeType = 3;
@@ -1261,12 +1262,13 @@ describe('Wave 3 Studio UI Pro Controls', () => {
     expect(radius5Btn.getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('Tool Property exposes Eyedropper Source and Area without the options bar, and stays in sync with it', () => {
+  it('Eyedropper Source (Sub Tool panel) and Area (Tool Property) stay in sync with the options bar', () => {
     toolStoreActions.selectTool('pipette');
     act(() => {
       root = createRoot(dom.container as unknown as Element);
       root.render(
         <>
+          <SubToolPanel customBrushes={[]} setCustomBrushes={vi.fn()} />
           <ToolPropertyInspector width={220} customBrushes={[]} setCustomBrushes={vi.fn()} />
           <ToolOptionsBar forceVisible />
         </>
@@ -1275,7 +1277,7 @@ describe('Wave 3 Studio UI Pro Controls', () => {
     const get = (id: string) => dom.container.findByAttr('data-testid', id)!;
 
     act(() => {
-      get('tool-property-eyedropper-current-layer').dispatchEvent(
+      get('tool-mode-tool.pipette.current').dispatchEvent(
         new Event('click', { bubbles: true })
       );
       get('tool-property-eyedropper-radius-2').dispatchEvent(new Event('click', { bubbles: true }));
@@ -1292,6 +1294,31 @@ describe('Wave 3 Studio UI Pro Controls', () => {
       get('tool-options-eyedropper-radius-5').dispatchEvent(new Event('click', { bubbles: true }));
     });
     expect(get('tool-property-eyedropper-radius-5').getAttribute('aria-checked')).toBe('true');
+
+    act(() => {
+      get('tool-options-eyedropper-all-layers').dispatchEvent(new Event('click', { bubbles: true }));
+    });
+    expect(get('tool-mode-tool.pipette.all').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('Tool Property names the sub tool in use and no longer lists the modes', () => {
+    toolStoreActions.selectTool('liquify');
+    toolStoreActions.updateLiquifySettings({ mode: 'push' });
+    act(() => {
+      root = createRoot(dom.container as unknown as Element);
+      root.render(
+        <ToolPropertyInspector width={220} customBrushes={[]} setCustomBrushes={vi.fn()} />
+      );
+    });
+    expect(dom.container.textContent).toContain('Liquify: Push');
+    expect(dom.container.textContent).not.toContain('Twirl');
+
+    act(() => {
+      toolStoreActions.selectTool('edit-lines');
+      toolStoreActions.updateLineToolSettings({ mode: 'bend' });
+    });
+    expect(dom.container.textContent).toContain('Edit Lines: Bend');
+    expect(dom.container.textContent).not.toContain('Line Points');
   });
 
   it('Opt-in NativeGpuPerfHud surfaces Wave 2B diagnostics counters while remaining hidden by default, pointer-events-none, zero occluder, and zero buttons', () => {

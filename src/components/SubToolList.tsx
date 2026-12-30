@@ -1,4 +1,5 @@
 import React, {
+  Activity,
   useCallback,
   useContext,
   useDeferredValue,
@@ -4828,9 +4829,17 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
 
 SubToolListOfTool.displayName = 'SubToolListOfTool';
 
+/** The list of the Brush, Eraser or Decoration; nothing with another tool. */
 export const SubToolList: React.FC<SubToolListProps> = (props) => {
   // A tool held with a modifier key must not change the list under the pointer
   // Deferred out here: a long list takes a while to draw, and must not hold up the keys
   const tool = useDeferredValue(useToolStore(selectPaletteTool));
-  return <SubToolListOfTool {...props} tool={tool} />;
+  // Lists that were open stay, hidden: drawing hundreds of brushes again on each change is slow
+  const [openedLists, setOpenedLists] = useState<ToolType[]>([]);
+  if (isBrushLikeTool(tool) && !openedLists.includes(tool)) setOpenedLists([...openedLists, tool]);
+  return openedLists.map((list) => (
+    <Activity key={list} mode={list === tool ? 'visible' : 'hidden'}>
+      <SubToolListOfTool {...props} tool={list} />
+    </Activity>
+  ));
 };

@@ -43,25 +43,20 @@ import {
   SurfaceTextureId,
   ShapeDrawMode,
   ShapeFillColorMode,
-  GradientType,
   GradientRepeatMode,
   GradientBlendMode,
   RetouchTonalRange,
   CloneSampleMode,
-  PenToolMode,
   isBrushLikeTool,
   isPaintTool,
   usesFillBrush,
   EASY_FILL_DETAIL_HINT,
   CspBrushCombineMode,
+  ToolType,
 } from '../types/editor';
 import { isOpenShape } from '../utils/shapeEngine';
 import { FontFamilySelect } from './FontFamilySelect';
 import {
-  FILL_METHOD_LABELS,
-  LIQUIFY_MODE_OPTIONS,
-  RETOUCH_MODE_OPTIONS,
-  SHAPE_KIND_OPTIONS,
   TOOL_SLIDERS,
   WAND_REFER_OPTIONS,
   formatBrushSize,
@@ -101,6 +96,7 @@ import {
   useUiStore,
   uiStoreActions,
 } from '../stores';
+import { getActiveToolSubTool } from '../utils/subToolNavigation';
 import { PigmentBlendControl } from './PigmentBlendControl';
 import { LineToolPanel, VectorEraserOption } from './LineToolPanel';
 import { PenPressurePanel } from './PenPressurePanel';
@@ -226,33 +222,20 @@ const DEFAULT_SPRAY: CspSpraySettings = {
   bias: 0.5,
 };
 
+/** Section title with the sub tool in use, e.g. "Liquify: Push". */
+const ToolTitle: React.FC<{ tool: ToolType; title: string }> = ({ tool, title }) => {
+  const { t } = useI18n();
+  const active = getActiveToolSubTool(tool);
+  return <>{active ? `${title}: ${t(active.label)}` : title}</>;
+};
+
 const EyedropperProperties: React.FC = () => {
   const { t } = useI18n();
   const [opts, updateOpts] = useEyedropperOptions();
   return (
     <div className="p-2.5 space-y-3 overflow-y-auto flex-1">
-      <div className="text-[11px] font-medium text-ui-primary">{t('Eyedropper')}</div>
-      <div className="space-y-1">
-        <div className="text-[10px] text-ui-muted">{t('Source')}</div>
-        <SegmentedControl<'all' | 'current'>
-          size="xs"
-          fullWidth
-          aria-label={t('Source')}
-          value={opts.sampleAllLayers ? 'all' : 'current'}
-          onChange={(v) => updateOpts({ sampleAllLayers: v === 'all' })}
-          options={[
-            {
-              value: 'all',
-              label: t('All Layers'),
-              'data-testid': 'tool-property-eyedropper-all-layers',
-            },
-            {
-              value: 'current',
-              label: t('Current Layer'),
-              'data-testid': 'tool-property-eyedropper-current-layer',
-            },
-          ]}
-        />
+      <div className="text-[11px] font-medium text-ui-primary">
+        <ToolTitle tool="pipette" title={t('Eyedropper')} />
       </div>
       <div className="space-y-1">
         <div className="text-[10px] text-ui-muted">{t('Area')}</div>
@@ -689,72 +672,8 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
         return (
           <div className="p-2.5 space-y-3 overflow-y-auto flex-1">
             <div className="text-[11px] font-medium text-ui-primary">
-              {isEasyFill ? t('Easy Fill Brush') : t('Fill')}
+              <ToolTitle tool={currentTool} title={isEasyFill ? t('Easy Fill Brush') : t('Fill')} />
             </div>
-            {!isEasyFill && (
-              <div className="space-y-1">
-                <div className="text-[10px] uppercase tracking-wider text-ui-muted px-1 pb-0.5">
-                  {t('Bucket Fill')}
-                </div>
-                {(
-                  [
-                    { id: 'refer-all' },
-                    { id: 'refer-active' },
-                    { id: 'refer-reference' },
-                  ] as const
-                ).map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    onClick={() => toolStoreActions.updateFillSettings({ method: m.id })}
-                    className={`w-full px-2 py-1 rounded-ui-sm text-left text-[11px] transition-colors cursor-pointer ${
-                      method === m.id
-                        ? 'bg-ui-control-active text-ui-primary font-medium'
-                        : 'text-ui-secondary hover:text-ui-primary hover:bg-ui-control-hover'
-                    }`}
-                  >
-                    {t(FILL_METHOD_LABELS[m.id])}
-                  </button>
-                ))}
-                <div className="text-[10px] uppercase tracking-wider text-ui-muted px-1 pt-1.5 pb-0.5">
-                  {t('Smart Line Fill')}
-                </div>
-                {(
-                  [
-                    {
-                      id: 'enclose-and-fill',
-                      title: 'Draw a lasso around complex line art to fill all closed areas inside without affecting the background',
-                    },
-                    {
-                      id: 'paint-unfilled',
-                      title: 'Brush over outlines to fill only tiny enclosed unfilled corners and crevices',
-                    },
-                    {
-                      id: 'lasso',
-                      title: 'Draw a freehand shape to fill directly',
-                    },
-                    {
-                      id: 'lasso-erase',
-                      title: 'Draw a freehand shape to erase directly inside the enclosed area',
-                    },
-                  ] as const
-                ).map((m) => (
-                  <button
-                    key={m.id}
-                    type="button"
-                    title={t(m.title)}
-                    onClick={() => toolStoreActions.updateFillSettings({ method: m.id })}
-                    className={`w-full px-2 py-1 rounded-ui-sm text-left text-[11px] transition-colors cursor-pointer ${
-                      method === m.id
-                        ? 'bg-ui-control-active text-ui-primary font-medium'
-                        : 'text-ui-secondary hover:text-ui-primary hover:bg-ui-control-hover'
-                    }`}
-                  >
-                    {t(FILL_METHOD_LABELS[m.id])}
-                  </button>
-                ))}
-              </div>
-            )}
             {method === 'lasso' || method === 'lasso-erase' ? (
               <div className="space-y-2.5 pt-1 border-t border-ui-subtle">
                 <CompactSlider
@@ -977,20 +896,9 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
 
         return (
           <div className="p-2 space-y-3 overflow-y-auto flex-1">
-            <div className="px-0.5 text-[11px] font-medium text-ui-primary">{t('Gradient')}</div>
-
-            <SegmentedControl<GradientType>
-              size="xs"
-              fullWidth
-              aria-label={t('Gradient Type')}
-              value={gradientSettings.type}
-              onChange={(gradType) => toolStoreActions.updateGradientSettings({ type: gradType })}
-              options={[
-                { value: 'linear', label: t('Linear') },
-                { value: 'radial', label: t('Radial') },
-                { value: 'mesh', label: t('Mesh') },
-              ]}
-            />
+            <div className="px-0.5 text-[11px] font-medium text-ui-primary">
+              <ToolTitle tool="gradient" title={t('Gradient')} />
+            </div>
 
             {gradientSettings.type !== 'mesh' ? (
               <>
@@ -1384,24 +1292,9 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
       if (currentTool === 'retouch') {
         return (
           <div className="p-2 space-y-3 overflow-y-auto flex-1">
-            <div className="px-0.5 text-[11px] font-medium text-ui-primary">{t('Retouch')}</div>
-            <div className="space-y-0.5">
-              {RETOUCH_MODE_OPTIONS.map((m) => (
-                <button
-                  key={m.value}
-                  type="button"
-                  onClick={() => toolStoreActions.updateRetouchSettings({ mode: m.value })}
-                  className={`w-full px-2 py-1 rounded-ui-sm text-left text-[11px] transition-colors cursor-pointer ${
-                    retouchSettings.mode === m.value
-                      ? 'bg-ui-control-active text-ui-primary font-medium'
-                      : 'text-ui-secondary hover:text-ui-primary hover:bg-ui-control-hover'
-                  }`}
-                >
-                  {t(m.label)}
-                </button>
-              ))}
+            <div className="px-0.5 text-[11px] font-medium text-ui-primary">
+              <ToolTitle tool="retouch" title={t('Retouch')} />
             </div>
-
             <CompactSlider
               label={t('Size')}
               {...TOOL_SLIDERS.retouchSize}
@@ -1562,19 +1455,9 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
       if (currentTool === 'pen') {
         return (
           <div className="p-2 space-y-3 overflow-y-auto flex-1">
-            <div className="px-0.5 text-[11px] font-medium text-ui-primary">{t('Bézier Pen')}</div>
-
-            <SegmentedControl<PenToolMode>
-              size="xs"
-              fullWidth
-              aria-label={t('Pen Mode')}
-              value={penSettings.mode}
-              onChange={(m) => toolStoreActions.updatePenSettings({ mode: m })}
-              options={[
-                { value: 'draw', label: t('Draw') },
-                { value: 'edit', label: t('Edit Nodes') },
-              ]}
-            />
+            <div className="px-0.5 text-[11px] font-medium text-ui-primary">
+              <ToolTitle tool="pen" title={t('Bézier Pen')} />
+            </div>
 
             <CompactSlider
               label={t('Stroke Width')}
@@ -1715,24 +1598,7 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
         return (
           <div className="p-2 space-y-3 overflow-y-auto flex-1">
             <div className="px-0.5 text-[11px] font-medium text-ui-primary">
-              {t('Geometric Shape')}
-            </div>
-
-            <div className="grid grid-cols-2 gap-1">
-              {SHAPE_KIND_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => toolStoreActions.updateShapeSettings({ shape: opt.value })}
-                  className={`px-2 py-1 rounded-ui-sm text-[11px] text-left transition-colors cursor-pointer ${
-                    shapeSettings.shape === opt.value
-                      ? 'bg-ui-control-active text-ui-primary font-medium'
-                      : 'text-ui-secondary hover:text-ui-primary hover:bg-ui-control-hover'
-                  }`}
-                >
-                  {t(opt.label)}
-                </button>
-              ))}
+              <ToolTitle tool="shape" title={t('Geometric Shape')} />
             </div>
 
             {!openShape && (
@@ -1939,25 +1805,10 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
       }
 
       if (currentTool === 'liquify') {
-        const activeMode = liquifySettings.mode ?? 'push';
         return (
           <div className="p-2 space-y-3 overflow-y-auto flex-1">
-            <div className="px-0.5 text-[11px] font-medium text-ui-primary">{t('Liquify')}</div>
-            <div className="space-y-0.5">
-              {LIQUIFY_MODE_OPTIONS.map((sub) => (
-                <button
-                  key={sub.value}
-                  type="button"
-                  onClick={() => toolStoreActions.updateLiquifySettings({ mode: sub.value })}
-                  className={`w-full px-2 py-1 rounded-ui-sm text-left text-[11px] transition-colors cursor-pointer ${
-                    activeMode === sub.value
-                      ? 'bg-ui-control-active text-ui-primary font-medium'
-                      : 'text-ui-secondary hover:text-ui-primary hover:bg-ui-control-hover'
-                  }`}
-                >
-                  {t(sub.label)}
-                </button>
-              ))}
+            <div className="px-0.5 text-[11px] font-medium text-ui-primary">
+              <ToolTitle tool="liquify" title={t('Liquify')} />
             </div>
             <CompactSlider
               label={t('Size')}
@@ -2026,32 +1877,9 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
       ) {
         return (
           <div className="p-2.5 space-y-3 overflow-y-auto flex-1">
-            <div className="text-[11px] font-medium text-ui-primary">{t('Selection')}</div>
-            <div className="grid grid-cols-2 gap-1">
-              {(
-                [
-                  { id: 'select-rect', label: 'Rect' },
-                  { id: 'select-lasso', label: 'Lasso' },
-                  { id: 'select-wand', label: 'Wand' },
-                  { id: 'select-pen', label: 'Pen' },
-                  { id: 'select-eraser', label: 'Erase' },
-                ] as const
-              ).map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => toolStoreActions.selectTool(s.id)}
-                  className={`py-1 px-1.5 rounded-ui-sm text-[11px] transition-colors cursor-pointer ${
-                    currentTool === s.id
-                      ? 'bg-ui-control-active text-ui-primary font-medium'
-                      : 'text-ui-secondary hover:text-ui-primary hover:bg-ui-control-hover'
-                  }`}
-                >
-                  {t(s.label)}
-                </button>
-              ))}
+            <div className="text-[11px] font-medium text-ui-primary">
+              <ToolTitle tool={currentTool} title={t('Selection')} />
             </div>
-
             {isSelectionCombineTool(currentTool) && (
               <div className="space-y-1">
                 <div className="text-[10px] text-ui-muted">{t('Selection Mode')}</div>
@@ -2572,7 +2400,7 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
         return (
           <div className="p-2.5 space-y-3 overflow-y-auto flex-1">
             <div className="text-[11px] font-medium text-ui-primary">
-              {t('Frame Border Folder')}
+              <ToolTitle tool="frame" title={t('Frame Border Folder')} />
             </div>
             <SegmentedControl
               size="xs"

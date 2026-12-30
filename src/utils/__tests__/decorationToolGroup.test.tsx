@@ -222,6 +222,7 @@ class MiniEl extends MiniNode {
     const attrMatch = sel.match(/^\[([^=\]]+)(?:="([^"]*)")?\]$/);
     const walk = (n: MiniNode) => {
       if (n instanceof MiniEl) {
+        if (n.style.display === 'none') return;
         if (attrMatch) {
           const val = n.getAttribute(attrMatch[1]);
           if (attrMatch[2] !== undefined ? val === attrMatch[2] : val !== null) {

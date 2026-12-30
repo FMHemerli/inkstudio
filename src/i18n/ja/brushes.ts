@@ -1653,7 +1653,6 @@ export const JA_BRUSHES: TranslationDictionary = {
   'Deselect (Ctrl+D)': '選択を解除 (Ctrl+D)',
 
   // Gradient Tool
-  'Gradient Type': 'グラデーション種類',
   Mesh: 'メッシュ',
   'Use FG / BG': '描画色・背景色を使用',
   'Stops ({count})': 'カラーノード（{count}）',
@@ -1713,7 +1712,6 @@ export const JA_BRUSHES: TranslationDictionary = {
 
   // Pen Tool (Vector / Bézier)
   'Bézier Pen': 'ベジェ曲線ペン',
-  'Pen Mode': 'ペンモード',
   Draw: '描画',
   'Edit Nodes': '制御点編集',
   'Stroke Width': '線幅',

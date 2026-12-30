@@ -1,7 +1,7 @@
 import { act, type ComponentProps, type ReactNode, type SetStateAction } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CspBrush } from '../../types/editor';
+import { CspBrush, isBrushLikeTool, ToolType } from '../../types/editor';
 import { DEFAULT_APP_SETTINGS } from '../../types/settings';
 import {
   DEFAULT_COMMANDS,
@@ -27,15 +27,18 @@ import {
 import {
   activateSubToolGroup,
   activateSubToolPreset,
+  isToolModeActive,
   stepMainTool,
   stepSubTool,
   stepSubToolGroup,
+  TOOL_DISPLAY_LABELS,
 } from '../subToolNavigation';
 import {
   dispatchNativeOsHotkeyForTest,
   extractNativeOsHotkeyBindings,
 } from '../nativeOsHotkeys';
 import {
+  deleteBuiltinBrush,
   getCachedCustomBrushes,
   getDeletedBuiltinBrushIds,
   resetBrushStorageCache,
@@ -54,6 +57,8 @@ import {
   useUiStore,
 } from '../../stores';
 import { SubToolList } from '../../components/SubToolList';
+import { SubToolPanel } from '../../components/ToolModeList';
+import { getToolSubTools } from '../toolModes';
 import { GlobalShortcutListener } from '../../components/GlobalShortcutListener';
 import { SettingsModal } from '../../components/SettingsModal';
 import { SubToolShortcutModal } from '../../components/SubToolShortcutModal';
@@ -2104,6 +2109,89 @@ describe('UI & GlobalShortcutListener Integration for Custom Groups, SubTool Sho
       });
     });
 
+    const renderPanel = () =>
+      act(() => {
+        root = createRoot(dom.container as unknown as Element);
+        root.render(
+          <>
+            <SubToolPanel customBrushes={[]} setCustomBrushes={() => {}} />
+            {listener()}
+          </>
+        );
+      });
+    const modeRows = () =>
+      dom.container
+        .querySelectorAll('[data-testid]')
+        .filter((el) => el.getAttribute('data-testid')!.startsWith('tool-mode-'));
+    const pressedMode = () =>
+      modeRows()
+        .find((el) => el.getAttribute('aria-pressed') === 'true')
+        ?.getAttribute('data-testid')
+        ?.slice('tool-mode-'.length);
+
+    it('lists the sub tools of the other tools, or says that there are none', () => {
+      renderPanel();
+      for (const tool of Object.keys(TOOL_DISPLAY_LABELS) as ToolType[]) {
+        if (isBrushLikeTool(tool)) continue;
+        act(() => toolStoreActions.selectTool(tool));
+        const modes = getToolSubTools(tool).flatMap((group) => group.items);
+        expect(modeRows().map((el) => el.getAttribute('data-testid'))).toEqual(
+          modes.map((mode) => `tool-mode-${mode.id}`)
+        );
+        if (modes.length === 0) {
+          expect(dom.container.textContent).toContain('has no sub tools. Its settings are in Tool Property.');
+          continue;
+        }
+        const last = modes[modes.length - 1];
+        for (const { label } of getToolSubTools(tool)) {
+          if (label) expect(dom.container.textContent).toContain(label);
+        }
+        const node = byId(`tool-mode-${last.id}`);
+        click(`tool-mode-${last.id}`);
+        // Selection modes are tools: the rows must survive the change (keyboard focus)
+        expect(byId(`tool-mode-${last.id}`) === node).toBe(true);
+        expect(isToolModeActive(last.target)).toBe(true);
+        expect(pressedMode()).toBe(last.id);
+      }
+    });
+
+    it('stays as it was while Ctrl or Shift holds a tool, and follows a real tool change', () => {
+      const { appSettings } = useUiStore.getState();
+      act(() =>
+        useUiStore.setState({
+          appSettings: {
+            ...appSettings,
+            modifierKeys: { ...appSettings.modifierKeys, ctrl: 'eyedropper', shift: 'temp-eraser' },
+          },
+        })
+      );
+      renderPanel();
+      act(() => toolStoreActions.selectTool('liquify'));
+      const active = pressedMode();
+      act(() => void dom.dispatchKeyDown({ key: 'Control', code: 'ControlLeft', ctrlKey: true }));
+      expect(useToolStore.getState().tool).toBe('pipette');
+      expect(pressedMode()).toBe(active);
+      act(() => void dom.window.dispatchEvent({ type: 'keyup', key: 'Control', code: 'ControlLeft' } as never));
+      expect(useToolStore.getState().quickModifiers.toolBeforeHold).toBeNull();
+
+      act(() => toolStoreActions.selectTool('brush'));
+      const list = byId('subtool-list-root');
+      const listed = rows();
+      const selected = () => byId('subtool-row-g-pen')!.getAttribute('class');
+      const highlighted = selected();
+      act(() => void dom.dispatchKeyDown({ key: 'Shift', code: 'ShiftLeft', shiftKey: true }));
+      expect(useToolStore.getState().tool).toBe('eraser');
+      expect(byId('subtool-list-root') === list).toBe(true);
+      expect(rows()).toEqual(listed);
+      expect(selected()).toBe(highlighted);
+      act(() => void dom.window.dispatchEvent({ type: 'keyup', key: 'Shift', code: 'ShiftLeft' } as never));
+
+      act(() => toolStoreActions.selectTool('pipette'));
+      expect(byId('subtool-list-root')).toBeNull();
+      expect(pressedMode()).toBe('tool.pipette.all');
+      act(() => useUiStore.setState({ appSettings }));
+    });
+
     it('shows the tabs of the open tool and makes a new group with the Eraser an eraser group', () => {
       render();
       expect(byId('subtool-group-tab-eraser')).toBeNull();
@@ -2248,6 +2336,28 @@ describe('UI & GlobalShortcutListener Integration for Custom Groups, SubTool Sho
       act(() => toolStoreActions.selectTool('eraser'));
       act(() => toolStoreActions.selectTool('brush'));
       expect(isOpen()).toBe(false);
+    });
+
+    it('keeps the rows and closed sections of a list while another tool is in use', () => {
+      render();
+      const row = byId('subtool-row-sketch-pencil-2b');
+      const header = byId('subtool-builtin-section-pen')!.childNodes[0] as MiniEl;
+      act(() => void invokeReactProp(header, 'onClick'));
+      const listed = rows();
+      expect(listed).not.toContain('g-pen');
+      for (const tool of ['eraser', 'fill'] as const) {
+        act(() => toolStoreActions.selectTool(tool));
+        expect(byId('subtool-row-sketch-pencil-2b')).toBeNull();
+        act(() => void activateSubToolPreset('sketch-pencil-2b', []));
+        expect(byId('subtool-row-sketch-pencil-2b') === row).toBe(true);
+        expect(rows()).toEqual(listed);
+      }
+      // A list that is hidden still follows changes made elsewhere
+      act(() => toolStoreActions.selectTool('eraser'));
+      act(() => deleteBuiltinBrush('hard-round'));
+      act(() => toolStoreActions.selectTool('brush'));
+      expect(rows()).toEqual(listed.filter((id) => id !== 'hard-round'));
+      restoreAllBuiltinBrushes();
     });
   });
 

@@ -23,27 +23,13 @@ export const LineToolPanel: React.FC = () => {
   const settings = useToolStore((s) => s.lineToolSettings);
   const lines = useLineEditControls();
   const { mode, size, strength, isLess } = settings;
+  const modeLabel = LINE_TOOL_MODE_OPTIONS.find((m) => m.value === mode)!.label;
   const hasDirection = mode === 'thickness' || mode === 'opacity';
 
   return (
     <div className="p-2 space-y-3 overflow-y-auto flex-1" data-testid="line-tool-panel">
-      <div className="px-0.5 text-[11px] font-medium text-ui-primary">{t('Edit Lines')}</div>
-      <div className="space-y-0.5">
-        {LINE_TOOL_MODE_OPTIONS.map((m) => (
-          <button
-            key={m.value}
-            type="button"
-            aria-pressed={mode === m.value}
-            onClick={() => toolStoreActions.updateLineToolSettings({ mode: m.value })}
-            className={`w-full px-2 py-1 rounded-ui-sm text-left text-[11px] transition-colors cursor-pointer ${
-              mode === m.value
-                ? 'bg-ui-control-active text-ui-primary font-medium'
-                : 'text-ui-secondary hover:text-ui-primary hover:bg-ui-control-hover'
-            }`}
-          >
-            {t(m.label)}
-          </button>
-        ))}
+      <div className="px-0.5 text-[11px] font-medium text-ui-primary">
+        {`${t('Edit Lines')}: ${t(modeLabel)}`}
       </div>
       <p className="px-0.5 text-[10px] leading-snug text-ui-muted">{t(MODE_HINTS[mode])}</p>
 

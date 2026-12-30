@@ -1655,7 +1655,6 @@ export const ES_BRUSHES: TranslationDictionary = {
   'Deselect (Ctrl+D)': 'Deseleccionar (Ctrl+D)',
 
   // Gradient Tool
-  'Gradient Type': 'Tipo de degradado',
   Mesh: 'Malla',
   'Use FG / BG': 'Usar color frontal y fondo',
   'Stops ({count})': 'Paradas ({count})',
@@ -1715,7 +1714,6 @@ export const ES_BRUSHES: TranslationDictionary = {
 
   // Pen Tool (Vector / Bézier)
   'Bézier Pen': 'Pluma Bézier',
-  'Pen Mode': 'Modo de pluma',
   Draw: 'Dibujar',
   'Edit Nodes': 'Editar nodos',
   'Stroke Width': 'Ancho del trazo',

@@ -78,7 +78,7 @@ import {
 import { useTabStripTouchAction } from '../hooks/useTabStripTouchAction';
 import { PanelHeaderSlot } from './panelHeaderSlot';
 import { ToolStrip } from './ToolStrip';
-import { SubToolList } from './SubToolList';
+import { SubToolPanel } from './ToolModeList';
 import { ToolPropertyInspector } from './ToolPropertyInspector';
 import { BrushSizePalette } from './BrushSizePalette';
 import { RightSidebar, RightSidebarColorSection, RightSidebarProps } from './RightSidebar';
@@ -3201,7 +3201,7 @@ export const DockWorkspace: React.FC<DockWorkspaceProps> = React.memo(({
         case 'subtool':
           return (
             <div className="flex flex-col h-full min-h-0 overflow-hidden bg-ui-panel">
-              <SubToolList
+              <SubToolPanel
                 customBrushes={customBrushes}
                 setCustomBrushes={setCustomBrushes}
               />
