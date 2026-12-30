@@ -16,6 +16,7 @@ import {
   CameraTransformState,
   formatZoomPercent,
 } from '../hooks/useCanvasNavigation';
+import { useLengthFormat } from '../utils/lengthUnit';
 import { formatRotationDegrees } from '../utils/canvasUtils';
 import { toolStoreActions, uiStoreActions, useDocumentStore } from '../stores';
 import { getCanvasTextureLabel } from './CanvasTexturePicker';
@@ -188,6 +189,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   onToggleValueCheck,
 }) => {
   const { t, tc, td } = useI18n();
+  const length = useLengthFormat();
   const canvasTexture = useDocumentStore((s) => s.canvasTexture);
   const posTextRef = useRef<HTMLSpanElement>(null);
   const pressureBarRef = useRef<HTMLDivElement>(null);
@@ -368,7 +370,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
             Number.isFinite(latestDetail.x) &&
             Number.isFinite(latestDetail.y)
           ) {
-            posTextRef.current.textContent = `${Math.round(latestDetail.x)}, ${Math.round(latestDetail.y)}px`;
+            posTextRef.current.textContent = `${length.toUnit(Math.round(latestDetail.x))}, ${length.format(Math.round(latestDetail.y))}`;
           } else {
             posTextRef.current.textContent = '— , —';
           }
@@ -386,7 +388,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
       window.removeEventListener('canvas-pointer-stat', handlePointerStat);
       cancelAnimationFrame(animId);
     };
-  }, []);
+  }, [length]);
 
   return (
     <footer
@@ -685,7 +687,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
                 {dimensions && (
                   <>
                     <span className="text-ui-primary" title={t('Canvas Dimensions')}>
-                      {dimensions.width}×{dimensions.height}px
+                      {length.toUnit(dimensions.width)}×{length.format(dimensions.height)}
                     </span>
                     {dimensions.dpi ? (
                       <span className="text-ui-muted">{dimensions.dpi}dpi</span>

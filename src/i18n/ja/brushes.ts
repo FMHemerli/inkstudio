@@ -1209,11 +1209,11 @@ export const JA_BRUSHES: TranslationDictionary = {
   'Brush Size': 'ブラシサイズ',
   'Brush size [{name}]': 'ブラシサイズ [{name}]',
   'Brush Size Options': 'ブラシサイズオプション',
-  'Current: {size} px': '現在: {size} px',
+  'Current: {size}': '現在: {size}',
   'Reset Size to Default': 'サイズを初期値に戻す',
-  'Brush Size ([ / ]): {size}px': 'ブラシサイズ ([ / ]): {size}px',
-  'Brush Size: {size}px (Drag · Shift for fine · Double-click to reset)':
-    'ブラシサイズ: {size}px（ドラッグ・Shiftで微調整・ダブルクリックでリセット）',
+  'Brush Size ([ / ]): {size}': 'ブラシサイズ ([ / ]): {size}',
+  'Brush Size: {size} (Drag · Shift for fine · Double-click to reset)':
+    'ブラシサイズ: {size}（ドラッグ・Shiftで微調整・ダブルクリックでリセット）',
   'Opacity: {pct}% (Drag · Shift for fine · Double-click to reset)':
     '不透明度: {pct}%（ドラッグ・Shiftで微調整・ダブルクリックでリセット）',
   'Strength: {pct}% (Drag · Shift for fine · Double-click to reset)':

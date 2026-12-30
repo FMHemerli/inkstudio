@@ -63,6 +63,7 @@ import {
   DEFAULT_MODIFIER_KEY_SETTINGS,
   DEFAULT_QUICK_PALETTE_CONFIG,
   DEFAULT_TOUCH_GESTURE_SETTINGS,
+  LengthUnit,
   ModifierAction,
   ModifierKeySettings,
   ModifierKeySlot,
@@ -1295,6 +1296,31 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
             {activeTab === 'canvas' && (
               <>
+                <section className="space-y-2">
+                  <h3 className="text-xs font-medium text-ui-primary">{t('Units')}</h3>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {(['px', 'mm'] as LengthUnit[]).map((unit) => (
+                      <button
+                        key={unit}
+                        type="button"
+                        data-testid={`settings-length-unit-${unit}`}
+                        aria-pressed={localSettings.lengthUnit === unit}
+                        onClick={() => handleChange('lengthUnit', unit)}
+                        className={`py-1.5 rounded-ui-sm border text-xs cursor-pointer transition-colors ${
+                          localSettings.lengthUnit === unit
+                            ? 'bg-ui-active border-ui-accent text-ui-primary'
+                            : 'bg-ui-input border-ui-default text-ui-muted hover:text-ui-primary'
+                        }`}
+                      >
+                        {unit === 'px' ? t('Pixels (px)') : t('Millimeters (mm)')}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[10.5px] text-ui-muted">
+                    {t('Brush sizes, canvas size and cursor position, from the resolution of the canvas')}
+                  </p>
+                </section>
+
                 <section className="space-y-2">
                   <h3 className="text-xs font-medium text-ui-primary">{t('Default Dimensions')}</h3>
                   <div className="grid grid-cols-2 gap-2.5">

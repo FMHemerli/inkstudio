@@ -11,6 +11,7 @@ import {
   formatWorkTimeClock,
   formatWorkTimeHoursMinutes,
 } from '../utils/artworkTimeTracker';
+import { useLengthFormat } from '../utils/lengthUnit';
 import { useI18n } from '../i18n';
 import { getCanvasTextureLabel } from './CanvasTexturePicker';
 import { nativeGpuBackendLabel } from '../utils/nativeGpuApi';
@@ -58,6 +59,7 @@ export interface InfoPanelProps {
 export const InfoPanel: React.FC<InfoPanelProps> = React.memo(
   ({ layers = [], colorMode: colorModeProp, themePreset = 'modern', tracker = artworkTimeTracker }) => {
     const { t, td } = useI18n();
+    const length = useLengthFormat();
     const activeDocumentId = useDocumentStore((s) => s.activeDocumentId);
     const dimensions = useDocumentStore((s) => s.dimensions);
     const storeColorMode = useDocumentStore((s) => s.colorMode);
@@ -93,10 +95,10 @@ export const InfoPanel: React.FC<InfoPanelProps> = React.memo(
             latest.x !== undefined &&
             latest.y !== undefined;
           if (posXRef.current) {
-            posXRef.current.textContent = hasCoords ? String(latest.x) : '—';
+            posXRef.current.textContent = hasCoords ? String(length.toUnit(latest.x!)) : '—';
           }
           if (posYRef.current) {
-            posYRef.current.textContent = hasCoords ? String(latest.y) : '—';
+            posYRef.current.textContent = hasCoords ? String(length.toUnit(latest.y!)) : '—';
           }
           if (pressureRef.current) {
             const pct = Math.round((latest.pressure || 0) * 100);
@@ -110,7 +112,7 @@ export const InfoPanel: React.FC<InfoPanelProps> = React.memo(
         window.removeEventListener('canvas-pointer-stat', handlePointerStat);
         cancelAnimationFrame(rafId);
       };
-    }, []);
+    }, [length]);
 
     // Lightweight periodic memory & renderer poll (every 2s while Info tab is visible)
     const [memoryStats, setMemoryStats] = useState<{
@@ -276,7 +278,7 @@ export const InfoPanel: React.FC<InfoPanelProps> = React.memo(
           <div className="flex flex-wrap items-center justify-between text-[10px]">
             <span className="text-ui-muted">{t('Canvas')}</span>
             <span className="font-ui-mono tabular-nums text-ui-primary">
-              {dimensions.width} × {dimensions.height} px
+              {length.toUnit(dimensions.width)} × {length.format(dimensions.height)}
             </span>
           </div>
           <div className="flex flex-wrap items-center justify-between text-[10px]">

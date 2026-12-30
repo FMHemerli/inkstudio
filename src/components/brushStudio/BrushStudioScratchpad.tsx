@@ -17,6 +17,7 @@ import {
   toNativeScratchpadStrokes,
 } from '../../utils/scratchpadRenderer';
 import { useI18n } from '../../i18n';
+import { useLengthFormat } from '../../utils/lengthUnit';
 
 type ScratchpadBg = 'dark' | 'gray' | 'white';
 
@@ -56,6 +57,7 @@ export const BrushStudioScratchpad: React.FC<BrushStudioScratchpadProps> = ({
   onLivePressureChange,
 }) => {
   const { t, tc } = useI18n();
+  const length = useLengthFormat();
   const globalPressureCurve = useUiStore((s) => s.appSettings.pressureCurve);
   const baseCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const draftCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -634,7 +636,7 @@ export const BrushStudioScratchpad: React.FC<BrushStudioScratchpadProps> = ({
               className="flex-1 min-w-0 accent-[var(--ui-accent)] h-1 cursor-pointer"
             />
             <span className="font-ui-mono tabular-nums text-ui-secondary w-9 text-right shrink-0">
-              {Math.round(brushSettings.size ?? 14)}px
+              {length.format(length.roundPx(brushSettings.size ?? 14))}
             </span>
           </label>
           <div className="w-px h-3.5 bg-ui-subtle shrink-0" />
@@ -694,7 +696,7 @@ export const BrushStudioScratchpad: React.FC<BrushStudioScratchpadProps> = ({
         </div>
 
         <div className="flex items-center gap-2 font-ui-mono tabular-nums text-ui-secondary shrink-0">
-          <span title={t('Brush Size')}>{Math.round(brushSettings.size ?? 14)}px</span>
+          <span title={t('Brush Size')}>{length.format(length.roundPx(brushSettings.size ?? 14))}</span>
           <span className="text-ui-disabled">·</span>
           <span title={t('Opacity')}>{Math.round((brushSettings.opacity ?? 1) * 100)}%</span>
           <span className="text-ui-disabled">·</span>

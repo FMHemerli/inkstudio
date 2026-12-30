@@ -1,3 +1,4 @@
+import { getLengthFormat, stepToolSize } from '../utils/lengthUnit';
 import React, { useEffect, useRef } from 'react';
 import {
   AnimationTimeline,
@@ -361,43 +362,29 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
       const stepBrush = (dir: -1 | 1) => {
         const toolState = useToolStore.getState();
         if (toolState.tool === 'liquify') {
-          const nextSize = Math.max(
-            4,
-            Math.min(500, Math.round(stepBrushSizePreset(toolState.liquifySettings.size, dir)))
-          );
+          const nextSize = stepToolSize(toolState.liquifySettings.size, dir, 4, 500);
           toolStoreActions.updateLiquifySettings({ size: nextSize });
         } else if (toolState.tool === 'retouch') {
-          const nextSize = Math.max(
-            2,
-            Math.min(300, Math.round(stepBrushSizePreset(toolState.retouchSettings.size, dir)))
-          );
+          const nextSize = stepToolSize(toolState.retouchSettings.size, dir, 2, 300);
           toolStoreActions.updateRetouchSettings({ size: nextSize });
         } else if (toolState.tool === 'edit-lines') {
           const nextSize = Math.round(stepBrushSizePreset(toolState.lineToolSettings.size, dir));
           toolStoreActions.updateLineToolSettings({ size: Math.max(4, Math.min(500, nextSize)) });
         } else if (usesFillBrush(toolState.tool, toolState.fillSettings)) {
-          const nextSize = Math.max(
-            2,
-            Math.min(
-              300,
-              Math.round(stepBrushSizePreset(toolState.fillSettings.brushSize ?? 24, dir))
-            )
-          );
+          const nextSize = stepToolSize(toolState.fillSettings.brushSize ?? 24, dir, 2, 300);
           toolStoreActions.updateFillSettings({ brushSize: nextSize });
         } else if (toolState.tool === 'shape') {
-          const nextWidth = Math.max(
-            1,
-            Math.min(120, Math.round(stepBrushSizePreset(toolState.shapeSettings.strokeWidth, dir)))
-          );
+          const nextWidth = stepToolSize(toolState.shapeSettings.strokeWidth, dir, 1, 120);
           toolStoreActions.updateShapeSettings({ strokeWidth: nextWidth });
         } else if (toolState.tool === 'pen') {
-          const nextWidth = Math.max(
-            1,
-            Math.min(100, Math.round(stepBrushSizePreset(toolState.penSettings.strokeWidth, dir)))
-          );
+          const nextWidth = stepToolSize(toolState.penSettings.strokeWidth, dir, 1, 100);
           toolStoreActions.updatePenSettings({ strokeWidth: nextWidth });
         } else {
-          const nextSize = stepBrushSizePreset(toolState.brushSettings.size, dir);
+          const nextSize = stepBrushSizePreset(
+            toolState.brushSettings.size,
+            dir,
+            getLengthFormat().brushSizes
+          );
           toolStoreActions.updateBrushSettings({ size: nextSize });
         }
       };

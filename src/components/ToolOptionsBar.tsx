@@ -1775,7 +1775,7 @@ const LiquifyOptionsSegment: React.FC = React.memo(() => {
           {...TOOL_SLIDERS.liquifySize}
           size="xs"
           value={ls.size}
-          onChange={(v) => toolStoreActions.updateLiquifySettings({ size: Math.round(v) })}
+          onChange={(v) => toolStoreActions.updateLiquifySettings({ size: v })}
         />
       </div>
       <div className="w-[104px] shrink-0">
@@ -1843,7 +1843,7 @@ const RetouchOptionsSegment: React.FC = React.memo(() => {
           {...TOOL_SLIDERS.retouchSize}
           size="xs"
           value={rs.size}
-          onChange={(v) => toolStoreActions.updateRetouchSettings({ size: Math.round(v) })}
+          onChange={(v) => toolStoreActions.updateRetouchSettings({ size: v })}
         />
       </div>
       <div className="w-[104px] shrink-0">

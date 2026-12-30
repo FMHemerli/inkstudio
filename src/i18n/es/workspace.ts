@@ -629,7 +629,7 @@ export const ES_WORKSPACE: TranslationDictionary = {
   // =========================================================================
   // Canvas Viewport HUD (CanvasViewportHud.tsx)
   // =========================================================================
-  'Size {size}px': 'Tamaño {size}px',
+  'Size {size}': 'Tamaño {size}',
   'Hard {value}%': 'Dureza {value}%',
   'Quick Palette': 'Paleta rápida',
   'Drop a 3D model or a pose to load it': 'Suelta un modelo 3D o una pose para cargarlo',
