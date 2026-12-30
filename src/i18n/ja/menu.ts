@@ -487,6 +487,7 @@ export const JA_MENU: TranslationDictionary = {
   'toolId::retouch': 'レタッチ',
   'toolId::shape': '図形',
   'toolId::pen': 'ベクターペン',
+  'toolId::edit-lines': '線を編集',
   'toolId::text': 'テキスト',
   'toolId::frame': 'コマ枠',
   'toolId::move': '移動',

@@ -48,6 +48,8 @@ mod brush_prep;
 mod collab_live;
 mod krita_stroke;
 mod quick_shape;
+mod vector_lines;
+pub use vector_lines::{VectorEdit, VectorEditMode, VectorEditResult};
 mod cpu_mode;
 
 #[cfg(not(target_os = "linux"))]
@@ -543,6 +545,14 @@ impl EngineHandle {
     }
 
     // --- Phase 6 Synchronous GPU Command Helpers ---
+
+    /// Changes the lines of a vector layer, see [`VectorEdit`].
+    pub fn vector_edit(&self, edit: VectorEdit) -> Result<VectorEditResult, String> {
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        self.send_command(EngineCommand::VectorEdit { edit, reply: tx });
+        rx.recv_timeout(Duration::from_secs(60))
+            .map_err(|_| "Timed out waiting for VectorEdit".to_string())?
+    }
 
     pub fn liquify_begin(
         &self,
@@ -1310,6 +1320,9 @@ struct EngineThreadState {
     quick_shape: Option<quick_shape::QuickShapeStroke>,
     quick_shape_style: NativeInputSample,
     quick_shape_replay: Option<quick_shape::QuickShapeReplay>,
+    /// Unfinished change of vector lines that is shown on the canvas.
+    vector_session: Option<vector_lines::VectorSession>,
+    vector_eraser_mode: crate::tools::vector_lines::VectorEraserMode,
 
     navigator: NativeCameraNavigator,
     stylus_nav_backend: u8,
@@ -1507,6 +1520,8 @@ impl EngineThreadState {
             quick_shape: None,
             quick_shape_style: NativeInputSample::default(),
             quick_shape_replay: None,
+            vector_session: None,
+            vector_eraser_mode: Default::default(),
             navigator: NativeCameraNavigator::default(),
             stylus_nav_backend: 0,
             stroke_pipeline: NativeStrokePipeline::new(),
@@ -2176,7 +2191,7 @@ impl EngineThreadState {
                     folder,
                 });
                 let is_mono = color_mode == CanvasColorMode::Monochrome;
-                (doc_id_owned, added_meta.id, doc_w, doc_h, is_mono, false, false, None)
+                (doc_id_owned, added_meta.id, doc_w, doc_h, is_mono, false, None)
             } else {
                 let Some((layer_id, layer)) = active_layer_opt else {
                     return;
@@ -2208,7 +2223,6 @@ impl EngineThreadState {
                     doc.dimensions.height.max(1),
                     is_mono,
                     is_mask_stroke,
-                    layer.meta.layer_type == crate::document::LayerType::Vector,
                     layer_impasto_light,
                 )
             }
@@ -2221,7 +2235,6 @@ impl EngineThreadState {
             doc_h,
             mono_layer,
             is_mask_stroke,
-            is_vector_layer,
             layer_impasto_light,
         ) = target_info;
 
@@ -2269,14 +2282,7 @@ impl EngineThreadState {
             stroke_brush.brush_combine_mode = crate::brush::CspBrushCombineMode::Normal;
         }
 
-        // Only paint on a raster layer mixes as pigment: the strokes of a vector layer are drawn again
-        // from their paths, each on its own.
-        if is_selection_stroke
-            || is_mask_stroke
-            || (is_vector_layer
-                && !stroke_brush.is_natural_paint_brush()
-                && !stroke_brush.color_mixing)
-        {
+        if is_selection_stroke || is_mask_stroke {
             stroke_brush.perceptual_mixing = false;
         }
 
@@ -2996,7 +3002,9 @@ impl EngineThreadState {
     /// + `SparseLayerGrid` + CoW Undo/Redo (raster + impasto `R16F` + mask) + `StrokeCommitted`!
     fn finish_and_commit_gpu_stroke(&mut self, lift_timestamp_ms: f64) {
         let t0 = std::time::Instant::now();
-        self.finish_and_commit_gpu_stroke_inner(lift_timestamp_ms);
+        if !self.finish_vector_stroke(lift_timestamp_ms) {
+            self.finish_and_commit_gpu_stroke_inner(lift_timestamp_ms);
+        }
         self.sync_stroke_active_flag();
         self.apply_pending_vram_budget_if_idle();
         add_elapsed_ns(&self.perf_counters.ns_commit, t0);
@@ -4506,7 +4514,14 @@ impl EngineThreadState {
                     self.renderer.set_cursor_pro_options(opts);
                     self.dirty = true;
                 }
+                EngineCommand::VectorEdit { edit, reply } => {
+                    let _ = reply.send(self.vector_edit(edit));
+                }
+                EngineCommand::SetVectorEraserMode(mode) => {
+                    self.vector_eraser_mode = mode;
+                }
                 EngineCommand::BarrierFlushOrCancelStroke { commit, reply } => {
+                    self.cancel_vector_preview();
                     if commit {
                         self.drain_active_stroke_tail_samples();
                         if let Some(ts) = self.pending_post_present_commit_ms.take() {
@@ -4801,6 +4816,7 @@ impl EngineThreadState {
                     let _ = reply.send(res);
                 }
                 EngineCommand::TransformCommit { reply } => {
+                    let moved = self.lines_of_transform();
                     let res = {
                         let mut mgr = self.documents.write();
                         let scratch = Arc::clone(mgr.scratch_backend());
@@ -4815,6 +4831,9 @@ impl EngineThreadState {
                             None => Err("No active document".to_string()),
                         }
                     };
+                    if res.as_ref().is_ok_and(|r| r.modified) {
+                        self.move_lines_with_transform(moved);
+                    }
                     self.dirty = true;
                     let _ = reply.send(res);
                 }

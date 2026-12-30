@@ -2318,6 +2318,7 @@ dependencies = [
  "rtrb",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "wayland-backend",
  "wayland-client",
  "wgpu",

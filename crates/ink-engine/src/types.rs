@@ -794,6 +794,11 @@ pub enum EngineCommand {
     /// deactivation / focus loss so returning to the app never resumes a wedged pen/nav state).
     ResetActiveInteractions,
     // --- Phase 6: GPU Liquify, 5-Mode Transform/Warp, Live Tool/Filter Previews & Collab Drafts ---
+    VectorEdit {
+        edit: crate::engine::VectorEdit,
+        reply: crossbeam_channel::Sender<Result<crate::engine::VectorEditResult, String>>,
+    },
+    SetVectorEraserMode(crate::tools::vector_lines::VectorEraserMode),
     LiquifyBegin {
         multi_layer: bool,
         layer_ids: Option<Vec<String>>,
@@ -1049,6 +1054,13 @@ pub enum EngineEvent {
         /// Id of the CoW tile capture taken inside the commit (see
         /// `collab::store_tile_captures`), when a collaboration session is active.
         collab_capture_id: Option<u64>,
+    },
+    /// A stroke of the pen added or erased lines of a vector layer.
+    VectorLinesChanged {
+        doc_id: String,
+        layer_id: String,
+        stroke_id: String,
+        result: crate::engine::VectorEditResult,
     },
     /// Collaboration (author side): a raster brush stroke started; peers render it live.
     /// `stroke_id` is the `stroke-<seed>` id the later `StrokeCommitted` carries.

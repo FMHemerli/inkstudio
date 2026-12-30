@@ -102,6 +102,7 @@ import {
   uiStoreActions,
 } from '../stores';
 import { PigmentBlendControl } from './PigmentBlendControl';
+import { LineToolPanel, VectorEraserOption } from './LineToolPanel';
 import { PenPressurePanel } from './PenPressurePanel';
 import { SelectionModeControl } from './SelectionModeControl';
 import { TATE_CHU_YOKO_HINT, TateChuYokoControl } from './TateChuYokoControl';
@@ -1556,6 +1557,8 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
         );
       }
 
+      if (currentTool === 'edit-lines') return <LineToolPanel />;
+
       if (currentTool === 'pen') {
         return (
           <div className="p-2 space-y-3 overflow-y-auto flex-1">
@@ -2911,6 +2914,7 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
               data-testid="tool-property-transparent-toggle"
             />
           )}
+          {currentTool === 'eraser' && <VectorEraserOption />}
           {currentTool === 'eraser' && (
             <button
               type="button"

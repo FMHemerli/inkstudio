@@ -332,6 +332,7 @@ impl EngineThreadState {
                 let _ = reply.send(res);
             }
             EngineCommand::TransformCommit { reply } => {
+                let moved = self.lines_of_transform();
                 let res = {
                     let session = self.cpu.as_mut().and_then(|c| c.transform.take());
                     let mut mgr = self.documents.write();
@@ -344,6 +345,9 @@ impl EngineThreadState {
                 };
                 if res.is_ok() {
                     self.pending_doc_sync = true;
+                }
+                if res.as_ref().is_ok_and(|r| r.modified) {
+                    self.move_lines_with_transform(moved);
                 }
                 self.dirty = true;
                 let _ = reply.send(res);

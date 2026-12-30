@@ -45,6 +45,7 @@ export type ToolType =
   | 'retouch'
   | 'shape'
   | 'pen'
+  | 'edit-lines'
   | 'text'
   | 'frame'
   | 'object'
@@ -1398,8 +1399,17 @@ export interface VectorKnot {
   y: number;
   pressure: number;
   width: number;
-  angle?: number;
   timestamp: number;
+  tiltX?: number;
+  tiltY?: number;
+  twist?: number;
+  velocity?: number;
+  /** The line has a corner here instead of a curve. */
+  corner?: boolean;
+  /** Thickness factor from editing, already part of `width`; 1 when missing. */
+  thick?: number;
+  /** Opacity factor from editing; 1 when missing. */
+  alpha?: number;
   handleIn?: Point2D | null;
   handleOut?: Point2D | null;
   handleType?: BezierHandleType;
@@ -1418,6 +1428,29 @@ export interface VectorStroke {
   opacity: number;
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
   deleted?: boolean;
+  /** Stored brush the line is painted with. Without one it is a plain round line. */
+  brushId?: string;
+  /** Hex seed of the brush's randomness: painting the line again gives the same texture. */
+  seed?: string;
+  /** Canvas zoom while drawing, which some brushes depend on. */
+  zoom?: number;
+  /** Place of a cut piece on the whole line, so that its tapers stay where they were. */
+  arcStart?: number;
+  arcTotal?: number;
+  /** How much farther than usual the brush paints. */
+  reach?: number;
+}
+
+/** What the Edit Lines tool does with the lines of a vector layer. */
+export type LineToolMode = 'points' | 'bend' | 'thickness' | 'opacity' | 'smooth';
+
+export interface LineToolSettings {
+  mode: LineToolMode;
+  /** Diameter of the brush of every mode but points. */
+  size: number;
+  strength: number;
+  /** Makes lines thinner or more transparent instead of the opposite. */
+  isLess: boolean;
 }
 
 export type PenToolMode = 'draw' | 'edit';

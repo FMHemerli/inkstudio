@@ -58,6 +58,7 @@ pub fn paint_points(
     for seg in &polyline_to_bezier_segments(points, 0.0) {
         stroke::flatten(seg, start, &mut pen);
     }
+    stroke::shape_line(brush, &mut pen);
     let mut touched = s.stamp(&pen, &read);
     touched.extend(s.finish(&read));
     for c in touched {

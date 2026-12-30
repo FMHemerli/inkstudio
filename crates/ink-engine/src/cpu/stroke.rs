@@ -175,6 +175,15 @@ impl CpuTipStore {
 
     /// `UploadBrushTexture` handler. Paper textures are accepted and ignored (no paper grain on
     /// the CPU path).
+    pub fn contains(&self, hash: &str, kind: BrushTextureKind) -> bool {
+        match kind {
+            BrushTextureKind::Tip => self.tips.contains_key(hash),
+            BrushTextureKind::Krita => crate::krita::resources::contains(hash),
+            // Paper grain is not painted on the CPU.
+            BrushTextureKind::Paper => true,
+        }
+    }
+
     pub fn upload(
         &mut self,
         hash: String,
@@ -244,7 +253,9 @@ impl CpuTipStore {
 
     /// Hashes evicted since the last call (the UI re-uploads them when needed).
     pub fn drain_evicted(&mut self) -> Vec<String> {
-        std::mem::take(&mut self.evicted)
+        let mut evicted = std::mem::take(&mut self.evicted);
+        evicted.retain(|h| !h.starts_with(crate::io::vector_brushes::PREFIX));
+        evicted
     }
 
     /// Resolves the brush's tip set (`None` = analytical round/elliptical tip).

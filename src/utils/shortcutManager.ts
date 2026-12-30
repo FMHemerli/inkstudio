@@ -306,6 +306,15 @@ export const DEFAULT_COMMANDS: readonly CommandDefinition[] = [
     springLoaded: true,
   },
   {
+    id: 'tool.editLines',
+    label: 'Edit Lines Tool',
+    description: 'Reshape the lines of a vector layer and change their thickness and opacity',
+    category: 'Tools',
+    defaultShortcut: '',
+    toolId: 'edit-lines',
+    springLoaded: true,
+  },
+  {
     id: 'tool.text',
     label: 'Text Tool',
     description: 'Place and edit manga typography',
@@ -732,6 +741,13 @@ export const DEFAULT_COMMANDS: readonly CommandDefinition[] = [
     description: 'Add transparent raster layer',
     category: 'Layer',
     defaultShortcut: 'Ctrl+Shift+N',
+  },
+  {
+    id: 'layer.newVector',
+    label: 'New Vector Layer',
+    description: 'Lines on it can be reshaped after drawing',
+    category: 'Layer',
+    defaultShortcut: '',
   },
   {
     id: 'layer.duplicate',

@@ -487,6 +487,7 @@ export const ES_MENU: TranslationDictionary = {
   'toolId::retouch': 'Retocar',
   'toolId::shape': 'Formas',
   'toolId::pen': 'Pluma Bézier',
+  'toolId::edit-lines': 'Editar líneas',
   'toolId::text': 'Texto',
   'toolId::frame': 'Marco de cuadro',
   'toolId::move': 'Mover',

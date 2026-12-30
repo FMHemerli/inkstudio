@@ -20,6 +20,7 @@ import {
   Feather,
   Box,
   Sparkles,
+  Spline,
 } from '../icons';
 import { ToolType, isSelectionTool } from '../types/editor';
 import { FINGER_ASSIGNABLE_TOOLS } from '../types/touch';
@@ -134,6 +135,7 @@ export const ToolStrip: React.FC<ToolStripProps> = React.memo(
       { id: 'gradient', label: t('Gradient: Linear / Radial / Mesh (Shift+G)'), icon: <Blend className="w-3.5 h-3.5" /> },
       { id: 'shape', label: t('Shapes (U)'), icon: <Shapes className="w-3.5 h-3.5" /> },
       { id: 'pen', label: t('Bézier Pen (P)'), icon: <Feather className="w-3.5 h-3.5" /> },
+      { id: 'edit-lines', label: t('Edit Lines'), icon: <Spline className="w-3.5 h-3.5" /> },
       { id: 'object', label: t('Object'), icon: <MousePointer2 className="w-3.5 h-3.5" /> },
       { id: 'text', label: t('Text (T)'), icon: <Type className="w-3.5 h-3.5" /> },
       { id: 'frame', label: t('Frame Border (F)'), icon: <Frame className="w-3.5 h-3.5" /> },

@@ -39,7 +39,8 @@ pub use stabilizer::{
     StabilizedSample, StabilizerConfig, StabilizerMode,
 };
 pub use taper::{
-    evaluate_csp_taper_factors, CspTaperFactors, CspTaperSettings, FlickTaperConfig, TaperEngine,
+    evaluate_csp_taper_factors, evaluate_line_taper, CspTaperFactors, CspTaperSettings, FlickTaperConfig,
+    LineProfile, TaperEngine,
 };
 
 /// Transforms screen-space stylus tilt `(tilt_x, tilt_y)` (degrees) and barrel twist (`deg`)

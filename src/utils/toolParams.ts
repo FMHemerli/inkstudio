@@ -1,11 +1,13 @@
 import type {
   FillMethod,
+  LineToolMode,
   LiquifyMode,
   RetouchMode,
   SelectionCombineMode,
   ShapeKind,
   WandSettings,
 } from '../types/editor';
+import type { VectorEraserMode } from './vectorEngine';
 
 /**
  * Ranges, defaults and option lists of tool settings, shared by the Tool Options Bar and the
@@ -63,6 +65,11 @@ export const TOOL_SLIDERS = {
   liquifySize: { min: 4, max: 500, step: 1, defaultValue: 80, unit: 'px', variant: 'size', logarithmic: true },
   liquifyStrength: { min: 1, max: 100, step: 1, defaultValue: 50, unit: '%' },
   liquifyHardness: { min: 0, max: 100, step: 1, defaultValue: 50, unit: '%' },
+
+  lineToolSize: { min: 4, max: 500, step: 1, defaultValue: 80, unit: 'px', variant: 'size', logarithmic: true },
+  lineToolStrength: { min: 1, max: 100, step: 1, defaultValue: 50, unit: '%' },
+  lineThickness: { min: 0.5, max: 300, step: 0.5, defaultValue: 8, unit: 'px', variant: 'size', logarithmic: true },
+  lineOpacity: OPACITY,
 
   retouchSize: { min: 2, max: 300, step: 1, defaultValue: 40, unit: 'px', variant: 'size', logarithmic: true },
   retouchStrength: { min: 1, max: 100, step: 1, defaultValue: 50, unit: '%' },
@@ -141,6 +148,20 @@ export const RETOUCH_MODE_OPTIONS: ReadonlyArray<Option<RetouchMode>> = [
   { value: 'dodge', label: 'Dodge' },
   { value: 'burn', label: 'Burn' },
   { value: 'clone-stamp', label: 'Clone Stamp' },
+];
+
+export const LINE_TOOL_MODE_OPTIONS: ReadonlyArray<Option<LineToolMode>> = [
+  { value: 'points', label: 'Line Points' },
+  { value: 'bend', label: 'Bend' },
+  { value: 'thickness', label: 'Thickness' },
+  { value: 'opacity', label: 'Opacity' },
+  { value: 'smooth', label: 'Smooth' },
+];
+
+export const VECTOR_ERASER_OPTIONS: ReadonlyArray<Option<VectorEraserMode>> = [
+  { value: 'portion', label: 'Touched Part' },
+  { value: 'intersection', label: 'Up to Crossing' },
+  { value: 'touch', label: 'Whole Line' },
 ];
 
 /** What the retouch strength means in the given mode. */

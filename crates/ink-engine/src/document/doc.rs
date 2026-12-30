@@ -340,7 +340,7 @@ impl Document {
                 canvas_resize_delta: None,
                 document_state_delta: Some(delta_val),
                 selection_delta: None,
-                stroke_list_delta: None,
+                stroke_list_deltas: Vec::new(),
                 content_delta: None,
                 peer_id: None,
                 stroke_id: None,
@@ -516,7 +516,7 @@ impl Document {
             canvas_resize_delta: None,
             document_state_delta: None,
             selection_delta: None,
-            stroke_list_delta: None,
+            stroke_list_deltas: Vec::new(),
             content_delta: None,
             peer_id: None,
             stroke_id: None,
@@ -1234,7 +1234,7 @@ impl Document {
                 canvas_resize_delta: None,
                 document_state_delta: None,
                 selection_delta: None,
-                stroke_list_delta,
+                stroke_list_deltas: stroke_list_delta.into_iter().collect(),
                 content_delta: None,
                 peer_id: None,
                 stroke_id: None,
@@ -2194,7 +2194,7 @@ impl Document {
                 canvas_resize_delta: None,
                 document_state_delta: None,
                 selection_delta: None,
-                stroke_list_delta: None,
+                stroke_list_deltas: Vec::new(),
                 content_delta: None,
                 peer_id,
                 stroke_id,
@@ -2354,7 +2354,7 @@ impl Document {
             canvas_resize_delta: None,
             document_state_delta: None,
             selection_delta: None,
-            stroke_list_delta,
+            stroke_list_deltas: stroke_list_delta.into_iter().collect(),
             content_delta: None,
             peer_id,
             stroke_id,
@@ -2497,7 +2497,7 @@ impl Document {
                 }),
                 document_state_delta,
                 selection_delta: None,
-                stroke_list_delta: None,
+                stroke_list_deltas: Vec::new(),
                 content_delta: None,
                 peer_id: None,
                 stroke_id: None,
@@ -3080,8 +3080,8 @@ impl Document {
             Self::record_delta_change(&mut change, delta);
         }
 
-        // 4. Vector strokes of the layer, in step with its pixels
-        if let Some(ref delta) = entry.stroke_list_delta {
+        // 4. Vector strokes of the layers, in step with their pixels
+        for delta in &entry.stroke_list_deltas {
             self.apply_stroke_step(delta, is_undo, &mut change);
         }
 

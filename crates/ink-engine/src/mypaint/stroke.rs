@@ -136,6 +136,7 @@ impl MyPaintStroke {
             pressure: if self.use_pressure { p.pressure as f32 } else { 0.5 },
             tilt: ((p.x_tilt / 60.0) as f32, (p.y_tilt / 60.0) as f32),
             barrel: (p.rotation / 360.0) as f32,
+            edited: ((1.0 + p.grow) as f32, (1.0 - p.fade) as f32),
         }
     }
 

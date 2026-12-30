@@ -145,16 +145,21 @@ struct ListedStroke {
 type StrokeKey = (String, usize);
 
 fn stroke_keys(strokes: &[serde_json::Value]) -> Vec<StrokeKey> {
-    let mut seen: HashMap<&str, usize> = HashMap::new();
-    strokes
-        .iter()
-        .map(|s| {
-            let id = s.get("id").and_then(|v| v.as_str()).unwrap_or_default();
-            let count = seen.entry(id).or_default();
-            *count += 1;
-            (id.to_string(), *count - 1)
-        })
-        .collect()
+    keys_of(strokes.iter().map(|s| stroke_id(s).to_string()))
+}
+
+fn stroke_id(stroke: &serde_json::Value) -> &str {
+    stroke.get("id").and_then(|v| v.as_str()).unwrap_or_default()
+}
+
+fn keys_of(ids: impl Iterator<Item = String>) -> Vec<StrokeKey> {
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    ids.map(|id| {
+        let count = seen.entry(id.clone()).or_default();
+        *count += 1;
+        (id, *count - 1)
+    })
+    .collect()
 }
 
 impl StrokeListDelta {
@@ -162,6 +167,16 @@ impl StrokeListDelta {
     pub fn new(layer_id: &str, change: StrokeListChange) -> Option<Self> {
         (!change.removed.is_empty() || !change.added.is_empty())
             .then(|| Self { layer_id: layer_id.to_string(), change })
+    }
+
+    /// For a layer whose lines all stay.
+    pub(crate) fn nothing(layer_id: &str) -> Self {
+        let change = StrokeListChange { removed: Vec::new(), added: Vec::new() };
+        Self { layer_id: layer_id.to_string(), change }
+    }
+
+    pub(crate) fn is_nothing(&self) -> bool {
+        self.change.removed.is_empty() && self.change.added.is_empty()
     }
 
     /// `None` when both lists hold the same strokes.
@@ -196,15 +211,41 @@ impl StrokeListDelta {
     }
 
     pub fn apply(&self, strokes: &mut Vec<serde_json::Value>, is_undo: bool) {
+        let id = |s: &serde_json::Value| stroke_id(s).to_string();
+        self.apply_to(strokes, is_undo, id, serde_json::Value::clone);
+    }
+
+    /// [`Self::apply`] for a list that keeps its strokes in another form.
+    pub(crate) fn apply_to<T>(
+        &self,
+        strokes: &mut Vec<T>,
+        is_undo: bool,
+        id: impl Fn(&T) -> String,
+        make: impl Fn(&serde_json::Value) -> T,
+    ) {
         let StrokeListChange { removed, added } = &self.change;
         let restored = if is_undo { removed } else { added };
         let touched: HashSet<&StrokeKey> =
             removed.iter().chain(added).map(|s| &s.key).collect();
-        let mut keys = stroke_keys(strokes).into_iter();
+        let mut keys = keys_of(strokes.iter().map(id)).into_iter();
         strokes.retain(|_| keys.next().is_none_or(|key| !touched.contains(&key)));
         for s in restored {
-            strokes.insert(s.index.min(strokes.len()), s.stroke.clone());
+            strokes.insert(s.index.min(strokes.len()), make(&s.stroke));
         }
+    }
+
+    pub fn change(&self) -> &StrokeListChange {
+        &self.change
+    }
+
+    /// Strokes the change takes away or replaces, with their place in the list before it.
+    pub(crate) fn removed(&self) -> impl Iterator<Item = (usize, &serde_json::Value)> {
+        self.change.removed.iter().map(|s| (s.index, &s.stroke))
+    }
+
+    /// Strokes the change adds, with their place in the list after it.
+    pub(crate) fn added(&self) -> impl Iterator<Item = (usize, &serde_json::Value)> {
+        self.change.added.iter().map(|s| (s.index, &s.stroke))
     }
 }
 
@@ -244,7 +285,8 @@ pub struct HistoryEntry {
     /// Arbitrary non-raster document state delta (rulers, animation, selection) for UI sync.
     pub document_state_delta: Option<serde_json::Value>,
     pub selection_delta: Option<SelectionDelta>,
-    pub stroke_list_delta: Option<StrokeListDelta>,
+    /// Changed lines, at most one item per vector layer.
+    pub stroke_list_deltas: Vec<StrokeListDelta>,
     pub content_delta: Option<ContentDelta>,
     pub peer_id: Option<String>,
     pub stroke_id: Option<String>,
@@ -421,7 +463,7 @@ impl HistoryStack {
             canvas_resize_delta: None,
             document_state_delta: None,
             selection_delta: None,
-            stroke_list_delta: None,
+            stroke_list_deltas: Vec::new(),
             content_delta: None,
             peer_id: None,
             stroke_id: None,
@@ -865,7 +907,7 @@ mod tests {
             canvas_resize_delta: None,
             document_state_delta: None,
             selection_delta: None,
-            stroke_list_delta: None,
+            stroke_list_deltas: Vec::new(),
             content_delta: None,
             peer_id: peer.map(ToString::to_string),
             stroke_id: Some(id.to_string()),

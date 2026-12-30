@@ -56,6 +56,7 @@ export const TOOL_CYCLE_ORDER: readonly ToolType[] = [
   'gradient',
   'shape',
   'pen',
+  'edit-lines',
   'object',
   'text',
   'frame',
@@ -80,6 +81,7 @@ export const TOOL_DISPLAY_LABELS: Record<ToolType, string> = {
   retouch: 'Retouch',
   shape: 'Shapes',
   pen: 'Bézier Pen',
+  'edit-lines': 'Edit Lines',
   text: 'Text',
   frame: 'Frame Border',
   object: 'Object',
@@ -420,6 +422,9 @@ export function activateToolMode(target: ToolModeTarget): void {
       break;
     case 'liquify':
       toolStoreActions.updateLiquifySettings(target.settings);
+      break;
+    case 'edit-lines':
+      toolStoreActions.updateLineToolSettings(target.settings);
       break;
   }
 }

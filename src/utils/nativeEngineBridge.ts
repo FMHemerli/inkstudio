@@ -16,9 +16,15 @@ import type {
 } from '../types/editor';
 import type { KritaBrushSpec } from '../types/kritaBrush';
 import type { ProcreateBrushSpec } from '../types/procreateBrush';
+import { isPixelOnlyVectorLayer } from '../types/editor';
 import type { CelFolder } from './celFolder';
 import { insertLayerFromSnapshot } from './layerSnapshot';
-import { applyStrokeListChange, strokeListChange, type StrokeListChange } from './vectorEngine';
+import {
+  applyStrokeListChange,
+  strokeListChange,
+  type StrokeListChange,
+  type VectorEraserMode,
+} from './vectorEngine';
 import type { PerspectiveRuler, StraightRuler } from '../types/perspective';
 import type {
   ModifierAction,
@@ -616,6 +622,17 @@ export interface NativeStrokeCommittedEvent {
   touchedCoords?: { tx: number; ty: number }[];
   /** CoW capture of `touchedCoords` taken inside the commit (collab sessions only). */
   collabCaptureId?: number;
+  /** The stroke added lines to a vector layer or erased some: what changed in its list. */
+  lineChange?: StrokeListChange;
+}
+
+interface NativeVectorLinesChangedEvent {
+  docId: string;
+  layerId: string;
+  strokeId: string;
+  change: StrokeListChange | null;
+  entryId: string | null;
+  history: NativeHistoryStateSnapshot;
 }
 
 /**
@@ -670,6 +687,7 @@ const EVENT_QUICK_SHAPE = 'native-engine://quick-shape';
 const EVENT_HISTORY = 'native-engine://history';
 const EVENT_THUMBNAILS = 'native-engine://thumbnails';
 const EVENT_STROKE_COMMITTED = 'native-engine://stroke-committed';
+const EVENT_VECTOR_LINES_CHANGED = 'native-engine://vector-lines-changed';
 const EVENT_COLLAB_LIVE_STROKE_START = 'native-engine://collab-live-stroke-start';
 const EVENT_COLLAB_LIVE_STROKE_CHUNK = 'native-engine://collab-live-stroke-chunk';
 const EVENT_COLLAB_LIVE_STROKE_CANCEL = 'native-engine://collab-live-stroke-cancel';
@@ -1036,18 +1054,19 @@ export function classifyNativeTool(tool: ToolType | string): NativeToolKind {
 /**
  * Phase 5/6 native capability check:
  * **100% of brush presets** and selection pen/eraser execute exclusively in native Rust DX12
- * `ink-engine` for raster layers, layer masks, and the sparse selection mask.
+ * `ink-engine` for raster and vector layers, layer masks, and the sparse selection mask.
  */
 export function canNativeEngineHandleBrush(
   tool: ToolType | string,
   bs: BrushSettings | null | undefined,
-  activeLayer?: Pick<LayerItem, 'type' | 'locked' | 'visible'> | null,
+  activeLayer?: Pick<LayerItem, 'type' | 'locked' | 'visible' | 'vectorStrokes'> | null,
   _isMaskMode: boolean = false
 ): boolean {
   if (tool === 'select-pen' || tool === 'select-eraser') return true;
   if (!isNativeStrokeTool(tool) || !bs) return false;
-  if (activeLayer && activeLayer.type !== 'raster') return false;
-  return true;
+  if (!activeLayer || activeLayer.type === 'raster') return true;
+  // On a layer with only pixels a line would replace them
+  return activeLayer.type === 'vector' && !isPixelOnlyVectorLayer(activeLayer);
 }
 
 /**
@@ -3479,10 +3498,39 @@ export function subscribeNativeThumbnails(cb: (ev: NativeThumbnailsEvent) => voi
   return subscribeTauriEvent<NativeThumbnailsEvent>(EVENT_THUMBNAILS, cb);
 }
 
+/** Strokes of the pen, on raster and on vector layers (those carry a `lineChange`). */
 export function subscribeNativeStrokeCommitted(
   cb: (ev: NativeStrokeCommittedEvent) => void
 ): () => void {
-  return subscribeTauriEvent<NativeStrokeCommittedEvent>(EVENT_STROKE_COMMITTED, cb);
+  const stopStrokes = subscribeTauriEvent<NativeStrokeCommittedEvent>(EVENT_STROKE_COMMITTED, cb);
+  const stopLines = subscribeTauriEvent<NativeVectorLinesChangedEvent>(
+    EVENT_VECTOR_LINES_CHANGED,
+    ({ docId, layerId, strokeId, change, entryId, history }) => {
+      if (!change) return;
+      const boxes = [...change.removed, ...change.added].map(({ stroke }) => stroke.bounds);
+      const minX = Math.floor(Math.min(...boxes.map((b) => b.minX)));
+      const minY = Math.floor(Math.min(...boxes.map((b) => b.minY)));
+      cb({
+        docId,
+        layerId,
+        strokeId,
+        history,
+        entryId: entryId ?? '',
+        dirtyRect: {
+          x: minX,
+          y: minY,
+          width: Math.ceil(Math.max(...boxes.map((b) => b.maxX))) - minX,
+          height: Math.ceil(Math.max(...boxes.map((b) => b.maxY))) - minY,
+        },
+        points: [],
+        lineChange: change,
+      });
+    }
+  );
+  return () => {
+    stopStrokes();
+    stopLines();
+  };
 }
 
 export function subscribeNativeCollabLiveStrokeStart(
@@ -4723,16 +4771,6 @@ export async function nativeLayerHistogram(
 
 // --- 8. Vector Layer & Bézier Pen Fast Rasterization ---
 
-export interface NativeVectorStrokePath {
-  id: string;
-  points: { x: number; y: number; pressure: number; width?: number }[];
-  color: string;
-  size: number;
-  opacity?: number;
-  hardness?: number;
-  closed?: boolean;
-}
-
 let vectorRasterChain: Promise<unknown> = Promise.resolve();
 
 let rastersInOrder = 0;
@@ -4858,41 +4896,108 @@ function invokeHistoryStep(
   });
 }
 
+export interface NativeVectorEditResult {
+  /** What changed in the stroke list of the layer. */
+  change: StrokeListChange | null;
+  entryId: string | null;
+  history: NativeHistoryStateSnapshot;
+}
+
+type NativeVectorEditMode = 'preview' | 'commit' | 'silent' | 'cancel' | 'redraw';
+
+const sendVectorEdit = (edit: {
+  docId: string;
+  layerId: string;
+  mode: NativeVectorEditMode;
+  change?: StrokeListChange | null;
+  strokes?: VectorStroke[];
+  label?: string;
+}) => invokeNative<NativeVectorEditResult>('native_vector_edit', { edit });
+
 /**
- * Draws `strokes`, all strokes of a vector layer, one call after the other: an older call must not
- * finish last. Pass `edit` whenever the stroke list of the layer changed: Rust saves, undoes and
- * recovers the list together with the pixels. The change of a failed call goes with the next one.
+ * Changes the strokes of a vector layer in Rust, which paints them with their brushes and saves,
+ * undoes and recovers the list together with the pixels. `isStep: false` is for changes that others
+ * made. Calls run one after the other, and the change of a failed one goes with the next.
  */
-export async function nativeRasterizeVectorLayer(
-  layerId: string,
-  strokes: NativeVectorStrokePath[],
-  recordHistory: boolean = true,
-  docId?: string | null,
-  edit?: { before: VectorStroke[]; after: VectorStroke[] }
-): Promise<{ modified: boolean; layerId: string; dirtyRect: NativeRectI32 } | null> {
-  if (!isTauriDesktopRuntime()) return null;
+export async function nativeEditVectorLayer(params: {
+  docId: string | null | undefined;
+  layerId: string;
+  before: VectorStroke[];
+  after: VectorStroke[];
+  isStep?: boolean;
+  label?: string;
+}): Promise<NativeVectorEditResult | null> {
+  const { docId, layerId, after, isStep = true, label } = params;
+  if (!isTauriDesktopRuntime() || !docId) return null;
   return inVectorRasterOrder(async () => {
     const key = strokeListKey(docId, layerId);
-    const before = strokesBeforeFailure.get(key) ?? edit?.before;
+    const before = strokesBeforeFailure.get(key) ?? params.before;
     try {
-      const result = await invokeNative<{
-        modified: boolean;
-        layerId: string;
-        dirtyRect: NativeRectI32;
-      }>('native_rasterize_vector_layer', {
-        docId: docId ?? null,
-        layerId,
-        strokes,
-        strokeChange: edit && before ? strokeListChange(before, edit.after) : null,
-        recordHistory,
-      });
-      if (edit) strokesBeforeFailure.delete(key);
+      const mode = isStep ? 'commit' : 'silent';
+      const change = strokeListChange(before, after);
+      const result = await sendVectorEdit({ docId, layerId, mode, change, label });
+      strokesBeforeFailure.delete(key);
       return result;
     } catch (err) {
-      if (edit && before) strokesBeforeFailure.set(key, before);
+      strokesBeforeFailure.set(key, before);
       throw err;
     }
   }, true);
+}
+
+/** Paints every stroke of a vector layer again. `strokes` becomes the list of the layer. */
+export async function nativeRedrawVectorLayer(
+  docId: string | null | undefined,
+  layerId: string,
+  strokes?: VectorStroke[]
+): Promise<NativeVectorEditResult | null> {
+  if (!isTauriDesktopRuntime() || !docId) return null;
+  return inVectorRasterOrder(() => sendVectorEdit({ docId, layerId, mode: 'redraw', strokes }), true);
+}
+
+/**
+ * Shows a change of the strokes on the canvas without making it. `change` is against the list of
+ * the layer, not against an earlier preview; `null` takes the preview away.
+ */
+export async function nativePreviewVectorEdit(
+  docId: string,
+  layerId: string,
+  change: StrokeListChange | null
+): Promise<void> {
+  if (!isTauriDesktopRuntime()) return;
+  const mode = change ? 'preview' : 'cancel';
+  await inVectorRasterOrder(() => sendVectorEdit({ docId, layerId, mode, change }), true);
+}
+
+export function setNativeVectorEraserMode(mode: VectorEraserMode): Promise<void> {
+  if (!cachedNativeActive || !isTauriDesktopRuntime()) return Promise.resolve();
+  return invokeFireAndForget('native_set_vector_eraser_mode', { mode });
+}
+
+/** Stores the brush that is selected now for lines of vector layers and returns its id. */
+export async function storeNativeVectorBrush(settings: BrushSettings): Promise<string | null> {
+  if (!isTauriDesktopRuntime()) return null;
+  const config = await buildNativeBrushConfigPayload('brush', settings, '#000000', '#ffffff');
+  return invokeNative<string>('native_vector_brush_store', { config });
+}
+
+/** Files (the brush and its pictures) another computer needs to paint with a stored brush. */
+export async function nativeVectorBrushFiles(id: string): Promise<string[]> {
+  return isTauriDesktopRuntime() ? invokeNative<string[]>('native_vector_brush_files', { id }) : [];
+}
+
+export async function nativeMissingVectorBrushFiles(ids: string[]): Promise<string[]> {
+  if (!isTauriDesktopRuntime() || ids.length === 0) return [];
+  return invokeNative<string[]>('native_vector_brush_missing', { ids });
+}
+
+export async function getNativeVectorBrushFile(id: string): Promise<Uint8Array> {
+  return new Uint8Array(await invokeNative<ArrayBuffer>('native_vector_brush_file_get', { id }));
+}
+
+export async function putNativeVectorBrushFile(id: string, bytes: Uint8Array): Promise<void> {
+  const invoke = await getTauriInvoke();
+  await invoke('native_vector_brush_file_put', bytes, { headers: { 'x-id': id } });
 }
 
 export async function nativeRasterizeBezier(

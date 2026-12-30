@@ -14,6 +14,7 @@ import {
   hasTileBackedLayer,
 } from '../types/editor';
 import { isAdjustmentType } from './adjustmentTypes';
+import type { ListedStroke, StrokeListChange } from './vectorEngine';
 import {
   LayerClearableField,
   WireLayerItem,
@@ -684,7 +685,8 @@ function isVectorStrokeEqualFast(
     sa.tool !== sb.tool ||
     sa.curveType !== sb.curveType ||
     Boolean(sa.closed) !== Boolean(sb.closed) ||
-    sa.fillColor !== sb.fillColor
+    sa.fillColor !== sb.fillColor ||
+    sa.brushId !== sb.brushId
   ) {
     return false;
   }
@@ -720,6 +722,7 @@ function isVectorStrokeEqualFast(
         pa.x !== pb.x ||
         pa.y !== pb.y ||
         pa.width !== pb.width ||
+        pa.alpha !== pb.alpha ||
         pa.pressure !== pb.pressure ||
         pa.handleType !== pb.handleType ||
         (pa.handleIn?.x ?? null) !== (pb.handleIn?.x ?? null) ||
@@ -748,6 +751,24 @@ function isVectorStrokeEqualFast(
     );
   };
   return checkIdx(0) && (kLast === 0 || (checkIdx(kMid) && checkIdx(kLast)));
+}
+
+export function sanitizeStrokeListChange(value: unknown): StrokeListChange | null {
+  const { removed, added } = (value ?? {}) as Partial<StrokeListChange>;
+  const isList = (list: unknown): list is ListedStroke[] =>
+    Array.isArray(list) &&
+    list.length <= MAX_SYNC_VECTOR_STROKES &&
+    list.every(
+      (item) =>
+        Number.isInteger(item?.index) &&
+        item.index >= 0 &&
+        Array.isArray(item.key) &&
+        typeof item.key[0] === 'string' &&
+        Number.isInteger(item.key[1]) &&
+        Array.isArray(item.stroke?.knots)
+    );
+  if (!isList(removed) || !isList(added) || removed.length + added.length === 0) return null;
+  return cloneSafeJson<StrokeListChange>({ removed, added }) ?? null;
 }
 
 /**

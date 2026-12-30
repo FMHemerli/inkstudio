@@ -84,6 +84,24 @@ pub fn pen_point(p: &StrokePoint, start_ms: f64) -> PenPoint {
         tangential: 0.0,
         time: (p.timestamp_ms - start_ms).max(0.0),
         speed: (p.velocity / FULL_SPEED).clamp(0.0, 1.0),
+        grow: 0.0,
+        fade: 0.0,
+    }
+}
+
+/// Gives the pen the edited thickness and opacity of a vector line.
+pub fn shape_line(brush: &NativeBrushConfig, pen: &mut [PenPoint]) {
+    let Some(line) = brush.line_profile.as_deref() else { return };
+    let mut dist = 0.0;
+    let mut last: Option<(f64, f64)> = None;
+    for p in pen {
+        if let Some((x, y)) = last {
+            dist += (p.x - x).hypot(p.y - y);
+        }
+        last = Some((p.x, p.y));
+        let (size, opacity) = line.at(dist);
+        p.grow = f64::from(size) - 1.0;
+        p.fade = 1.0 - f64::from(opacity);
     }
 }
 

@@ -26,6 +26,7 @@ import {
   Compass,
   Link2,
   SlidersHorizontal,
+  Spline,
   Frame,
   Type,
   Shield,
@@ -195,7 +196,7 @@ export interface RightSidebarProps {
   onToggleLayerSelection?: (id: string, isShift: boolean, isCtrl: boolean) => void;
   onGroupSelectedLayers?: () => void;
   onDeleteSelectedLayers?: () => void;
-  onAddLayer: (type?: 'raster' | 'folder') => void;
+  onAddLayer: (type?: 'raster' | 'folder' | 'vector') => void;
   onOpen3DLayer?: () => void;
   onDuplicateLayer: (id: string) => void;
   onDeleteLayer: (id: string) => void;
@@ -2669,6 +2670,14 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                                     }}
                                   />
                                 )}
+                                {layer.type === 'vector' && (
+                                  <span
+                                    title={t('Vector Layer')}
+                                    className="absolute right-0 bottom-0 flex p-px rounded-tl-ui-xs bg-ui-elevated text-ui-accent"
+                                  >
+                                    <Spline className="w-2.5 h-2.5" />
+                                  </span>
+                                )}
                               </div>
                             )}
 
@@ -3633,6 +3642,18 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
               className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover cursor-pointer"
             >
               {t('New Raster Layer')}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              title={t('Lines on it can be reshaped after drawing')}
+              onClick={() => {
+                setIsNewLayerMenuOpen(false);
+                onAddLayer('vector');
+              }}
+              className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover cursor-pointer"
+            >
+              {t('New Vector Layer')}
             </button>
             <button
               type="button"

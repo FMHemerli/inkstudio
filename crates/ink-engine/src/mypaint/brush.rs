@@ -20,6 +20,8 @@ pub struct Event {
     pub tilt: (f32, f32),
     /// Turns
     pub barrel: f32,
+    /// Thickness and opacity factors of an edited vector line.
+    pub edited: (f32, f32),
 }
 
 struct Random(u64);
@@ -69,6 +71,7 @@ struct State {
     declination_xy: (f32, f32),
     flip: f32,
     grid: (f32, f32),
+    edited: (f32, f32),
     dabs: [f32; 3],
     barrel: f32,
 }
@@ -236,7 +239,7 @@ impl Brush {
         } else {
             stroke % wrap
         };
-        s.radius = v(S::RADIUS).exp().clamp(RADIUS_MIN, RADIUS_MAX);
+        s.radius = (v(S::RADIUS).exp() * s.edited.0).clamp(RADIUS_MIN, RADIUS_MAX);
         s.ratio = v(S::ELLIPTICAL_DAB_RATIO);
         s.angle = (v(S::ELLIPTICAL_DAB_ANGLE) + 180.0).rem_euclid(180.0) - 180.0;
     }
@@ -308,7 +311,8 @@ impl Brush {
     }
 
     fn draw(&mut self, surface: &mut Surface, branches: &[SymmetryBranch], layer: LayerReader) {
-        let mut opaque = (self.v(S::OPAQUE).max(0.0) * self.v(S::OPAQUE_MULTIPLY)).clamp(0.0, 1.0);
+        let mut opaque =
+            (self.v(S::OPAQUE).max(0.0) * self.v(S::OPAQUE_MULTIPLY) * self.state.edited.1).clamp(0.0, 1.0);
         let linearize = self.base(S::OPAQUE_LINEARIZE);
         if linearize != 0.0 {
             let per_pixel = ((self.state.dabs[0] + self.state.dabs[1]) * 2.0).max(1.0);
@@ -328,7 +332,8 @@ impl Brush {
         let mut radius = self.state.radius;
         let by_random = self.v(S::RADIUS_BY_RANDOM);
         if by_random != 0.0 {
-            radius = (self.v(S::RADIUS) + self.random.gauss() * by_random).exp().clamp(RADIUS_MIN, RADIUS_MAX);
+            radius = ((self.v(S::RADIUS) + self.random.gauss() * by_random).exp() * self.state.edited.0)
+                .clamp(RADIUS_MIN, RADIUS_MAX);
             opaque *= (self.state.radius / radius).powi(2).min(1.0);
         }
 
@@ -441,6 +446,7 @@ impl Brush {
         let mut time = time.clamp(0.0001, 4.9);
         let (mut x, mut y) = (e.x, e.y);
         let pressure = e.pressure.max(0.0);
+        self.state.edited = e.edited;
         if time > 0.1 && pressure > 0.0 && self.state.pressure == 0.0 && !self.is_new {
             self.stroke_to(Event { pressure: 0.0, ..e }, time - 0.0001, surface, branches, layer);
             time = 0.0001;
@@ -473,7 +479,7 @@ impl Brush {
         if self.is_new {
             self.is_new = false;
             self.random_input = self.random.next();
-            self.state = State { x, y, pressure, actual: (x, y), stroke: 1.0, flip: -1.0, ..State::default() };
+            self.state = State { x, y, pressure, actual: (x, y), stroke: 1.0, flip: -1.0, edited: e.edited, ..State::default() };
             return;
         }
         let k = 1.0 - decay(self.base(S::SLOW_TRACKING), 100.0 * time as f32);

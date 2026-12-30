@@ -567,7 +567,7 @@ export interface AppShellProps {
   toggleLayerSelection: (id: string, isShift: boolean, isCtrl: boolean) => void;
   handleGroupSelectedLayers: () => void;
   handleDeleteSelectedLayers: () => void;
-  handleAddLayer: (type?: 'raster' | 'folder') => void;
+  handleAddLayer: (type?: 'raster' | 'folder' | 'vector') => void;
   duplicateLayer: (id: string) => void;
   handleDeleteLayer: (id: string) => void;
   handleToggleVisibility: (id: string) => void;

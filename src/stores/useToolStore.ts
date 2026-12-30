@@ -1,3 +1,5 @@
+import type { LineEditActions } from '../hooks/drawing/useLineEditTool';
+import type { VectorEraserMode } from '../utils/vectorEngine';
 import {
   SelectionToolType,
   ToolType,
@@ -17,6 +19,8 @@ import {
   GradientSettings,
   GradientMeshState,
   RetouchSettings,
+  LineToolMode,
+  LineToolSettings,
   PenToolSettings,
   Point2D,
   resolveLiquifyTarget,
@@ -108,6 +112,9 @@ export interface ToolStoreState {
   gradientSettings: GradientSettings;
   retouchSettings: RetouchSettings;
   penSettings: PenToolSettings;
+  lineToolSettings: LineToolSettings;
+  /** What the eraser takes from the lines of vector layers. */
+  vectorEraserMode: VectorEraserMode;
   activeGradientMesh: GradientMeshState | null;
   isPickingCloneSource: boolean;
   cloneSourceAnchor: Point2D | null;
@@ -353,6 +360,30 @@ function loadInitialPenSettings(): PenToolSettings {
   return { ...DEFAULT_PEN_SETTINGS };
 }
 
+const DEFAULT_LINE_TOOL_SETTINGS: LineToolSettings = {
+  mode: 'points',
+  size: 80,
+  strength: 50,
+  isLess: false,
+};
+const LINE_TOOL_MODES: readonly LineToolMode[] = ['points', 'bend', 'thickness', 'opacity', 'smooth'];
+
+function loadInitialLineToolSettings(): LineToolSettings {
+  try {
+    const saved = JSON.parse(safeLocalStorageGetItem('ink_studio_line_tool_settings') ?? '{}');
+    const next = { ...DEFAULT_LINE_TOOL_SETTINGS, ...(saved as Partial<LineToolSettings>) };
+    if (LINE_TOOL_MODES.includes(next.mode) && next.size > 0 && next.strength > 0) return next;
+  } catch {
+    // Broken settings: start with the usual ones
+  }
+  return { ...DEFAULT_LINE_TOOL_SETTINGS };
+}
+
+function loadInitialVectorEraserMode(): VectorEraserMode {
+  const saved = safeLocalStorageGetItem('ink_studio_vector_eraser_mode');
+  return saved === 'portion' || saved === 'touch' ? saved : 'intersection';
+}
+
 const createInitialToolState = (): ToolStoreState => {
   const { presetId, brushSettings } = createInitialBrushSettings();
   const decorationPresetId = getActiveDecorationPresetId();
@@ -412,6 +443,8 @@ const createInitialToolState = (): ToolStoreState => {
     gradientSettings: loadInitialGradientSettings(),
     retouchSettings: loadInitialRetouchSettings(),
     penSettings: loadInitialPenSettings(),
+    lineToolSettings: loadInitialLineToolSettings(),
+    vectorEraserMode: loadInitialVectorEraserMode(),
     activeGradientMesh: null,
     isPickingCloneSource: false,
     cloneSourceAnchor: null,
@@ -423,6 +456,13 @@ const createInitialToolState = (): ToolStoreState => {
 };
 
 export const useToolStore = createStore<ToolStoreState>(createInitialToolState);
+
+/** Settings of the paint brush, also while the eraser or another tool is active. */
+export function getPaintBrushSettings(): BrushSettings {
+  const { brushSettings, lastBrushSettings, lastEraserSettings } = useToolStore.getState();
+  const isEraser = brushSettings === lastEraserSettings || !isValidBrushPresetId(brushSettings.preset);
+  return (isEraser && lastBrushSettings) || brushSettings;
+}
 
 /** Preset the current tool draws with: the active eraser for the Eraser, else the paint brush. */
 export function selectActiveSubToolPresetId(
@@ -1409,6 +1449,19 @@ export const toolStoreActions = {
     });
   },
 
+  updateLineToolSettings(patch: Partial<LineToolSettings>): void {
+    useToolStore.setState((prev) => {
+      const next = { ...prev.lineToolSettings, ...patch };
+      safeLocalStorageSetItem('ink_studio_line_tool_settings', JSON.stringify(next), 'line tool settings');
+      return { lineToolSettings: next };
+    });
+  },
+
+  setVectorEraserMode(mode: VectorEraserMode): void {
+    safeLocalStorageSetItem('ink_studio_vector_eraser_mode', mode, 'vector eraser mode');
+    useToolStore.setState({ vectorEraserMode: mode });
+  },
+
   updatePenSettings(patch: Partial<PenToolSettings>): void {
     useToolStore.setState((prev) => {
       const next = { ...prev.penSettings, ...patch };
@@ -1511,6 +1564,7 @@ export const toolStoreActions = {
 };
 
 export interface InteractiveToolActionsBridge {
+  lineEdit?: LineEditActions;
   initGradientMesh?: () => void;
   applyGradientMesh?: () => void;
   cancelGradientMesh?: () => void;

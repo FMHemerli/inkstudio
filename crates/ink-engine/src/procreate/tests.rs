@@ -32,6 +32,7 @@ fn line(from: f64, to: f64, pressure: f64) -> Vec<PenPoint> {
                 tangential: 0.0,
                 time: f64::from(i) * 4.0,
                 speed: 0.0,
+                ..Default::default()
             }
         })
         .collect()

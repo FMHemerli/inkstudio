@@ -47,6 +47,7 @@ pub fn paint_points(
     for seg in &polyline_to_bezier_segments(points, 0.0) {
         flatten(seg, start, &mut pen);
     }
+    crate::krita::stroke::shape_line(brush, &mut pen);
     s.stamp(&pen, &read);
     s.finish(&read);
     Some(s.commit_all_tiles())

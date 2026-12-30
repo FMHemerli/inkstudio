@@ -80,6 +80,9 @@ pub struct Pen {
     pub roll: f32,
     /// 0 to 1.
     pub speed: f32,
+    /// See `PenPoint`.
+    pub grow: f32,
+    pub fade: f32,
 }
 
 impl Pen {
@@ -93,6 +96,8 @@ impl Pen {
             azimuth: if t < 0.5 { self.azimuth } else { b.azimuth },
             roll: if t < 0.5 { self.roll } else { b.roll },
             speed: l(self.speed, b.speed),
+            grow: l(self.grow, b.grow),
+            fade: l(self.fade, b.fade),
         }
     }
 }
@@ -327,7 +332,7 @@ impl Planner {
         let press = response(&s.pressure_size, self.pressure(p));
         let speed = respond(-s.speed_size, p.speed).min(1.0);
         let tilt = 1.0 + s.tilt_size * self.lean(p) * 3.0;
-        self.live.size * press * speed * tilt * self.taper().0
+        self.live.size * press * speed * tilt * self.taper().0 * (1.0 + p.grow)
     }
 
     fn step(&self, size: f32, p: &Pen) -> f32 {
@@ -398,6 +403,7 @@ impl Planner {
             * taper_opacity
             * respond(-s.speed_opacity, p.speed).min(1.0)
             * (1.0 - s.tilt_opacity * lean)
+            * (1.0 - p.fade)
             * fade;
         let flow = if s.rendering == "lightGlaze" { paint } else { self.live.flow * paint };
         let bleed = curve(&s.pressure_bleed.curve, pressure) * s.pressure_bleed.amount;

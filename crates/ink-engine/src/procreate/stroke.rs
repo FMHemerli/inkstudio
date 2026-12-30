@@ -202,6 +202,8 @@ fn pen(p: &PenPoint) -> Pen {
         azimuth: (lean > 0.02).then(|| ty.atan2(tx) as f32),
         roll: p.rotation.to_radians() as f32,
         speed: (p.speed * SPEED).clamp(0.0, 1.0) as f32,
+        grow: p.grow as f32,
+        fade: p.fade as f32,
     }
 }
 

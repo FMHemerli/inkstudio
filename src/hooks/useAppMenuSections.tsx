@@ -152,7 +152,7 @@ export interface UseAppMenuSectionsParams {
   rotateViewBy?: (deltaDeg: number) => void;
   soloLayerId?: string | null;
   handleSoloLayer?: (layerId: string) => void;
-  handleAddLayer: (type?: 'raster' | 'folder') => void;
+  handleAddLayer: (type?: 'raster' | 'folder' | 'vector') => void;
   handleFillScreentone?: () => void;
   toggleTone?: (layerId: string) => void;
   handleOpenAdjustmentModal: (
@@ -936,6 +936,13 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
             shortcut: sc('layer.newRaster'),
             disabled: !hasOpenDocument,
             onClick: () => handleAddLayer('raster'),
+          },
+          {
+            id: 'layer-new-vector',
+            label: t('New Vector Layer'),
+            shortcut: sc('layer.newVector'),
+            disabled: !hasOpenDocument,
+            onClick: () => handleAddLayer('vector'),
           },
           {
             id: 'layer-new-folder',

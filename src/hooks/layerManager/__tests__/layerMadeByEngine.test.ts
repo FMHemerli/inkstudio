@@ -27,7 +27,7 @@ vi.mock('@tauri-apps/api/core', () => ({
       await native.made;
       return doc;
     }
-    if (cmd.endsWith('rasterize_vector_layer')) await native.slow;
+    if (cmd.endsWith('vector_edit')) await native.slow;
     if (cmd.endsWith('reorder_layers')) {
       // As in Rust: layers that the order leaves out go to the bottom
       const place = (l: { id: string }) => (args.orderedIds as string[]).indexOf(l.id) >>> 0;
@@ -55,7 +55,7 @@ import { insertLayerFromSnapshot } from '../../../utils/layerSnapshot';
 import {
   addNativeLayer,
   initNativeEngineBridge,
-  nativeRasterizeVectorLayer,
+  nativeRedrawVectorLayer,
   nativeSelectionMoveToNewLayer,
   reorderNativeLayers,
   syncNativeLayers,
@@ -251,7 +251,7 @@ it('leaves a list alone that is sent after the app has the new layer, even if it
   // Something slow that waits behind the paste
   let finish = () => {};
   native.slow = new Promise((resolve) => (finish = () => resolve()));
-  void nativeRasterizeVectorLayer('art', [], false, 'doc');
+  void nativeRedrawVectorLayer('doc', 'art', []);
   void syncNativeLayers('doc', before, 'art');
   release();
   const id = await made;

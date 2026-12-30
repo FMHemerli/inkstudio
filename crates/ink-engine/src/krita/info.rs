@@ -22,6 +22,9 @@ pub struct PenPoint {
     pub time: f64,
     /// 0..=1.
     pub speed: f64,
+    /// Edited line of a vector layer: how much thicker (from -1) and fainter (0 to 1) it is here.
+    pub grow: f64,
+    pub fade: f64,
 }
 
 pub fn normalize_angle(mut a: f64) -> f64 {
@@ -63,6 +66,8 @@ impl PenPoint {
             tangential: l(self.tangential, b.tangential),
             time: l(self.time, b.time),
             speed: l(self.speed, b.speed),
+            grow: l(self.grow, b.grow),
+            fade: l(self.fade, b.fade),
         }
     }
 }

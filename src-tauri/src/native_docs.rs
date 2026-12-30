@@ -1030,6 +1030,18 @@ pub fn sync_layers(
                 }
             }
         });
+        // The app only learns about new lines after the engine: its list can be a moment old.
+        // Lines change through `vector_edit`.
+        let mut layers = layers;
+        for l in &mut layers {
+            if l.layer_type != LayerType::Vector || l.vector_strokes.is_none() {
+                continue;
+            }
+            let known = doc.layer(&l.id).filter(|old| old.meta.layer_type == LayerType::Vector);
+            if let Some(strokes) = known.and_then(|old| old.meta.vector_strokes.clone()) {
+                l.vector_strokes = Some(strokes);
+            }
+        }
         doc.sync_layers_metadata(layers, active_layer_id);
         if let Some(bl) = before_layers {
             let after_grids = duplicates
@@ -1694,7 +1706,7 @@ pub fn push_history_meta(
         canvas_resize_delta: None,
         document_state_delta,
         selection_delta: None,
-        stroke_list_delta: None,
+        stroke_list_deltas: Vec::new(),
         content_delta: None,
         peer_id: None,
         stroke_id: None,

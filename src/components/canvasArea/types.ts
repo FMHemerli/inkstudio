@@ -635,6 +635,7 @@ export function getCursorStyle({
       tool === 'gradient' ||
       tool === 'shape' ||
       tool === 'pen' ||
+      tool === 'edit-lines' ||
       tool === 'retouch' ||
       tool === 'text' ||
       tool === 'frame' ||
@@ -675,7 +676,8 @@ export function getCursorStyle({
     tool === 'gradient' ||
     tool === 'frame' ||
     tool === 'shape' ||
-    tool === 'pen'
+    tool === 'pen' ||
+    tool === 'edit-lines'
   ) {
     return { cursor: 'crosshair' };
   }

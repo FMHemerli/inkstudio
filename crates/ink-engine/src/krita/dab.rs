@@ -444,14 +444,14 @@ impl BrushOp {
         if !self.tip.can_paint(&i) {
             return (None, Spacing { x: 1.0, y: 1.0, ..Spacing::default() });
         }
-        let scale = self.opt.size.factor(&i);
+        let scale = self.opt.size.factor(&i) * (1.0 + p.grow);
         if self.tip.too_small(scale) {
             return (None, Spacing::default());
         }
         let rotation = self.rotation(&i);
         let shape = DabShape::new(scale, self.opt.ratio.factor(&i), rotation);
         let at = self.scatter(&i, shape);
-        let opacity = self.opt.opacity.size_like(&i, self.dab_opacity_strength);
+        let opacity = self.opt.opacity.size_like(&i, self.dab_opacity_strength) * (1.0 - p.fade);
         let flow = self.opt.flow.factor(&i);
         let softness = self.opt.softness.factor(&i);
         let lightness = self.opt.lightness.factor(&i);
@@ -471,7 +471,7 @@ impl BrushOp {
         if !self.tip.can_paint(&i) {
             return (None, Spacing { x: 1.0, y: 1.0, ..Spacing::default() });
         }
-        let scale = self.opt.size.factor(&i);
+        let scale = self.opt.size.factor(&i) * (1.0 + p.grow);
         let rotation = self.rotation(&i);
         if self.tip.too_small(scale) {
             return (None, Spacing::default());
@@ -484,7 +484,7 @@ impl BrushOp {
         let (dab, x, y) = self.fetch(&i, at, shape, [0, 0, 0, 255], 1.0, thickness, raw_image);
         let color = if self.opt.color_rate.checked { self.opt.color_rate.size_like(&i, true) } else { 0.0 };
         let smudge = self.opt.smudge_rate.factor(&i);
-        let opacity = self.opt.opacity.size_like(&i, true);
+        let opacity = self.opt.opacity.size_like(&i, true) * (1.0 - p.fade);
         let mut paint = [self.fg[0], self.fg[1], self.fg[2], 255];
         if self.opt.gradient.checked {
             paint = self.gradient_at(self.opt.gradient.size_like(&i, true));

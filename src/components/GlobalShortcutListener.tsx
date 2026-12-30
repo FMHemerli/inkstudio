@@ -105,7 +105,7 @@ export interface GlobalShortcutListenerProps {
   isPipetteSamplingRef: React.MutableRefObject<boolean>;
   handleUndo: () => void;
   redo: () => void;
-  handleAddLayer: (type?: 'raster' | 'folder') => void;
+  handleAddLayer: (type?: 'raster' | 'folder' | 'vector') => void;
   handleTriggerOpenFile: () => void;
   handleSave: () => void;
   handleSaveAs: () => void;
@@ -372,6 +372,9 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
             Math.min(300, Math.round(stepBrushSizePreset(toolState.retouchSettings.size, dir)))
           );
           toolStoreActions.updateRetouchSettings({ size: nextSize });
+        } else if (toolState.tool === 'edit-lines') {
+          const nextSize = Math.round(stepBrushSizePreset(toolState.lineToolSettings.size, dir));
+          toolStoreActions.updateLineToolSettings({ size: Math.max(4, Math.min(500, nextSize)) });
         } else if (usesFillBrush(toolState.tool, toolState.fillSettings)) {
           const nextSize = Math.max(
             2,
@@ -573,6 +576,9 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
         // Layer
         'layer.newRaster': () => {
           if (propsRef.current.hasOpenDocument) propsRef.current.handleAddLayer('raster');
+        },
+        'layer.newVector': () => {
+          if (propsRef.current.hasOpenDocument) propsRef.current.handleAddLayer('vector');
         },
         'layer.duplicate': () => {
           const p = propsRef.current;
@@ -1074,6 +1080,7 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
                 Boolean(p.textSession) ||
                 (curState.tool === 'retouch' && curState.retouchSettings.mode === 'clone-stamp') ||
                 curState.tool === 'pen' ||
+                curState.tool === 'edit-lines' ||
                 curState.tool === '3d');
             if (reserveAltForActiveTool) {
               return;

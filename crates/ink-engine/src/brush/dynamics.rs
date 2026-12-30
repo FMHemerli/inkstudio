@@ -20,7 +20,7 @@ use super::config::{
 };
 use super::prng::Xoshiro256StarStar;
 use crate::stroke::{
-    evaluate_csp_taper_factors, ArcLengthResampler, CompiledCurveLut, CubicBezierSegment,
+    evaluate_line_taper, ArcLengthResampler, CompiledCurveLut, CubicBezierSegment,
     StrokePoint,
 };
 use bytemuck::{Pod, Zeroable};
@@ -1221,11 +1221,14 @@ impl StrokeDabEmitter {
             };
             let vel_screen = (pt.velocity as f32) * viewport_zoom;
             let arc_f = arc_dist as f32;
-            let taper_size = config
-                .taper
-                .as_ref()
-                .map(|t| evaluate_csp_taper_factors(t, arc_dist, total_length, exit_vel_screen).size)
-                .unwrap_or(1.0);
+            let taper_size = evaluate_line_taper(
+                config.taper.as_ref(),
+                config.line_profile.as_deref(),
+                arc_dist,
+                total_length,
+                exit_vel_screen,
+            )
+            .size;
             let (eff_diam, eff_thick) = Self::eval_diameter_and_thickness(
                 config,
                 size_luts,
@@ -1341,12 +1344,13 @@ impl StrokeDabEmitter {
         let arc_f = arc_dist as f32;
 
         // 1. Evaluate CSP Starting/Ending Taper factors (zoom-invariant screen exit velocity)
-        let taper_factors = self
-            .config
-            .taper
-            .as_ref()
-            .map(|t| evaluate_csp_taper_factors(t, arc_dist, total_length, exit_vel_screen))
-            .unwrap_or_default();
+        let taper_factors = evaluate_line_taper(
+            self.config.taper.as_ref(),
+            self.config.line_profile.as_deref(),
+            arc_dist,
+            total_length,
+            exit_vel_screen,
+        );
 
         // 2 & 3. Size & Thickness sensors + secondary Dual Brush sizing + tilt + taper
         let r_size = self.rng.next_f32();

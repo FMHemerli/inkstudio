@@ -2799,6 +2799,16 @@ impl GpuRenderer {
         (arr.layer_count.max(1) as usize, arr.aspect_w_over_h)
     }
 
+    pub fn has_brush_texture(&self, hash: &str, kind: BrushTextureKind) -> bool {
+        self.brush_engine.tip_cache.contains(hash, kind)
+    }
+
+    /// Frees what painting on a temporary document left behind.
+    pub fn release_offscreen_document(&mut self, doc_id: &str) {
+        self.tile_pool.invalidate_document(doc_id);
+        self.compositor.invalidate_document(doc_id);
+    }
+
     pub fn upload_brush_texture(
         &mut self,
         hash: String,
@@ -5021,7 +5031,10 @@ impl GpuRenderer {
     /// Drains any custom brush tip / paper texture hashes evicted by bounded LRU so the engine
     /// can notify the JS bridge to clear them from `uploadedBrushTextureHashes`.
     pub fn drain_evicted_brush_texture_hashes(&mut self) -> Vec<String> {
-        self.brush_engine.tip_cache.drain_evicted_hashes()
+        // The engine itself loads the pictures of vector lines again.
+        let mut evicted = self.brush_engine.tip_cache.drain_evicted_hashes();
+        evicted.retain(|h| !h.starts_with(crate::io::vector_brushes::PREFIX));
+        evicted
     }
 
     /// Releases GPU resources that are unused while the engine has no active open document

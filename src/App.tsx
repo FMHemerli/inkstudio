@@ -12,6 +12,8 @@ import {
   LayerItem,
   LayerTreeDelta,
   isFolderLikeLayer,
+  isPixelOnlyVectorLayer,
+  resolveLiquifyTarget,
 } from './types/editor';
 import {
   AnimationCelInsertMode,
@@ -71,6 +73,7 @@ import {
   useMoveTool,
   useGradientTool,
   usePenTool,
+  useLineEditTool,
   useRetouchTool,
   useSelectionTools,
   useShapeAndFillTools,
@@ -850,7 +853,6 @@ export function App() {
     perspectiveRuler,
     straightRuler,
     animationTimeline: activeAnimationTimeline,
-    pushHistoryStepRef,
     selectiveUndoRef,
     resetZoomAndCenter: nav.resetZoomAndCenter,
     navigation: nav.navigation,
@@ -1319,9 +1321,30 @@ export function App() {
     isLayerEffectivelyVisible: layerMgr.isLayerEffectivelyVisible,
     getCanvasCoords,
     updateLayerThumbnail: layerMgr.updateLayerThumbnail,
-    pushHistoryStep: drawing.pushHistoryStep,
     showToast,
   });
+
+  const lineTools = useLineEditTool({
+    docId: activeDocumentId,
+    layers: layerMgr.layers,
+    activeLayer: layerMgr.activeLayer,
+    activeLayerId: layerMgr.activeLayerId,
+    zoomRef: nav.navigation.zoomRef,
+    flushPendingHistoryTasks: drawing.flushPendingHistoryTasks,
+    isLayerEffectivelyVisible: layerMgr.isLayerEffectivelyVisible,
+    getCanvasCoords,
+    updateLayerThumbnail: layerMgr.updateLayerThumbnail,
+    showToast,
+  });
+
+  const cannotWarpLines = useToolStore(
+    (s) => s.tool === 'liquify' && resolveLiquifyTarget(s.liquifySettings) !== 'visible'
+  ) && layerMgr.activeLayer?.type === 'vector' && !isPixelOnlyVectorLayer(layerMgr.activeLayer);
+  useEffect(() => {
+    if (cannotWarpLines) {
+      showToast(t('Liquify does not work on vector layers. Use Edit Lines, or Rasterize Layer first'));
+    }
+  }, [cannotWarpLines, showToast]);
 
   // Tonal, Filter, Adjustment, Styles, Screentone & Expression Color Actions
   const tonalActions = useTonalAndFilterActions({
@@ -1885,11 +1908,12 @@ export function App() {
   ]);
 
   const handleRecordedAddLayer = useCallback(
-    (type: 'raster' | 'folder' = 'raster') => {
+    (type: 'raster' | 'folder' | 'vector' = 'raster') => {
       collab.handleAddLayer(type);
       autoActionStoreActions.recordStep(
         type === 'folder' ? 'create-folder' : 'create-layer',
-        type === 'folder' ? t('Create Folder') : t('Create Layer')
+        type === 'folder' ? t('Create Folder') : t('Create Layer'),
+        type === 'vector' ? { layerType: type } : undefined
       );
     },
     [collab.handleAddLayer]
@@ -2690,7 +2714,7 @@ export function App() {
   const activePointerToolRef = useRef<ReturnType<typeof useToolStore.getState>['tool'] | null>(null);
 
   const handlePointerDown = useCallback(
-    (e: React.PointerEvent<HTMLElement>, coalescedEvents?: PointerEvent[]) => {
+    (e: React.PointerEvent<HTMLElement>) => {
       if (!hasOpenDocument || e.button !== 0) return;
       const tool = useToolStore.getState().tool;
       if (selectionTools.transformSession?.active) {
@@ -2789,7 +2813,6 @@ export function App() {
         if (selectionTools.selection?.floating) {
           selectionTools.handleCommitFloatingSelection();
         }
-        drawing.handlePointerDown(e, coalescedEvents);
         return;
       }
 
@@ -2816,6 +2839,7 @@ export function App() {
         return;
       }
 
+      if (lineTools.handleLineEditPointerDown(e, pt)) return;
       if (tool === 'frame' && frameEditTools.handleFrameEditPointerDown(e, pt)) return;
       if (selectionTools.handleSelectionPointerDown(e, pt)) return;
       shapeFillTools.handleShapeFillPointerDown(e, pt);
@@ -2824,11 +2848,11 @@ export function App() {
       hasOpenDocument,
       getCanvasCoords,
       selectionTools,
-      drawing,
       moveTools,
       gradientTools,
       retouchTools,
       penTools,
+      lineTools,
       frameEditTools,
       shapeFillTools,
       collab.isConnected,
@@ -2845,18 +2869,10 @@ export function App() {
   );
 
   const handlePointerMove = useCallback(
-    (
-      e: React.PointerEvent<HTMLElement>,
-      coalescedEvents?: PointerEvent[],
-      predictedEvents?: PointerEvent[]
-    ) => {
-      if (drawing.isDrawingRef.current) {
-        drawing.handlePointerMove(e, coalescedEvents, predictedEvents);
-        return;
-      }
+    (e: React.PointerEvent<HTMLElement>, coalescedEvents?: PointerEvent[]) => {
       const tool = activePointerToolRef.current ?? useToolStore.getState().tool;
       if (tool === 'brush' || tool === 'decoration' || tool === 'eraser') {
-        drawing.handlePointerMove(e, coalescedEvents, predictedEvents);
+        drawing.handlePointerMove(e);
         return;
       }
       if (tool === 'move') {
@@ -2875,6 +2891,10 @@ export function App() {
         penTools.handlePenPointerMove(e);
         return;
       }
+      if (tool === 'edit-lines') {
+        lineTools.handleLineEditPointerMove(e);
+        return;
+      }
       if (tool === 'frame' && frameEditTools.handleFrameEditPointerMove(e)) return;
       if (shapeFillTools.handleShapeFillPointerMove(e, coalescedEvents)) return;
       selectionTools.handleSelectionPointerMove(
@@ -2888,6 +2908,7 @@ export function App() {
       gradientTools,
       retouchTools,
       penTools,
+      lineTools,
       frameEditTools,
       shapeFillTools,
       selectionTools,
@@ -2899,17 +2920,8 @@ export function App() {
     (e: React.PointerEvent<HTMLElement>) => {
       const startedTool = activePointerToolRef.current;
       activePointerToolRef.current = null;
-      // Always finalize an active brush stroke even if tool changed mid-stroke (e.g. modifier/shortcut)
-      // so drawing.isDrawingRef can never be left stranded true.
-      if (drawing.isDrawingRef.current) {
-        drawing.handlePointerUp(e);
-        return;
-      }
       const tool = startedTool ?? useToolStore.getState().tool;
-      if (tool === 'brush' || tool === 'decoration' || tool === 'eraser') {
-        drawing.handlePointerUp(e);
-        return;
-      }
+      if (tool === 'brush' || tool === 'decoration' || tool === 'eraser') return;
       if (tool === 'move') {
         moveTools.handleMovePointerUp();
         return;
@@ -2927,16 +2939,20 @@ export function App() {
         penTools.handlePenPointerUp(e);
         return;
       }
+      if (tool === 'edit-lines') {
+        lineTools.handleLineEditPointerUp(e);
+        return;
+      }
       if (tool === 'frame' && frameEditTools.handleFrameEditPointerUp(e)) return;
       if (selectionTools.handleSelectionPointerUp(pt, e)) return;
       shapeFillTools.handleShapeFillPointerUp(e, pt);
     },
     [
-      drawing,
       moveTools,
       gradientTools,
       retouchTools,
       penTools,
+      lineTools,
       frameEditTools,
       getCanvasCoords,
       selectionTools,

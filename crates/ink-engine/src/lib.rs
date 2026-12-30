@@ -66,6 +66,8 @@ mod visual_quality_tests;
 #[cfg(test)]
 mod engine_frame_profile_tests;
 #[cfg(test)]
+mod engine_vector_tests;
+#[cfg(test)]
 mod audit_regression_tests;
 #[cfg(test)]
 mod brush_feel_tests;

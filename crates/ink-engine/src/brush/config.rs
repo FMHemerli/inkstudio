@@ -1272,6 +1272,9 @@ pub struct NativeBrushConfig {
     /// `(primary_base_size, dual_link_size, dual_has_own_size_sensor)`.
     #[serde(skip)]
     pub(crate) secondary_size_mode: Option<(f32, bool, bool)>,
+    /// Edited thickness and opacity of the vector line this brush paints.
+    #[serde(skip)]
+    pub(crate) line_profile: Option<std::sync::Arc<crate::stroke::LineProfile>>,
 }
 
 fn default_paint_amount() -> f32 {
@@ -1413,6 +1416,7 @@ impl Default for NativeBrushConfig {
             procreate: None,
             mypaint: None,
             secondary_size_mode: None,
+            line_profile: None,
         }
     }
 }
@@ -1801,6 +1805,11 @@ impl NativeBrushConfig {
             is_ribbon: dual.is_ribbon,
             ribbon_repeat_mode: dual.ribbon_repeat_mode,
             secondary_size_mode: Some((self.size.max(0.25), dual.link_size, has_own_size_sensor)),
+            // A line made thicker by hand must not be cut off by its second tip.
+            line_profile: self.line_profile.as_deref().map(|l| {
+                let points = l.points.iter().map(|p| (p.0, p.1, 1.0)).collect();
+                std::sync::Arc::new(crate::stroke::LineProfile { points, ..l.clone() })
+            }),
             ..Default::default()
         })
     }

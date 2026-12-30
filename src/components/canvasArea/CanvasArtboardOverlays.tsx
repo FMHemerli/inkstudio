@@ -2,6 +2,7 @@ import React from 'react';
 import { buildShapeSvgPaths, isOpenShape, resolveShapeFillColor } from '../../utils/shapeEngine';
 import { SelectionOverlay } from '../SelectionOverlay';
 import { GradientOverlay } from '../GradientOverlay';
+import { LineEditOverlay } from '../LineEditOverlay';
 import { PenPathOverlay } from '../PenPathOverlay';
 import { FrameEditOverlay } from '../FrameEditOverlay';
 import { QuickShapeOverlay } from '../QuickShapeOverlay';
@@ -669,6 +670,8 @@ export const CanvasArtboardOverlays: React.FC<CanvasArtboardOverlaysProps> = ({
             </svg>
           );
         })()}
+
+      {tool === 'edit-lines' && <LineEditOverlay dimensions={dimensions} zoom={liveZoom} />}
 
       {/* True Cubic Bézier Pen Tool Interactive Overlay */}
       {penSession && penSettings && (

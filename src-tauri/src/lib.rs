@@ -1884,6 +1884,9 @@ async fn native_engine_upload_brush_texture(req: tauri::ipc::Request<'_>) -> Res
             (final_w, final_h, rgba8) =
                 ink_engine::brush::downscale_tip_rgba8_for_upload(final_w, final_h, rgba8);
         }
+        // Lines on vector layers keep the pictures of their brush.
+        let png = ink_engine::io::encode_rgba8_to_png(final_w, final_h, &rgba8)?;
+        ink_engine::io::vector_brushes::remember_texture(&hash, kind, png);
         native_engine::upload_brush_texture(hash, kind, false, final_w, final_h, rgba8);
         Ok(())
     })
@@ -3672,6 +3675,13 @@ pub fn run() {
                 }
             }
 
+            // Brushes of vector lines, for crash recovery
+            if let Ok(dir) = app.path().app_local_data_dir() {
+                if let Err(err) = ink_engine::io::vector_brushes::set_cache_dir(dir.join("vector-brushes")) {
+                    eprintln!("[vector] Failed to prepare the brush cache: {err}");
+                }
+            }
+
             // Register and queue any files or `inkstudio://` deep links passed on cold launch.
             let launch_args: Vec<String> = std::env::args_os()
                 .skip(1)
@@ -4101,7 +4111,13 @@ pub fn run() {
             native_tools::native_image_op_preview,
             native_tools::native_image_op_apply,
             native_tools::native_layer_histogram,
-            native_tools::native_rasterize_vector_layer,
+            native_tools::native_vector_edit,
+            native_tools::native_set_vector_eraser_mode,
+            native_tools::native_vector_brush_store,
+            native_tools::native_vector_brush_files,
+            native_tools::native_vector_brush_file_get,
+            native_tools::native_vector_brush_file_put,
+            native_tools::native_vector_brush_missing,
             native_tools::native_rasterize_bezier,
             native_tools::native_collab_remote_stroke_start,
             native_tools::native_collab_remote_stroke_chunk,
