@@ -39,6 +39,18 @@ fn paint_strokes(
         if pts.is_empty() {
             continue;
         }
+        let read = |c: TileCoord| tiles.get(&c).and_then(|t| t.to_rgba8(None, false).ok());
+        let done = crate::krita::paint_points(brush, pts, *seed, w, h, read)
+            .or_else(|| crate::procreate::paint_points(brush, pts, *seed, w, h, read));
+        if let Some(done) = done {
+            for (c, px) in done {
+                tiles.insert(
+                    c,
+                    Arc::new(TileData::from_raw_auto_compact(TileFormat::Color32Bit, TileKind::Raster, px)),
+                );
+            }
+            continue;
+        }
         let mut brush = brush.clone();
         simplify_brush_for_cpu(&mut brush);
         let (count, aspect) = tips.metrics(&brush);

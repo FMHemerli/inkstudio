@@ -393,11 +393,11 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
           },
           {
             id: 'file-import-brush',
-            label: t('Import Brush (.inkb, .sut, .sutg, .mokobrushes)...'),
+            label: t('Import Brush (.inkb, .sut, .sutg, .abr, .kpp, .bundle, .gbr, .gih, .brush, .brushset, .mokobrushes)...'),
             onClick: () => {
               const input = document.createElement('input');
               input.type = 'file';
-              input.accept = '.inkb,.sut,.sutg,.mokobrushes';
+              input.accept = '.inkb,.sut,.sutg,.abr,.kpp,.bundle,.gbr,.gih,.brush,.brushset,.mokobrushes';
               input.onchange = async () => {
                 const file = input.files?.[0];
                 if (file) {

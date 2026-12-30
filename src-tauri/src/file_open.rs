@@ -6,7 +6,7 @@ pub const OPEN_FILES_EVENT: &str = "inkstudio://open-files";
 
 /// Extensions accepted when files are opened via OS file association / CLI args / `RunEvent::Opened`.
 pub const OPENABLE_LAUNCH_EXTS: &[&str] = &[
-    "ink", "inkproj", "cmc", "inkb", "psd", "psb", "clip", "csp", "lip", "sut", "sutg", "mokobrushes", "sora",
+    "ink", "inkproj", "cmc", "inkb", "psd", "psb", "clip", "csp", "lip", "sut", "sutg", "abr", "kpp", "bundle", "gbr", "gih", "brush", "brushset", "mokobrushes", "sora",
     "png", "jpg", "jpeg", "webp", "bmp", "gif", "svg", "cls",
 ];
 

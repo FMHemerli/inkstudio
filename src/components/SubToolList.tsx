@@ -60,6 +60,7 @@ import {
   exportBrushToInkbFile,
   describeBrushPackImport,
   importBrushFile,
+  brushImportBatches,
   importBrushPack,
   isBrushPackFileName,
   isSupportedBrushFileName,
@@ -1185,13 +1186,14 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
 
     const handleImportBrush = async (
       file: File,
-      explicitTargetGroup?: CustomSubToolGroup | null
+      explicitTargetGroup?: CustomSubToolGroup | null,
+      together?: File[]
     ) => {
       setIsImportingSut(true);
       try {
         if (isBrushPackFileName(file.name)) {
           // A pack always lands in its own group, whichever group the import started from.
-          const pack = await importBrushPack(file);
+          const pack = await importBrushPack(file, together);
           saveActivePresetId(pack.brushes[0].id);
           uiStoreActions.showToast(describeBrushPackImport(pack));
           return;
@@ -3289,7 +3291,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
                   pendingImportTargetGroupRef.current = null;
                   sutInputRef.current?.click();
                 }}
-                title={t('Import Brush (.inkb, .sut, .sutg, .mokobrushes)')}
+                title={t('Import Brush (.inkb, .sut, .sutg, .abr, .kpp, .bundle, .gbr, .gih, .brush, .brushset, .mokobrushes)')}
                 icon={<FolderDown className="w-2.5 h-2.5" />}
               />
               <IconButton
@@ -3655,7 +3657,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
           type="file"
           ref={sutInputRef}
           data-testid="subtool-import-file-input"
-          accept=".inkb,.sut,.sutg,.mokobrushes"
+          accept=".inkb,.sut,.sutg,.abr,.kpp,.bundle,.gbr,.gih,.brush,.brushset,.mokobrushes"
           multiple
           className="hidden"
           onChange={(e) => {
@@ -3664,8 +3666,8 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
             const files = Array.from(e.target.files ?? []);
             if (files.length > 0) {
               void (async () => {
-                for (const file of files) {
-                  await handleImportBrush(file, targetGroup);
+                for (const batch of brushImportBatches(files)) {
+                  await handleImportBrush(batch[0], targetGroup, batch);
                 }
               })();
             }
@@ -3702,7 +3704,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
               const files = Array.from(e.dataTransfer.files).filter((f) =>
                 isSupportedBrushFileName(f.name)
               );
-              for (const f of files) handleImportBrush(f);
+              for (const batch of brushImportBatches(files)) handleImportBrush(batch[0], null, batch);
             } else {
               setIsDraggingFileOver(false);
             }
@@ -3712,7 +3714,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
           {isDraggingFileOver && (
             <div className="absolute inset-1 bg-ui-elevated/95 border border-ui-accent-border rounded-ui-sm flex flex-col items-center justify-center p-2 text-center z-30 pointer-events-none">
               <FolderDown className="w-4 h-4 text-ui-accent mb-1" />
-              <span className="text-[10px] text-ui-primary">{t('Drop .inkb / .sut / .sutg / .mokobrushes')}</span>
+              <span className="text-[10px] text-ui-primary">{t('Drop .inkb / .sut / .sutg / .abr / .kpp / .bundle / .gbr / .gih / .brush / .brushset / .mokobrushes')}</span>
             </div>
           )}
 
@@ -3746,7 +3748,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
                 data-testid="subtool-decoration-empty-state"
                 className="px-2 py-4 text-[10px] text-ui-muted text-center border border-dashed border-ui-default rounded-ui-sm"
               >
-                {t('No decoration brushes. Import (.inkb / .sut / .sutg / .mokobrushes) or click New to add one.')}
+                {t('No decoration brushes. Import (.inkb / .sut / .sutg / .abr / .kpp / .bundle / .gbr / .gih / .brush / .brushset / .mokobrushes) or click New to add one.')}
               </div>
             )}
 
@@ -3849,7 +3851,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
                 data-testid="subtool-brush-empty-state"
                 className="px-2 py-4 text-[10px] text-ui-muted text-center border border-dashed border-ui-default rounded-ui-sm space-y-2"
               >
-                <div>{t('No brushes available. Import (.inkb / .sut / .sutg / .mokobrushes), click New, or restore default brushes.')}</div>
+                <div>{t('No brushes available. Import (.inkb / .sut / .sutg / .abr / .kpp / .bundle / .gbr / .gih / .brush / .brushset / .mokobrushes), click New, or restore default brushes.')}</div>
                 {deletedBuiltinIds.length > 0 && (
                   <button
                     type="button"
@@ -4515,7 +4517,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
                   pendingImportTargetGroupRef.current = grp;
                   sutInputRef.current?.click();
                 }}
-                title={t('Import Brush (.inkb, .sut, .sutg, .mokobrushes)')}
+                title={t('Import Brush (.inkb, .sut, .sutg, .abr, .kpp, .bundle, .gbr, .gih, .brush, .brushset, .mokobrushes)')}
                 className="w-full flex items-center gap-1.5 px-2 py-1 rounded-ui-sm hover:bg-ui-control-hover cursor-pointer text-left"
               >
                 <FolderDown className="w-3 h-3 text-ui-accent shrink-0" />

@@ -190,7 +190,7 @@ fn legacy_sanitize_id(raw: &str) -> String {
 }
 
 const ALLOWED_DOCUMENT_EXTS: &[&str] = &[
-    "ink", "inkb", "psd", "psb", "clip", "csp", "lip", "sut", "sutg", "png", "jpg", "jpeg", "webp",
+    "ink", "inkb", "psd", "psb", "clip", "csp", "lip", "sut", "sutg", "abr", "kpp", "bundle", "gbr", "gih", "brush", "brushset", "png", "jpg", "jpeg", "webp",
     "bmp", "gif", "svg", "avif", "ico", "tif", "tiff", "glb", "gltf", "obj", "fbx", "cls", "json",
     "inkproj", "cmc", "sora", // .sora: read-only legacy migrator
 ];
@@ -1842,6 +1842,7 @@ async fn native_engine_upload_brush_texture(req: tauri::ipc::Request<'_>) -> Res
         .unwrap_or("tip")
     {
         "paper" => ink_engine::BrushTextureKind::Paper,
+        "krita" => ink_engine::BrushTextureKind::Krita,
         _ => ink_engine::BrushTextureKind::Tip,
     };
     let is_png = headers

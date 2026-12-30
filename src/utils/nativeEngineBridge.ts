@@ -14,6 +14,8 @@ import type {
   VectorStroke,
   TonePosterizeStep,
 } from '../types/editor';
+import type { KritaBrushSpec } from '../types/kritaBrush';
+import type { ProcreateBrushSpec } from '../types/procreateBrush';
 import type { CelFolder } from './celFolder';
 import { insertLayerFromSnapshot } from './layerSnapshot';
 import { applyStrokeListChange, strokeListChange, type StrokeListChange } from './vectorEngine';
@@ -1483,7 +1485,7 @@ async function decodeImageDataUrlToRgba8(
  */
 export async function ensureNativeTextureUploaded(
   dataUrl: string | undefined | null,
-  kind: 'tip' | 'paper'
+  kind: 'tip' | 'paper' | 'krita'
 ): Promise<string | null> {
   if (!dataUrl || typeof dataUrl !== 'string' || !cachedNativeActive || !isTauriDesktopRuntime()) {
     return null;
@@ -1925,7 +1927,10 @@ function mapDynamicsToNative(dyn: BrushSettings['dynamics']): Record<string, unk
     roundnessJitter: dyn?.roundnessJitter ?? 0,
     scatter: dyn?.scatter ?? 0,
     scatterBothAxes: Boolean(dyn?.scatterBothAxes),
-    count: Math.max(1, Math.min(10, Math.round(dyn?.count ?? 1))),
+    count: Math.max(1, Math.min(16, Math.round(dyn?.count ?? 1))),
+    countJitter: dyn?.countJitter ?? 0,
+    countSensor: mapSensorToNative(dyn?.countSensor),
+    scatterSensor: mapSensorToNative(dyn?.scatterSensor),
     flowJitter: dyn?.flowJitter ?? 0,
     colorJitterEnabled: Boolean(dyn?.colorJitterEnabled),
     colorJitterPerDab: dyn?.colorJitterPerStroke !== true,
@@ -1938,6 +1943,7 @@ function mapDynamicsToNative(dyn: BrushSettings['dynamics']): Record<string, unk
     saturationJitterSensor: mapSensorToNative(dyn?.saturationJitterSensor),
     luminanceJitterSensor: mapSensorToNative(dyn?.luminanceJitterSensor),
     fgBgJitterSensor: mapSensorToNative(dyn?.subColorMixSensor),
+    fgBgControl: Boolean(dyn?.foregroundBackgroundControl),
     hueShift: dyn?.hueShift ?? 0,
     saturationShift: dyn?.saturationShift ?? 0,
     luminanceShift: dyn?.brightnessShift ?? 0,
@@ -1976,6 +1982,38 @@ function mapSprayToNative(spray: BrushSettings['spray']): Record<string, unknown
   };
 }
 
+/** Krita's settings with every picture replaced by its texture key. */
+async function mapKritaToNative(spec: KritaBrushSpec | undefined): Promise<KritaBrushSpec | null> {
+  if (!spec) return null;
+  const keyOf = async (url: string) => (await ensureNativeTextureUploaded(url, 'krita')) ?? '';
+  const images: string[] = [];
+  for (const url of spec.tip.images) images.push(await keyOf(url));
+  const { texture, masking } = spec;
+  return {
+    ...spec,
+    tip: { ...spec.tip, images },
+    texture: texture && { ...texture, image: await keyOf(texture.image) },
+    masking: masking && {
+      ...masking,
+      brush: (await mapKritaToNative(masking.brush)) ?? masking.brush,
+    },
+  };
+}
+
+/** Procreate's settings with every picture replaced by its texture key. */
+async function mapProcreateToNative(spec: ProcreateBrushSpec | undefined): Promise<ProcreateBrushSpec | null> {
+  if (!spec) return null;
+  // Whole pictures are kept in the same place as Krita's.
+  const keyOf = async (url: string) => (url ? ((await ensureNativeTextureUploaded(url, 'krita')) ?? 'missing') : '');
+  const { shape, grain, dual } = spec;
+  return {
+    ...spec,
+    shape: { ...shape, image: await keyOf(shape.image) },
+    grain: grain && { ...grain, image: await keyOf(grain.image) },
+    dual: dual && { ...dual, brush: (await mapProcreateToNative(dual.brush)) ?? dual.brush },
+  };
+}
+
 /**
  * Uploads any uncached custom tips / sub-tips / dual-tips / paper texture once by content hash,
  * and constructs the full Phase 4 + Phase 5 CSP-compatible `NativeBrushConfig` payload.
@@ -1992,7 +2030,8 @@ export async function buildNativeBrushConfigPayload(
   const bg = parseCssColorToRgba(secondaryColor, [1.0, 1.0, 1.0, 1.0]);
 
   const primaryTipDataUrl = safeBs.customTipDataUrl || safeBs.customTipImage?.src;
-  const tipKey = await ensureNativeTextureUploaded(primaryTipDataUrl, 'tip');
+  // Krita and Procreate brushes bring their tips themselves.
+  const tipKey = safeBs.krita || safeBs.procreate ? null : await ensureNativeTextureUploaded(primaryTipDataUrl, 'tip');
 
   const subTipKeys: string[] = [];
   if (Array.isArray(safeBs.subTips) && safeBs.subTips.length > 0) {
@@ -2180,9 +2219,16 @@ export async function buildNativeBrushConfigPayload(
     brushDensity: Math.max(0.01, Math.min(1, safeBs.brushDensity ?? 1.0)),
     adjustDensityByGap: Boolean(safeBs.adjustDensityByGap),
     cspRules: Boolean(safeBs.cspRules),
+    photoshopRules: Boolean(safeBs.photoshopRules),
+    tipNoise: Boolean(safeBs.tipNoise),
+    krita: await mapKritaToNative(safeBs.krita),
+    procreate: await mapProcreateToNative(safeBs.procreate),
     hardness: Math.max(0, Math.min(1, safeBs.hardness ?? 0.9)),
     antiAlias: Math.max(0, Math.min(3, Math.round(safeBs.antiAlias ?? 2))),
-    spacing: Math.max(safeBs.cspRules ? 0.01 : 0.02, Math.min(4.0, safeBs.spacing || 0.1)),
+    spacing: Math.max(
+      safeBs.procreate ? 0.001 : safeBs.cspRules ? 0.01 : 0.02,
+      Math.min(safeBs.photoshopRules || safeBs.krita || safeBs.procreate ? 10 : 4, safeBs.spacing || 0.1)
+    ),
     stabilization: Math.max(0, Math.min(50, safeBs.stabilization ?? 0)),
     sharpCorners: Boolean(safeBs.sharpCorners),
     postCorrection: Math.max(0, Math.min(5, Math.round(safeBs.postCorrection ?? 0))),

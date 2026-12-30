@@ -9,7 +9,7 @@ export const JA_MENU: TranslationDictionary = {
 
   // File menu
   'New...': '新規...',
-  'Import Brush (.inkb, .sut, .sutg, .mokobrushes)...': 'ブラシを読み込み (.inkb, .sut, .sutg, .mokobrushes)...',
+  'Import Brush (.inkb, .sut, .sutg, .abr, .kpp, .bundle, .gbr, .gih, .brush, .brushset, .mokobrushes)...': 'ブラシを読み込み (.inkb, .sut, .sutg, .abr, .kpp, .bundle, .gbr, .gih, .brush, .brushset, .mokobrushes)...',
   'Importing Brush: {name}...': 'ブラシ「{name}」を読み込み中...',
   'Imported brush "{name}"': 'ブラシ「{name}」を読み込みました',
   'Failed to import brush file.': 'ブラシファイルの読み込みに失敗しました。',

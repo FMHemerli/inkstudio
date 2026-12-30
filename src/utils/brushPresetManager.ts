@@ -335,6 +335,10 @@ export interface BrushPersistentSettings {
   brushDensity?: number;
   adjustDensityByGap?: boolean;
   cspRules?: boolean;
+  photoshopRules?: boolean;
+  tipNoise?: boolean;
+  krita?: BrushSettings['krita'];
+  procreate?: BrushSettings['procreate'];
   blendTipsMode?: CspBlendTipsMode;
   brushCombineMode?: CspBrushCombineMode;
   spacing?: number;
@@ -449,6 +453,10 @@ export const NEUTRAL_BRUSH_DEFAULTS: Partial<BrushSettings> = {
   brushDensity: undefined,
   adjustDensityByGap: false,
   cspRules: undefined,
+  photoshopRules: undefined,
+  tipNoise: undefined,
+  krita: undefined,
+  procreate: undefined,
   blendTipsMode: 'normal',
   brushCombineMode: undefined,
   useTilt: false,
@@ -789,6 +797,10 @@ const PERSISTENT_KEYS: (keyof BrushPersistentSettings)[] = [
   'brushDensity',
   'adjustDensityByGap',
   'cspRules',
+  'photoshopRules',
+  'tipNoise',
+  'krita',
+  'procreate',
   'blendTipsMode',
   'brushCombineMode',
   'spacing',
@@ -1261,6 +1273,10 @@ export function getEffectiveBrushSettings(
         brushDensity: cspMatch.brushDensity,
         adjustDensityByGap: cspMatch.adjustDensityByGap,
         cspRules: cspMatch.cspRules,
+        photoshopRules: cspMatch.photoshopRules,
+        tipNoise: cspMatch.tipNoise,
+        krita: cspMatch.krita,
+        procreate: cspMatch.procreate,
         blendTipsMode: cspMatch.blendTipsMode,
         brushCombineMode: cspMatch.brushCombineMode,
         opacity: cspMatch.opacity,

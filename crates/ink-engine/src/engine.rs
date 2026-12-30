@@ -46,6 +46,7 @@ use std::time::Duration;
 
 mod brush_prep;
 mod collab_live;
+mod krita_stroke;
 mod quick_shape;
 mod cpu_mode;
 
@@ -900,6 +901,8 @@ enum ActiveStrokeKind {
     },
     /// Phase 5 GPU compute 16×16 SpatialTipMixer color-mixing stamp engine.
     ColorMixingStamp,
+    /// Imported Krita brush, painted on the CPU.
+    Krita(krita_stroke::KritaPen),
 }
 
 struct ActiveGpuStroke {
@@ -1314,6 +1317,8 @@ struct EngineThreadState {
     // Phase 4 full native stroke & GPU brush state
     stroke_pipeline: NativeStrokePipeline,
     active_gpu_stroke: Option<ActiveGpuStroke>,
+    /// Paint of the active stroke when it uses an imported Krita brush.
+    krita_stroke: Option<Box<krita_stroke::PortStroke>>,
     frame_dirty_doc_bounds: Option<DocBounds>,
     last_stroke_end_point: Option<StrokePoint>,
     stroke_id_counter: u64,
@@ -1506,6 +1511,7 @@ impl EngineThreadState {
             stylus_nav_backend: 0,
             stroke_pipeline: NativeStrokePipeline::new(),
             active_gpu_stroke: None,
+            krita_stroke: None,
             frame_dirty_doc_bounds: None,
             last_stroke_end_point: None,
             stroke_id_counter: 1,
@@ -2231,6 +2237,8 @@ impl EngineThreadState {
                 [0.18, 0.78, 0.45]
             };
             stroke_brush.opacity = 0.55;
+            stroke_brush.krita = None;
+            stroke_brush.procreate = None;
             stroke_brush.is_eraser = false;
             stroke_brush.is_transparent_ink = false;
             stroke_brush.is_bg_eraser = false;
@@ -2299,6 +2307,26 @@ impl EngineThreadState {
             ^ (sample.timestamp_ms.to_bits());
         let stroke_seed = replay.as_ref().and_then(|r| r.seed).unwrap_or(stroke_seed);
 
+        let symmetry_branches = self
+            .symmetry_ruler
+            .as_ref()
+            .filter(|cfg| cfg.is_active())
+            .map(SymmetryRulerConfig::mirrored_branches)
+            .unwrap_or_default();
+        // Without its pictures an imported brush paints with its plain round tip.
+        let is_krita = (stroke_brush.krita.is_some() || stroke_brush.procreate.is_some())
+            && self.krita_begin_stroke(
+                &doc_id,
+                &layer_id,
+                doc_w,
+                doc_h,
+                mono_layer,
+                is_mask_stroke,
+                &stroke_brush,
+                &symmetry_branches,
+                stroke_seed,
+            );
+
         let primary_metrics = self.brush_tip_metrics(&stroke_brush);
         let mut primary_emitter = StrokeDabEmitter::new(
             stroke_brush.clone(),
@@ -2330,7 +2358,9 @@ impl EngineThreadState {
             };
 
         let grain_offset = primary_emitter.stroke_grain_offset;
-        let kind = if cpu_mode {
+        let kind = if is_krita {
+            ActiveStrokeKind::Krita(krita_stroke::KritaPen::new(sample.timestamp_ms))
+        } else if cpu_mode {
             self.cpu_begin_stroke(
                 &doc_id,
                 &layer_id,
@@ -2471,13 +2501,6 @@ impl EngineThreadState {
             None => step,
         };
 
-        let symmetry_branches = self
-            .symmetry_ruler
-            .as_ref()
-            .filter(|cfg| cfg.is_active())
-            .map(SymmetryRulerConfig::mirrored_branches)
-            .unwrap_or_default();
-
         let mut active = ActiveGpuStroke {
             doc_id,
             layer_id,
@@ -2608,6 +2631,7 @@ impl EngineThreadState {
                     }
                 }
             }
+            ActiveStrokeKind::Krita(pen) => pen.push(initial_point, sealed_segments),
         }
     }
 
@@ -2619,7 +2643,12 @@ impl EngineThreadState {
         active: &mut ActiveGpuStroke,
         finish_ribbon: bool,
     ) {
+        if matches!(active.kind, ActiveStrokeKind::Krita(_)) {
+            self.krita_flush(active, finish_ribbon);
+            return;
+        }
         match &mut active.kind {
+            ActiveStrokeKind::Krita(_) => {}
             ActiveStrokeKind::Stamp => {
                 if finish_ribbon {
                     active.primary_emitter.flush_pending_initial_point(
@@ -2976,7 +3005,7 @@ impl EngineThreadState {
     }
 
     fn finish_and_commit_gpu_stroke_inner(&mut self, lift_timestamp_ms: f64) {
-        if self.is_cpu_mode() {
+        if self.is_cpu_mode() || self.krita_stroke.is_some() {
             self.cpu_finish_and_commit_stroke(lift_timestamp_ms);
             return;
         }
@@ -3019,6 +3048,7 @@ impl EngineThreadState {
             let grain_offset = active.primary_emitter.stroke_grain_offset;
 
             match &active.kind {
+                ActiveStrokeKind::Krita(_) => {}
                 ActiveStrokeKind::Stamp | ActiveStrokeKind::ColorMixingStamp => {
                     let mut p_emitter = StrokeDabEmitter::new(
                         active.brush.clone(),
@@ -3895,7 +3925,9 @@ impl EngineThreadState {
         };
         if matches!(
             active.kind,
-            ActiveStrokeKind::NaturalPaint { .. } | ActiveStrokeKind::Ribbon { .. }
+            ActiveStrokeKind::NaturalPaint { .. }
+                | ActiveStrokeKind::Ribbon { .. }
+                | ActiveStrokeKind::Krita(_)
         ) {
             return Vec::new();
         }
@@ -5668,6 +5700,9 @@ impl EngineThreadState {
             let _ = self.drain_tablet_rings_inner(false);
             self.flush_pending_stroke_batch();
             self.sync_active_document_if_needed();
+        }
+        if self.krita_stroke.is_some() {
+            self.cpu_apply_live_stroke_tiles();
         }
 
         let is_navigating = self.navigator.is_active();

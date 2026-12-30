@@ -1,4 +1,6 @@
 import type { ReactNode } from 'react';
+import type { KritaBrushSpec } from './kritaBrush';
+import type { ProcreateBrushSpec } from './procreateBrush';
 import { PerspectiveRuler, StraightRuler } from './perspective';
 import type { TileSnapshotEntry } from '../utils/tauriEnv';
 export type {
@@ -496,7 +498,10 @@ export interface BrushDynamics {
   roundnessJitter: number; // 0.0 to 1.0 (random flattening)
   scatter: number; // 0.0 to 5.0 (perpendicular offset from stroke normal)
   scatterBothAxes: boolean;
-  count: number; // 1 to 10 (number of dabs emitted per spacing interval)
+  count: number; // 1 to 10, Photoshop brushes up to 16 (dabs emitted per spacing interval)
+  countJitter?: number; // 0.0 to 1.0 (random share of the count left out)
+  countSensor?: CspSensorConfig;
+  scatterSensor?: CspSensorConfig;
   flowJitter: number; // 0.0 to 1.0
   // Color Dynamics
   colorJitterEnabled: boolean;
@@ -507,6 +512,8 @@ export interface BrushDynamics {
   temperatureJitter?: number; // 0.0 to 1.0 (warm-cool pigment shift)
   foregroundBackgroundJitter: number; // 0.0 to 1.0 (mix with secondary color)
   subColorMixSensor?: CspSensorConfig;
+  /** The sensor fades the color itself toward the second one, the jitter comes on top (Photoshop). */
+  foregroundBackgroundControl?: boolean;
   hueJitterSensor?: CspSensorConfig;
   saturationJitterSensor?: CspSensorConfig;
   luminanceJitterSensor?: CspSensorConfig;
@@ -609,6 +616,16 @@ export interface CspBrush {
    * opacity only limits the stroke, and textured tips keep their grays at every anti-aliasing level.
    */
   cspRules?: boolean;
+  /**
+   * Imported from Photoshop: spacing, soft edges, textures, the second brush and wet edges follow
+   * Photoshop's own math. Comes together with `cspRules`.
+   */
+  photoshopRules?: boolean;
+  tipNoise?: boolean; // Photoshop Noise: grain in the half-transparent parts of the tip
+  /** Imported from Krita: painted by the port of Krita's own brush engine. */
+  krita?: KritaBrushSpec;
+  /** Imported from Procreate: painted by the engine's own Procreate strokes. */
+  procreate?: ProcreateBrushSpec;
   blendTipsMode?: CspBlendTipsMode; // normal | darken | compare
   brushCombineMode?: CspBrushCombineMode;
   sizeSensor?: CspSensorConfig;
@@ -717,6 +734,16 @@ export interface BrushSettings {
    * opacity only limits the stroke, and textured tips keep their grays at every anti-aliasing level.
    */
   cspRules?: boolean;
+  /**
+   * Imported from Photoshop: spacing, soft edges, textures, the second brush and wet edges follow
+   * Photoshop's own math. Comes together with `cspRules`.
+   */
+  photoshopRules?: boolean;
+  tipNoise?: boolean; // Photoshop Noise: grain in the half-transparent parts of the tip
+  /** Imported from Krita: painted by the port of Krita's own brush engine. */
+  krita?: KritaBrushSpec;
+  /** Imported from Procreate: painted by the engine's own Procreate strokes. */
+  procreate?: ProcreateBrushSpec;
   blendTipsMode?: CspBlendTipsMode; // CSP Blend brush tips with darken / compare
   brushCombineMode?: CspBrushCombineMode;
   spacing: number; // Spacing between stamps (0.01 to 1.0)

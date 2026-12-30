@@ -38,6 +38,8 @@ import {
 } from './brushStorage';
 import { saveFileWithDialog } from './fileSaveDialog';
 import { normalizeDualBrushCompositeMode } from './dualBrushConfig';
+import { sanitizeKritaSpec } from './kritaSpec';
+import { sanitizeProcreateSpec } from './procreateSpec';
 import { subToolGroupStoreActions, toolStoreActions, useSubToolGroupStore } from '../stores';
 import { isDecorationCustomGroup } from './subToolGroups';
 import { t } from '../i18n';
@@ -371,7 +373,10 @@ function sanitizeDynamics(val: unknown): BrushDynamics | undefined {
     roundnessJitter: clampNum(d.roundnessJitter, 0, 1, 0),
     scatter: clampNum(d.scatter, 0, 5, 0),
     scatterBothAxes: Boolean(d.scatterBothAxes),
-    count: Math.round(clampNum(d.count, 1, 10, 1)),
+    count: Math.round(clampNum(d.count, 1, 16, 1)),
+    countJitter: optNum(d.countJitter, 0, 1),
+    countSensor: sanitizeSensor(d.countSensor),
+    scatterSensor: sanitizeSensor(d.scatterSensor),
     flowJitter: clampNum(d.flowJitter, 0, 1, 0),
     colorJitterEnabled: Boolean(d.colorJitterEnabled),
     colorJitterPerStroke: optBool(d.colorJitterPerStroke),
@@ -381,6 +386,7 @@ function sanitizeDynamics(val: unknown): BrushDynamics | undefined {
     temperatureJitter: optNum(d.temperatureJitter, 0, 1),
     foregroundBackgroundJitter: clampNum(d.foregroundBackgroundJitter, 0, 1, 0),
     subColorMixSensor: sanitizeSensor(d.subColorMixSensor),
+    foregroundBackgroundControl: optBool(d.foregroundBackgroundControl),
     hueJitterSensor: sanitizeSensor(d.hueJitterSensor),
     saturationJitterSensor: sanitizeSensor(d.saturationJitterSensor),
     luminanceJitterSensor: sanitizeSensor(d.luminanceJitterSensor),
@@ -661,6 +667,10 @@ export function buildExportableBrush(
     brushDensity: merged.brushDensity,
     adjustDensityByGap: merged.adjustDensityByGap,
     cspRules: merged.cspRules,
+    photoshopRules: merged.photoshopRules,
+    tipNoise: merged.tipNoise,
+    krita: merged.krita,
+    procreate: merged.procreate,
     blendTipsMode: merged.blendTipsMode,
     brushCombineMode: merged.brushCombineMode,
     sizeSensor: merged.sizeSensor,
@@ -928,6 +938,10 @@ export function parseInkbFile(buffer: ArrayBuffer, fileName: string = 'Brush.ink
     brushDensity: optNum(b.brushDensity, 0, 1),
     adjustDensityByGap: optBool(b.adjustDensityByGap),
     cspRules: optBool(b.cspRules),
+    photoshopRules: optBool(b.photoshopRules),
+    tipNoise: optBool(b.tipNoise),
+    krita: sanitizeKritaSpec(b.krita, sanitizeDataUrl),
+    procreate: sanitizeProcreateSpec(b.procreate, sanitizeDataUrl),
     blendTipsMode:
       typeof b.blendTipsMode === 'string' &&
       VALID_BLEND_TIPS.has(b.blendTipsMode as CspBlendTipsMode)
@@ -994,7 +1008,7 @@ export function parseInkbFile(buffer: ArrayBuffer, fileName: string = 'Brush.ink
       VALID_TEXTURE_MODES.has(b.paperTextureMode as CspPaperTextureMode)
         ? (b.paperTextureMode as CspPaperTextureMode)
         : undefined,
-    paperTextureBrightness: optNum(b.paperTextureBrightness, -100, 100),
+    paperTextureBrightness: optNum(b.paperTextureBrightness, -150, 150),
     paperTextureContrast: optNum(b.paperTextureContrast, -100, 100),
     paperTextureApplyEachPlot: optBool(b.paperTextureApplyEachPlot),
     paperTextureEmphasizeDensity: optBool(b.paperTextureEmphasizeDensity),
@@ -1105,9 +1119,19 @@ export function isSupportedBrushFileName(fileName: string): boolean {
   return lower.endsWith(INKB_EXTENSION) || lower.endsWith('.sut') || isBrushPackFileName(lower);
 }
 
-/** Clip Studio tool groups (`.sutg`) and Moko files hold many brushes: use `importBrushPack`. */
+/** Clip Studio tool groups (`.sutg`), Photoshop, Krita, Procreate and Moko files hold many brushes: use `importBrushPack`. */
 export function isBrushPackFileName(fileName: string): boolean {
-  return /\.(sutg|mokobrushes)$/i.test(fileName);
+  return /\.(sutg|abr|kpp|bundle|gbr|gih|brush|brushset|mokobrushes)$/i.test(fileName);
+}
+
+const isProcreateFileName = (name: string): boolean => /\.(brush|brushset)$/i.test(name);
+const KRITA_FILE_RE = /\.(kpp|bundle|gbr|gih)$/i;
+
+/** Files picked at once, by import: Krita presets go together with their tips, the rest alone. */
+export function brushImportBatches(files: File[]): File[][] {
+  const krita = files.filter((f) => KRITA_FILE_RE.test(f.name));
+  const rest = files.filter((f) => !KRITA_FILE_RE.test(f.name)).map((f) => [f]);
+  return krita.length > 0 ? [...rest, krita] : rest;
 }
 
 export interface BrushPackImportResult {
@@ -1116,21 +1140,40 @@ export interface BrushPackImportResult {
   brushes: CspBrush[];
   /** Tools in the pack that are not brushes and were left out. */
   skippedCount: number;
+  /** Why they were left out, when there is something to say. */
+  notes: string[];
+}
+
+/** The first few reasons, short enough for a toast. */
+function shortNotes(notes: string[]): string {
+  const shown = notes.slice(0, 3).join(' ');
+  return notes.length > 3 ? `${shown} ${t('And {count} more.', { count: notes.length - 3 })}` : shown;
 }
 
 /**
- * Imports every brush of a `.sutg` or `.mokobrushes` pack into sub tool groups named after its own
+ * Imports every brush of a `.sutg`, `.abr`, Krita, Procreate or `.mokobrushes` pack into sub tool groups named after its own
  * and selects the first one. Importing a pack again replaces its brushes instead of duplicating
  * them; brushes outside those groups are never touched, even when they share a name.
+ * `together`: all files of the same batch (see `brushImportBatches`).
  */
-export async function importBrushPack(file: File): Promise<BrushPackImportResult> {
+export async function importBrushPack(file: File, together: File[] = [file]): Promise<BrushPackImportResult> {
   const bytes = await file.arrayBuffer();
-  const parsed = file.name.toLowerCase().endsWith('.sutg')
+  const lower = file.name.toLowerCase();
+  const parsed = lower.endsWith('.sutg')
     ? [await (await import('./sutParser')).parseSutgFile(bytes, file.name)]
-    : (await import('./mokoParser')).parseMokoBrushes(bytes, file.name);
+    : lower.endsWith('.abr')
+      ? await (await import('./abrParser')).parseAbrFile(bytes, file.name)
+      : KRITA_FILE_RE.test(lower)
+        ? await (await import('./kritaParser')).parseKritaFiles(
+            await Promise.all(together.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) })))
+          )
+        : isProcreateFileName(lower)
+          ? await (await import('./procreateParser')).parseProcreateFile(new Uint8Array(bytes), file.name)
+          : (await import('./mokoParser')).parseMokoBrushes(bytes, file.name);
   const packs = parsed.filter((pack) => pack.brushes.length > 0);
+  const notes = parsed.flatMap((pack) => ('notes' in pack ? (pack.notes as string[]) : []));
   if (packs.length === 0) {
-    throw new Error(t('No brushes were found in this file.'));
+    throw new Error(shortNotes(notes) || t('No brushes were found in this file.'));
   }
 
   const groups: Array<{ id: string; name: string }> = [];
@@ -1145,6 +1188,7 @@ export async function importBrushPack(file: File): Promise<BrushPackImportResult
     groupName: groups.map((g) => g.name).join(', '),
     brushes,
     skippedCount: parsed.reduce((sum, pack) => sum + pack.skippedCount, 0),
+    notes,
   };
 }
 
@@ -1187,12 +1231,13 @@ async function savePackGroup(parsed: {
 /** Toast text for a finished pack import. */
 export function describeBrushPackImport(result: BrushPackImportResult): string {
   const params = { count: result.brushes.length, group: result.groupName };
-  return result.skippedCount > 0
+  const text = result.skippedCount > 0
     ? t('Imported {count} brushes into "{group}" ({skipped} other tools skipped)', {
         ...params,
         skipped: result.skippedCount,
       })
     : t('Imported {count} brushes into "{group}"', params);
+  return result.notes.length > 0 ? `${text}. ${shortNotes(result.notes)}` : text;
 }
 
 /**

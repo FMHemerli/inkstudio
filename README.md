@@ -65,7 +65,7 @@ Interface languages: English, Japanese, Spanish.
 | Save | `.ink` `.psd` `.psb` `.clip` (raster layers of an opened file) `.png` `.jpg` `.webp` |
 | Comic export | `.png` `.jpg` `.cbz` `.pdf` |
 | Animation export | `.gif` `.apng` `.webm` `.mp4` `.mov` PNG sequence |
-| Brushes | `.inkb` `.sut` `.sutg` |
+| Brushes | `.inkb` `.sut` `.sutg` `.abr` `.kpp` `.bundle` `.gbr` `.gih` `.brush` `.brushset` |
 | Palettes | `.cls` `.png` |
 | 3D models | `.glb` `.gltf` `.obj` `.fbx` |
 | Fonts | `.ttf` `.otf` `.ttc` `.otc` |

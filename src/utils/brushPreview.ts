@@ -85,6 +85,10 @@ export interface BrushPreviewOptions {
   brushCombineMode?: CspBrushCombineMode;
   adjustDensityByGap?: boolean;
   cspRules?: boolean;
+  photoshopRules?: boolean;
+  tipNoise?: boolean;
+  krita?: BrushSettings['krita'];
+  procreate?: BrushSettings['procreate'];
   antiAlias?: number;
   pressureCurve?: [number, number][];
   pressureCurveGamma?: number;
@@ -437,6 +441,15 @@ function stripUndefined<T extends object>(obj: T): Partial<T> {
   return out;
 }
 
+const kritaKeys = new WeakMap<object, string>();
+let lastKritaKey = 0;
+/** Krita and Procreate settings hold whole pictures, so previews are told apart by the object itself. */
+function kritaPreviewKey(spec: object): string {
+  let key = kritaKeys.get(spec);
+  if (!key) kritaKeys.set(spec, (key = `k${++lastKritaKey}`));
+  return key;
+}
+
 function buildCacheKey(
   options: BrushPreviewOptions,
   targetWidth: number,
@@ -463,6 +476,10 @@ function buildCacheKey(
     Math.round((options.blurStrength ?? 0) * 100),
     Boolean(options.dualBrush),
     Boolean(options.cspRules),
+    Boolean(options.photoshopRules),
+    Boolean(options.tipNoise),
+    options.krita ? kritaPreviewKey(options.krita) : '',
+    options.procreate ? kritaPreviewKey(options.procreate) : '',
     Boolean(options.spray?.enabled),
     options.bristle?.profile ?? '',
     options.bristle?.count ?? 0,
@@ -1020,6 +1037,10 @@ export function renderBrushPreview(
       brushDensity: merged.brushDensity ?? merged.flow ?? 1.0,
       adjustDensityByGap: Boolean(merged.adjustDensityByGap),
       cspRules: merged.cspRules,
+      photoshopRules: merged.photoshopRules,
+      tipNoise: merged.tipNoise,
+      krita: merged.krita,
+      procreate: merged.procreate,
       blendTipsMode: merged.blendTipsMode,
       brushCombineMode: merged.brushCombineMode,
       spacing: clamp(merged.spacing ?? 0.1, 0.02, 0.65),

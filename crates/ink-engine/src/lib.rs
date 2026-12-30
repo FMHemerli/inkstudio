@@ -31,6 +31,8 @@ mod shader_stall;
 pub mod history;
 pub mod hit_test;
 pub mod io;
+pub mod krita;
+pub mod procreate;
 pub mod memory;
 pub mod natural_paint;
 pub mod ring;
