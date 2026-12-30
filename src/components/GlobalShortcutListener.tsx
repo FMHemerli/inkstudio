@@ -954,7 +954,8 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
             e.code || matched.id,
             matched.subToolPresetId,
             toolState.tool,
-            selectActiveSubToolPresetId(toolState)
+            selectActiveSubToolPresetId(toolState),
+            e.timeStamp
           );
           if (activated) {
             const res = activateSubToolPreset(matched.subToolPresetId, getCachedCustomBrushes());
@@ -989,7 +990,8 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
           const nextTool = springControllerRef.current.handleToolKeyDown(
             e.code || matched.id,
             matched.toolId,
-            currentTool
+            currentTool,
+            e.timeStamp
           );
           if (nextTool) {
             toolStoreActions.selectTool(nextTool);
@@ -1141,14 +1143,19 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
 
         // 1. Release spring-loaded tool & subtool holds (> 250ms or used while held)
         const curToolState = useToolStore.getState();
-        const restored = springControllerRef.current.handleKeyUp(e.code, curToolState.tool);
+        const restored = springControllerRef.current.handleKeyUp(
+          e.code,
+          curToolState.tool,
+          e.timeStamp
+        );
         if (restored) {
           toolStoreActions.selectTool(restored);
         }
         const restoredSub = subToolSpringControllerRef.current.handleKeyUp(
           e.code,
           curToolState.tool,
-          selectActiveSubToolPresetId(curToolState)
+          selectActiveSubToolPresetId(curToolState),
+          e.timeStamp
         );
         restoreSubToolSnapshot(restoredSub);
 

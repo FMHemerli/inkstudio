@@ -124,6 +124,7 @@ export interface KeyboardEventLike {
   shiftKey?: boolean;
   altKey?: boolean;
   repeat?: boolean;
+  timeStamp?: number;
 }
 
 export const SHORTCUT_CATEGORIES: readonly ShortcutCategory[] = [
@@ -1451,6 +1452,8 @@ export interface ActiveToolHold {
  * Spring-loaded tool switch controller (CSP-style):
  * - Quick tap (< thresholdMs, unused): permanently switches to targetTool.
  * - Hold (>= thresholdMs) OR pointer used while held: reverts to prevTool on keyup.
+ * `at` is the time of the key event itself: drawing the list of the new tool can delay the keyup
+ * long enough to make a tap look like a hold.
  */
 export class SpringLoadedToolController {
   private activeHold: ActiveToolHold | null = null;
@@ -1475,14 +1478,15 @@ export class SpringLoadedToolController {
   public handleToolKeyDown(
     code: string,
     targetTool: ToolType,
-    currentTool: ToolType
+    currentTool: ToolType,
+    at: number = this.nowFn()
   ): ToolType | null {
     if (currentTool === targetTool) return null;
     this.activeHold = {
       code,
       prevTool: currentTool,
       targetTool,
-      downAt: this.nowFn(),
+      downAt: at,
       usedWhileHeld: false,
     };
     return targetTool;
@@ -1500,12 +1504,16 @@ export class SpringLoadedToolController {
   /**
    * Call on keyup. Returns the previous tool to restore if spring-loaded revert should trigger, else null.
    */
-  public handleKeyUp(code: string, currentTool: ToolType): ToolType | null {
+  public handleKeyUp(
+    code: string,
+    currentTool: ToolType,
+    at: number = this.nowFn()
+  ): ToolType | null {
     const hold = this.activeHold;
     if (!hold || hold.code !== code) return null;
     this.activeHold = null;
 
-    const heldMs = this.nowFn() - hold.downAt;
+    const heldMs = at - hold.downAt;
     if ((heldMs >= this.thresholdMs || hold.usedWhileHeld) && currentTool === hold.targetTool) {
       return hold.prevTool;
     }
@@ -1562,7 +1570,8 @@ export class SpringLoadedSubToolController {
     code: string,
     targetPresetId: BrushPresetId,
     currentTool: ToolType,
-    currentPresetId: BrushPresetId
+    currentPresetId: BrushPresetId,
+    at: number = this.nowFn()
   ): boolean {
     if (
       isBrushLikeTool(currentTool) &&
@@ -1575,7 +1584,7 @@ export class SpringLoadedSubToolController {
       prevTool: currentTool,
       prevPresetId: currentPresetId,
       targetPresetId,
-      downAt: this.nowFn(),
+      downAt: at,
       usedWhileHeld: false,
     };
     return true;
@@ -1590,13 +1599,14 @@ export class SpringLoadedSubToolController {
   public handleKeyUp(
     code: string,
     currentTool: ToolType,
-    currentPresetId: BrushPresetId
+    currentPresetId: BrushPresetId,
+    at: number = this.nowFn()
   ): { tool: ToolType; presetId: BrushPresetId } | null {
     const hold = this.activeHold;
     if (!hold || hold.code !== code) return null;
     this.activeHold = null;
 
-    const heldMs = this.nowFn() - hold.downAt;
+    const heldMs = at - hold.downAt;
     if (
       (heldMs >= this.thresholdMs || hold.usedWhileHeld) &&
       isBrushLikeTool(currentTool) &&

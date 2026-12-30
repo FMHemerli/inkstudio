@@ -2119,6 +2119,29 @@ describe('UI & GlobalShortcutListener Integration for Custom Groups, SubTool Sho
       expect(byId(`subtool-group-tab-${group.id}`)).toBeNull();
     });
 
+    it.each([
+      ['tool', 'b', 'KeyB'],
+      ['sub tool', '7', 'Digit7'],
+    ])('keeps a quick tap on a %s key whose keyup arrives late, and reverts a real hold', (_kind, key, code) => {
+      uiStoreActions.updateAppSettings({
+        ...DEFAULT_APP_SETTINGS,
+        shortcuts: { [getSubToolCommandId('hard-round')]: '7' },
+      });
+      render([], listener());
+      const press = (upAt: number) => {
+        toolStoreActions.selectTool('eraser');
+        const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+        act(() => void dom.dispatchKeyDown({ key, code, timeStamp: 0 }));
+        expect(useToolStore.getState().tool).toBe('brush');
+        clock.mockReturnValue(900);
+        act(() => void dom.dispatchKeyUp({ key, code, timeStamp: upAt }));
+        clock.mockRestore();
+        return useToolStore.getState().tool;
+      };
+      expect(press(80)).toBe('brush');
+      expect(press(600)).toBe('eraser');
+    });
+
     it('opens an empty section and offers a real eraser no other built-in section', () => {
       render();
       act(() => {
