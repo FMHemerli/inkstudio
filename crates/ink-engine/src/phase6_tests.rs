@@ -1938,6 +1938,107 @@ fn test_select_layer_alpha_for_target_mask_grayscale_inverted_and_edge_cases() {
     );
 }
 
+#[test]
+fn test_select_layer_alpha_for_target_mask_preserves_sparse_default_value_255() {
+    // Multi-tile 1024x1024 canvas (16 tiles total) with a Reveal-All mask (default = 255)
+    // and a single black hole painted inside tile (1, 1) only.
+    let mut doc = make_doc("sel-mask-sparse-255", 1024, 1024);
+    let l1 = active_id(&doc);
+    doc.add_layer_mask(&l1, 255, false).unwrap();
+    doc.layer_mut(&l1)
+        .unwrap()
+        .grid
+        .write_mask8_rect(&vec![0u8; 40 * 40], RectI32::new(300, 300, 40, 40), None)
+        .unwrap();
+    // Also add an off-canvas mask tile that must be ignored
+    doc.layer_mut(&l1)
+        .unwrap()
+        .grid
+        .write_mask8_rect(&vec![0u8; 16 * 16], RectI32::new(-32, -32, 16, 16), None)
+        .unwrap();
+
+    // 1. Replace: preserves default_value = 255 and allocates ONLY the 1 modified tile (not all 16)
+    let rep =
+        select_layer_alpha_for_target(&mut doc, &l1, SelectionCombineMode::Replace, true, None)
+            .unwrap();
+    assert!(rep.active);
+    assert_eq!(rep.bounds, RectI32::new(0, 0, 1024, 1024));
+    let sel = doc.selection.as_ref().unwrap();
+    assert_eq!(sel.default_value, 255);
+    assert_eq!(
+        sel.tiles.len(),
+        1,
+        "Reveal-All mask with 1 painted tile must stay sparse (1 tile, not all 16)"
+    );
+    assert!(sel.tiles.contains_key(&TileCoord::new(1, 1)));
+    assert_eq!(sel.get_alpha(310, 310), 0);
+    assert_eq!(sel.get_alpha(10, 10), 255);
+    assert_eq!(sel.get_alpha(900, 900), 255);
+
+    // 2. Subtract from a full-canvas selection leaves ONLY the hole selected (default = 0, 1 tile)
+    let _ = select_rect(&mut doc, RectI32::new(0, 0, 1024, 1024), SelectionCombineMode::Replace);
+    let sub =
+        select_layer_alpha_for_target(&mut doc, &l1, SelectionCombineMode::Subtract, true, None)
+            .unwrap();
+    assert!(sub.active);
+    assert_eq!(sub.bounds, RectI32::new(300, 300, 40, 40));
+    let sel = doc.selection.as_ref().unwrap();
+    assert_eq!(sel.default_value, 0);
+    assert_eq!(sel.tiles.len(), 1);
+    assert_eq!(sel.get_alpha(310, 310), 255);
+    assert_eq!(sel.get_alpha(10, 10), 0);
+
+    // 3. Intersect with a rect spanning tile (1, 1) keeps the rect minus the black hole
+    let _ = select_rect(&mut doc, RectI32::new(280, 280, 100, 100), SelectionCombineMode::Replace);
+    let inter =
+        select_layer_alpha_for_target(&mut doc, &l1, SelectionCombineMode::Intersect, true, None)
+            .unwrap();
+    assert!(inter.active);
+    assert_eq!(inter.bounds, RectI32::new(280, 280, 100, 100));
+    let sel = doc.selection.as_ref().unwrap();
+    assert_eq!(sel.default_value, 0);
+    assert_eq!(sel.tiles.len(), 1);
+    assert_eq!(sel.get_alpha(285, 285), 255);
+    assert_eq!(sel.get_alpha(310, 310), 0);
+    assert_eq!(sel.get_alpha(10, 10), 0);
+
+    // 4. Add on top of a small rect inside the black hole fills the hole -> full canvas, 0 tiles
+    let _ = select_rect(&mut doc, RectI32::new(300, 300, 40, 40), SelectionCombineMode::Replace);
+    let add =
+        select_layer_alpha_for_target(&mut doc, &l1, SelectionCombineMode::Add, true, None).unwrap();
+    assert!(add.active);
+    assert_eq!(add.bounds, RectI32::new(0, 0, 1024, 1024));
+    let sel = doc.selection.as_ref().unwrap();
+    assert_eq!(sel.default_value, 255);
+    assert!(
+        sel.tiles.is_empty(),
+        "Filling the only black hole with Add should prune tile (1, 1) back to 0 tiles"
+    );
+    assert_eq!(sel.get_alpha(310, 310), 255);
+
+    // 5. Edge-tile clipping on non-multiple-of-256 dimensions (300x300)
+    let mut edge_doc = make_doc("sel-mask-edge-300", 300, 300);
+    let el = active_id(&edge_doc);
+    edge_doc.add_layer_mask(&el, 255, false).unwrap();
+    edge_doc
+        .layer_mut(&el)
+        .unwrap()
+        .grid
+        .write_mask8_rect(&vec![0u8; 20 * 20], RectI32::new(260, 260, 20, 20), None)
+        .unwrap();
+    let edge_snap =
+        select_layer_alpha_for_target(&mut edge_doc, &el, SelectionCombineMode::Replace, true, None)
+            .unwrap();
+    assert!(edge_snap.active);
+    assert_eq!(edge_snap.bounds, RectI32::new(0, 0, 300, 300));
+    let esel = edge_doc.selection.as_ref().unwrap();
+    assert_eq!(esel.default_value, 255);
+    assert_eq!(esel.tiles.len(), 1);
+    assert_eq!(esel.get_alpha(270, 270), 0);
+    assert_eq!(esel.get_alpha(290, 290), 255);
+    assert_eq!(esel.get_alpha(300, 300), 0, "out-of-document pixels remain 0");
+}
+
 /// A red square painted at (40,40)..(80,80) as a normal undoable step, selected and lifted.
 fn doc_with_lifted_square() -> (Document, String) {
     let mut doc = make_doc("float-undo", 512, 512);
