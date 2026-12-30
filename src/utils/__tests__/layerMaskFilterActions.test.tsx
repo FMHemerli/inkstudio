@@ -330,9 +330,119 @@ describe('Layer Mask filter & tonal routing and lock/disabled guards', () => {
     });
     const lockedL1 = { ...l1, locked: true };
     const midLockRun = renderTonalActions({ layers: [lockedL1], activeLayer: lockedL1 });
-    midLockRun.hook.handleApplyFilter('gaussian-blur', { radius: 5 });
+    expect(midLockRun.hook.handleApplyFilter('gaussian-blur', { radius: 5 })).toBe(false);
     await Promise.resolve();
     expect(nativeImageOpApplyMock).not.toHaveBeenCalled();
     expect(midLockRun.showToast).toHaveBeenCalledWith('Layer is locked');
+  });
+
+  it('ignores stale Levels histogram responses when switching from Layer to Mask on the same layer', async () => {
+    const masked = makeLayer({ id: 'art', hasMask: true, maskEnabled: true });
+    const layerHist = {
+      rgb: new Array(256).fill(11),
+      luminance: new Array(256).fill(11),
+      r: new Array(256).fill(11),
+      g: new Array(256).fill(11),
+      b: new Array(256).fill(11),
+      totalOpaquePixels: 11,
+    };
+    const maskHist = {
+      rgb: new Array(256).fill(77),
+      luminance: new Array(256).fill(77),
+      r: new Array(256).fill(77),
+      g: new Array(256).fill(77),
+      b: new Array(256).fill(77),
+      totalOpaquePixels: 77,
+    };
+
+    let resolveLayer!: (v: typeof layerHist) => void;
+    let resolveMask!: (v: typeof maskHist) => void;
+    nativeLayerHistogramMock
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveLayer = resolve;
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveMask = resolve;
+          })
+      );
+
+    documentStoreActions.setActiveEditTarget('layer');
+    const rLayer = renderTonalActions({ layers: [masked], activeLayer: masked });
+    rLayer.hook.handleOpenTonalModal('level-correction');
+
+    // Close and immediately reopen in Mask mode on the same layer
+    rLayer.hook.handleTonalCancel();
+    resetHooks();
+    documentStoreActions.setActiveEditTarget('mask');
+    const rMask = renderTonalActions({ layers: [masked], activeLayer: masked });
+    rMask.hook.handleOpenTonalModal('level-correction');
+
+    // Resolve Mask first, then stale Layer response arrives late
+    resolveMask(maskHist);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(useUiStore.getState().tonalModalState.histograms?.rgb[0]).toBe(77);
+
+    resolveLayer(layerHist);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(useUiStore.getState().tonalModalState.histograms?.rgb[0]).toBe(77);
+  });
+
+  it('guards handleTonalApply mid-dialog and returns boolean dispatch status from all apply handlers', async () => {
+    const masked = makeLayer({ id: 'art', hasMask: true, maskEnabled: true });
+
+    // 1. Mid-dialog disabled mask blocks handleTonalApply and returns false
+    useUiStore.setState({
+      tonalModalState: {
+        isOpen: true,
+        type: 'brightness-contrast',
+        targetLayerId: 'art',
+        targetMask: true,
+        beforeTileSnapshot: null,
+        histograms: null,
+        selectionMask: null,
+        bounds: { x0: 0, y0: 0, x1: 256, y1: 256 },
+      },
+    });
+    const disabledMask = { ...masked, maskEnabled: false };
+    const disRun = renderTonalActions({ layers: [disabledMask], activeLayer: disabledMask });
+    expect(disRun.hook.handleTonalApply('brightness-contrast', { brightness: 10, contrast: 0 })).toBe(
+      false
+    );
+    expect(nativeImageOpApplyMock).not.toHaveBeenCalled();
+    expect(disRun.showToast).toHaveBeenCalledWith('Layer mask is disabled');
+    expect(useUiStore.getState().tonalModalState.isOpen).toBe(true);
+
+    // 2. Mid-dialog lock blocks handleTonalApply and returns false
+    resetHooks();
+    const lockedLayer = { ...masked, locked: true };
+    const lockRun = renderTonalActions({ layers: [lockedLayer], activeLayer: lockedLayer });
+    expect(lockRun.hook.handleTonalApply('brightness-contrast', { brightness: 10, contrast: 0 })).toBe(
+      false
+    );
+    expect(nativeImageOpApplyMock).not.toHaveBeenCalled();
+    expect(lockRun.showToast).toHaveBeenCalledWith('Layer is locked');
+
+    // 3. Enabled mask allows handleTonalApply, handleApplyFilter, and handleApplyReverseGradient (all return true)
+    resetHooks();
+    documentStoreActions.setActiveEditTarget('mask');
+    const okRun = renderTonalActions({ layers: [masked], activeLayer: masked });
+    expect(okRun.hook.handleTonalApply('brightness-contrast', { brightness: 10, contrast: 0 })).toBe(
+      true
+    );
+    expect(okRun.hook.handleApplyFilter('gaussian-blur', { radius: 4 })).toBe(true);
+    expect(okRun.hook.handleApplyReverseGradient()).toBe(true);
+
+    // 4. Disabled mask blocks handleApplyReverseGradient and returns false
+    resetHooks();
+    const revDisRun = renderTonalActions({ layers: [disabledMask], activeLayer: disabledMask });
+    expect(revDisRun.hook.handleApplyReverseGradient()).toBe(false);
+    expect(revDisRun.showToast).toHaveBeenCalledWith('Layer mask is disabled');
   });
 });

@@ -474,6 +474,8 @@ export const ModalHost: React.FC<ModalHostProps> = React.memo(
                 isOpen
                 mode="filter"
                 initialType={ADJUSTMENT_TYPE_OF_FILTER[filterModalState.type]}
+                targetLayerId={filterModalState.targetLayerId}
+                targetMask={filterModalState.targetMask}
                 onClose={handleFilterClose}
                 onApply={(_type, data) => handleApplyFilter(filterModalState.type, data)}
                 onPreviewChange={handleAdjustmentFilterPreview}

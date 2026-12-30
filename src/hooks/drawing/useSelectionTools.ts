@@ -266,7 +266,7 @@ export interface UseSelectionToolsResult {
   setTransformSession: React.Dispatch<React.SetStateAction<TransformSession | null>>;
   isSelectionPenDrawingRef: React.MutableRefObject<boolean>;
   restoreSelectionFromHistory: (sel: CanvasSelection | null) => void;
-  handleCommitFloatingSelection: () => void;
+  handleCommitFloatingSelection: () => Promise<void>;
   handleDeselect: (recordHistory?: boolean | unknown) => void;
   handleClearSelection: () => void;
   handleDeleteOutsideSelection: () => void;

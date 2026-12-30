@@ -89,8 +89,7 @@ import {
   computeMoveLayerStep,
   getAdjacentVisibleLayerId,
   getFolderDescendantIds,
-  isLayerMaskDisabled,
-  isMaskEditTargetActive,
+  runGuardedLayerMaskAction,
 } from './hooks/layerManager/layerTreeOps';
 import { useCollabSync } from './hooks/useCollabSync';
 import { useTonalAndFilterActions } from './hooks/useTonalAndFilterActions';
@@ -1267,6 +1266,7 @@ export function App() {
     selectedLayerIds: layerMgr.selectedLayerIds,
     selection: selectionTools.selection,
     setSelection: selectionTools.setSelection,
+    handleCommitFloatingSelection: selectionTools.handleCommitFloatingSelection,
     flushPendingHistoryTasks: drawing.flushPendingHistoryTasks,
     updateLayerThumbnail: layerMgr.updateLayerThumbnail,
     upsertTextLayer: layerMgr.upsertTextLayer,
@@ -1871,32 +1871,18 @@ export function App() {
 
   const handleRecordedTonalApply = useCallback(
     (...args: Parameters<typeof tonalActions.handleTonalApply>) => {
-      tonalActions.handleTonalApply(...args);
-      recordTonalStep(args[0], args[1]);
+      if (tonalActions.handleTonalApply(...args)) {
+        recordTonalStep(args[0], args[1]);
+      }
     },
     [tonalActions.handleTonalApply, recordTonalStep]
   );
 
   const handleRecordedReverseGradient = useCallback(() => {
-    const isMaskTarget = isMaskEditTargetActive(
-      useDocumentStore.getState().activeEditTarget,
-      layerMgr.activeLayer,
-      layerMgr.selectedLayerIds
-    );
-    const canInvert = isMaskTarget
-      ? !isLayerMaskDisabled(layerMgr.activeLayer)
-      : layerMgr.activeLayer?.type === 'raster';
-    tonalActions.handleApplyReverseGradient();
-    if (canInvert && canRecordPixelStep()) {
+    if (tonalActions.handleApplyReverseGradient()) {
       recordTonalStep('reverse-gradient');
     }
-  }, [
-    tonalActions.handleApplyReverseGradient,
-    layerMgr.activeLayer,
-    layerMgr.selectedLayerIds,
-    canRecordPixelStep,
-    recordTonalStep,
-  ]);
+  }, [tonalActions.handleApplyReverseGradient, recordTonalStep]);
 
   const handleRecordedAddLayer = useCallback(
     (type: 'raster' | 'folder' = 'raster') => {
@@ -2294,62 +2280,69 @@ export function App() {
 
   const handleGuardedAddLayerMask = useCallback(
     (...args: Parameters<typeof layerMgr.addLayerMask>) => {
-      const lockReason = getEffectiveLockReason(layerMgr.layers, args[0]);
-      if (lockReason) {
-        showToast(getLockToastMessage(lockReason));
-        return;
-      }
-      if (!checkCollabLayerEdit(args[0])) return;
-      layerMgr.addLayerMask(...args);
+      runGuardedLayerMaskAction({
+        layers: layerMgr.layers,
+        layerId: args[0],
+        checkCollabLayerEdit,
+        showToast,
+        action: () => layerMgr.addLayerMask(...args),
+      });
     },
     [checkCollabLayerEdit, layerMgr.layers, layerMgr.addLayerMask, showToast]
   );
 
   const handleGuardedRemoveLayerMask = useCallback(
     (...args: Parameters<typeof layerMgr.removeLayerMask>) => {
-      const lockReason = getEffectiveLockReason(layerMgr.layers, args[0]);
-      if (lockReason) {
-        showToast(getLockToastMessage(lockReason));
-        return;
-      }
-      if (!checkCollabLayerEdit(args[0])) return;
-      layerMgr.removeLayerMask(...args);
+      runGuardedLayerMaskAction({
+        layers: layerMgr.layers,
+        layerId: args[0],
+        checkCollabLayerEdit,
+        showToast,
+        action: () => layerMgr.removeLayerMask(...args),
+      });
     },
     [checkCollabLayerEdit, layerMgr.layers, layerMgr.removeLayerMask, showToast]
   );
 
   const handleGuardedToggleLayerMask = useCallback(
     (layerId: string) => {
-      if (!checkCollabLayerEdit(layerId)) return;
-      layerMgr.toggleLayerMask(layerId);
+      runGuardedLayerMaskAction({
+        layers: layerMgr.layers,
+        layerId,
+        allowWhenLocked: true,
+        checkCollabLayerEdit,
+        showToast,
+        action: () => layerMgr.toggleLayerMask(layerId),
+      });
     },
-    [checkCollabLayerEdit, layerMgr.toggleLayerMask]
+    [checkCollabLayerEdit, layerMgr.layers, layerMgr.toggleLayerMask, showToast]
   );
 
   const handleGuardedToggleMaskLinked = useCallback(
     (layerId: string) => {
-      const lockReason = getEffectiveLockReason(layerMgr.layers, layerId);
-      if (lockReason) {
-        showToast(getLockToastMessage(lockReason));
-        return;
-      }
-      if (!checkCollabLayerEdit(layerId)) return;
-      layerMgr.toggleMaskLinked(layerId);
+      runGuardedLayerMaskAction({
+        layers: layerMgr.layers,
+        layerId,
+        checkCollabLayerEdit,
+        showToast,
+        action: () => layerMgr.toggleMaskLinked(layerId),
+      });
     },
     [checkCollabLayerEdit, layerMgr.layers, layerMgr.toggleMaskLinked, showToast]
   );
 
   const handleRecordedApplyFilter = useCallback(
     (type: FilterType, params?: import('./hooks/useTonalAndFilterActions').AnyFilterParams) => {
-      tonalActions.handleApplyFilter(type, params);
-      autoActionStoreActions.recordStep(
-        'apply-filter',
-        t('Filter: {type}', { type: td(FILTER_LABELS[type]) }),
-        {
-          filterType: type,
-          ...(params || {}),
-        }
-      );
+      if (tonalActions.handleApplyFilter(type, params)) {
+        autoActionStoreActions.recordStep(
+          'apply-filter',
+          t('Filter: {type}', { type: td(FILTER_LABELS[type]) }),
+          {
+            filterType: type,
+            ...(params || {}),
+          }
+        );
+      }
     },
     [tonalActions.handleApplyFilter]
   );

@@ -3345,7 +3345,158 @@ fn test_wave2a_dx12_dither_in_stack_overlays_caches_and_pro_cursor() {
             left_after[0] > 245 && left_after[2] < 10,
             "Clearing mask preview must restore Red FG on left half, got {left_after:?}"
         );
+
+        // Sub-rect mask preview: only pixels inside (32, 32, 64, 64) are overridden
+        let sub_mask = vec![0u8; 64 * 64];
+        renderer.set_tool_preview_mask8(RectI32::new(32, 32, 64, 64), &sub_mask, "fg".to_string());
+        let _ = renderer.render_document_frame(
+            &doc,
+            None,
+            &CompositorDisplayConfig::default(),
+            &vp,
+            &cam,
+            &[],
+            false,
+            false,
+            &CursorConfig::default(),
+            None,
+            true,
+        );
+        let (_, _, sub_rgba) = renderer.readback_headless_rgba8().unwrap();
+        let inside_px = pixel_at(&sub_rgba, 128, 64, 64);
+        let outside_px = pixel_at(&sub_rgba, 128, 16, 16);
+        assert!(
+            inside_px[0] < 10 && inside_px[2] > 245,
+            "Inside sub-rect mask preview must reveal Blue BG, got {inside_px:?}"
+        );
+        assert!(
+            outside_px[0] > 245 && outside_px[2] < 10,
+            "Outside sub-rect mask preview must keep Red FG, got {outside_px:?}"
+        );
+        renderer.clear_tool_preview();
+        let _ = renderer.render_document_frame(
+            &doc,
+            None,
+            &CompositorDisplayConfig::default(),
+            &vp,
+            &cam,
+            &[],
+            false,
+            false,
+            &CursorConfig::default(),
+            None,
+            true,
+        );
+        let (_, _, sub_cleared) = renderer.readback_headless_rgba8().unwrap();
+        let inside_after = pixel_at(&sub_cleared, 128, 64, 64);
+        assert!(
+            inside_after[0] > 245 && inside_after[2] < 10,
+            "Clearing sub-rect mask preview must restore Red FG, got {inside_after:?}"
+        );
+
         assert!(doc.layer("fg").unwrap().grid.mask_tiles.is_empty());
+        renderer.tile_pool_mut().invalidate_document(&doc.id);
+    }
+
+    // --- 2c. Live Mask Tool Preview on a Masked Folder Layer ---
+    {
+        let mut doc = Document::new_blank(
+            "doc-folder-mask-preview",
+            "Folder Mask Preview",
+            CanvasDimensions {
+                width: 128,
+                height: 128,
+                dpi: 72,
+            },
+            CanvasColorMode::Color,
+            "#ffffff",
+            60.0,
+            50,
+        );
+        doc.layers.clear();
+        // Top-to-bottom order: masked folder, its raster child, then blue background.
+        doc.layers.push({
+            let mut m = LayerNodeMeta::new_folder("grp", "Masked Group");
+            m.visible = true;
+            m.has_mask = true;
+            m.mask_enabled = Some(true);
+            let mut node = LayerNode::new(m, TileFormat::Color32Bit);
+            node.grid.init_mask(255);
+            node
+        });
+        doc.layers.push({
+            let mut m = LayerNodeMeta::new_raster("child", "Child");
+            m.visible = true;
+            m.parent_id = Some("grp".to_string());
+            LayerNode::new(m, TileFormat::Color32Bit)
+        });
+        doc.layers.push({
+            let mut m = LayerNodeMeta::new_raster("bg", "BG");
+            m.visible = true;
+            LayerNode::new(m, TileFormat::Color32Bit)
+        });
+        doc.active_layer_id = Some("grp".to_string());
+        fill_layer_rect(&mut doc, "bg", RectI32::new(0, 0, 128, 128), [0, 0, 255, 255]);
+        fill_layer_rect(&mut doc, "child", RectI32::new(0, 0, 128, 128), [255, 0, 0, 255]);
+        let _ = renderer.sync_document(&mut doc, None);
+
+        let mut preview_mask = vec![255u8; 128 * 128];
+        for y in 0..128 {
+            for x in 0..64 {
+                preview_mask[y * 128 + x] = 0;
+            }
+        }
+        renderer.set_tool_preview_mask8(
+            RectI32::new(0, 0, 128, 128),
+            &preview_mask,
+            "grp".to_string(),
+        );
+        let _ = renderer.render_document_frame(
+            &doc,
+            None,
+            &CompositorDisplayConfig::default(),
+            &vp,
+            &cam,
+            &[],
+            false,
+            false,
+            &CursorConfig::default(),
+            None,
+            true,
+        );
+        let (_, _, rgba) = renderer.readback_headless_rgba8().unwrap();
+        let left_px = pixel_at(&rgba, 128, 32, 64);
+        let right_px = pixel_at(&rgba, 128, 96, 64);
+        assert!(
+            left_px[0] < 10 && left_px[2] > 245,
+            "Hidden left half of folder mask preview must reveal Blue BG, got {left_px:?}"
+        );
+        assert!(
+            right_px[0] > 245 && right_px[2] < 10,
+            "Revealed right half of folder mask preview must stay Red Child, got {right_px:?}"
+        );
+
+        renderer.clear_tool_preview();
+        let _ = renderer.render_document_frame(
+            &doc,
+            None,
+            &CompositorDisplayConfig::default(),
+            &vp,
+            &cam,
+            &[],
+            false,
+            false,
+            &CursorConfig::default(),
+            None,
+            true,
+        );
+        let (_, _, cleared_rgba) = renderer.readback_headless_rgba8().unwrap();
+        let left_after = pixel_at(&cleared_rgba, 128, 32, 64);
+        assert!(
+            left_after[0] > 245 && left_after[2] < 10,
+            "Clearing folder mask preview must restore Red Child on left half, got {left_after:?}"
+        );
+        assert!(doc.layer("grp").unwrap().grid.mask_tiles.is_empty());
         renderer.tile_pool_mut().invalidate_document(&doc.id);
     }
 

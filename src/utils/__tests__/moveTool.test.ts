@@ -59,7 +59,11 @@ import { documentStoreActions } from '../../stores';
 const layer = (over: Partial<LayerItem> = {}) =>
   ({ id: 'ink', name: 'ink', type: 'raster', visible: true, locked: false, parentId: null, ...over }) as LayerItem;
 
-function setup(active: LayerItem, selection: CanvasSelection | null = null) {
+function setup(
+  active: LayerItem,
+  selection: CanvasSelection | null = null,
+  handleCommitFloatingSelection?: () => Promise<void> | void
+) {
   const upsertTextLayer = vi.fn();
   const showToast = vi.fn();
   const tool = useMoveTool({
@@ -70,6 +74,7 @@ function setup(active: LayerItem, selection: CanvasSelection | null = null) {
     selectedLayerIds: [active.id],
     selection,
     setSelection: vi.fn(),
+    handleCommitFloatingSelection,
     updateLayerThumbnail: vi.fn(),
     upsertTextLayer,
     showToast,
@@ -214,6 +219,59 @@ describe('Move tool', () => {
       't',
       'My title'
     );
+  });
+
+  it('awaits floating selection commit strictly before nativeTransformBegin on mask drag', async () => {
+    documentStoreActions.setActiveEditTarget('mask');
+    const masked = layer({ hasMask: true, maskEnabled: true, maskLinked: true });
+    const floatingSelection = {
+      type: 'rect',
+      bounds: { x: 10, y: 20, width: 30, height: 40 },
+      floating: { layerId: 'ink', x: 10, y: 20, width: 30, height: 40 },
+    } as unknown as CanvasSelection;
+
+    const order: string[] = [];
+    let resolveCommit!: () => void;
+    const commitFloating = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          order.push('commit-start');
+          resolveCommit = () => {
+            order.push('commit-end');
+            resolve();
+          };
+        })
+    );
+
+    const { drag } = setup(masked, floatingSelection, commitFloating);
+    const dragPromise = drag(10, 5);
+    await Promise.resolve();
+    expect(commitFloating).toHaveBeenCalledTimes(1);
+    expect(order).toEqual(['commit-start']);
+    expect(engine.calls).toEqual([]);
+
+    resolveCommit();
+    await dragPromise;
+    expect(order).toEqual(['commit-start', 'commit-end']);
+    expect(names()).toEqual(['begin', 'update', 'commit']);
+    expect(engine.calls[0]).toEqual(['begin', 'affine', ['ink'], true, true]);
+  });
+
+  it('does not commit floating selection when attempting to drag a disabled mask', async () => {
+    documentStoreActions.setActiveEditTarget('mask');
+    const disabledMask = layer({ hasMask: true, maskEnabled: false, maskLinked: true });
+    const floatingSelection = {
+      type: 'rect',
+      bounds: { x: 10, y: 20, width: 30, height: 40 },
+      floating: { layerId: 'ink', x: 10, y: 20, width: 30, height: 40 },
+    } as unknown as CanvasSelection;
+
+    const commitFloating = vi.fn(async () => {});
+    const res = setup(disabledMask, floatingSelection, commitFloating);
+    await res.drag(15, 10);
+    expect(commitFloating).not.toHaveBeenCalled();
+    expect(engine.calls).toEqual([]);
+    expect(res.showToast).toHaveBeenCalledWith('Layer mask is disabled');
   });
 });
 

@@ -46,6 +46,7 @@ export interface UseMoveToolParams {
   selectedLayerIds: string[];
   selection: CanvasSelection | null;
   setSelection: React.Dispatch<React.SetStateAction<CanvasSelection | null>>;
+  handleCommitFloatingSelection?: () => Promise<void> | void;
   flushPendingHistoryTasks?: () => void;
   updateLayerThumbnail: (layerId: string, immediate?: boolean) => void;
   upsertTextLayer: (
@@ -79,6 +80,7 @@ export function useMoveTool({
   selectedLayerIds,
   selection,
   setSelection,
+  handleCommitFloatingSelection,
   flushPendingHistoryTasks,
   updateLayerThumbnail,
   upsertTextLayer,
@@ -89,6 +91,8 @@ export function useMoveTool({
   layersRef.current = layers;
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
+  const commitFloatingSelectionRef = useRef(handleCommitFloatingSelection);
+  commitFloatingSelectionRef.current = handleCommitFloatingSelection;
   const pressRef = useRef<{
     start: Point2D;
     clientX: number;
@@ -140,6 +144,9 @@ export function useMoveTool({
     let movedText: LayerItem | null = null;
     return {
       begin: async () => {
+        if (selectionRef.current?.floating) {
+          await commitFloatingSelectionRef.current?.();
+        }
         // A text on its way to the engine has to be there first
         await whenNativeVectorRasterIdle();
         const snap = await (

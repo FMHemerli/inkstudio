@@ -8,6 +8,7 @@ import {
   layerHasMask,
   useLayerManager,
 } from '../../hooks/useLayerManager';
+import { runGuardedLayerMaskAction } from '../../hooks/layerManager/layerTreeOps';
 import { useCollabSync } from '../../hooks/useCollabSync';
 import { useDrawingHistory } from '../../hooks/drawing/useDrawingHistory';
 import { useAppMenuSections } from '../../hooks/useAppMenuSections';
@@ -1582,5 +1583,69 @@ describe('Layer Mask Clear & Delete targeting', () => {
     expect(api.layersRef.current.find((l) => l.id === 'c-in-locked')?.maskLinked).toBe(true);
     expect(mockNative.updateNativeLayer).not.toHaveBeenCalled();
     expect(mockNative.removeNativeLayerMask).not.toHaveBeenCalled();
+
+    // Shared App.tsx guard helper: allowWhenLocked lets toggle proceed on locked targets (while
+    // still honoring collab lock); lock-sensitive mask ops remain blocked with the lock toast.
+    const guardToast = vi.fn();
+    const guardAction = vi.fn();
+    expect(
+      runGuardedLayerMaskAction({
+        layers: allLayers,
+        layerId: 'r-locked',
+        allowWhenLocked: true,
+        checkCollabLayerEdit: () => true,
+        showToast: guardToast,
+        action: guardAction,
+      })
+    ).toBe(true);
+    expect(
+      runGuardedLayerMaskAction({
+        layers: allLayers,
+        layerId: 'c-in-locked',
+        allowWhenLocked: true,
+        checkCollabLayerEdit: () => true,
+        showToast: guardToast,
+        action: guardAction,
+      })
+    ).toBe(true);
+    expect(guardAction).toHaveBeenCalledTimes(2);
+    expect(guardToast).not.toHaveBeenCalled();
+
+    guardAction.mockClear();
+    expect(
+      runGuardedLayerMaskAction({
+        layers: allLayers,
+        layerId: 'r-locked',
+        allowWhenLocked: true,
+        checkCollabLayerEdit: () => false,
+        showToast: guardToast,
+        action: guardAction,
+      })
+    ).toBe(false);
+    expect(guardAction).not.toHaveBeenCalled();
+
+    expect(
+      runGuardedLayerMaskAction({
+        layers: allLayers,
+        layerId: 'r-locked',
+        checkCollabLayerEdit: () => true,
+        showToast: guardToast,
+        action: guardAction,
+      })
+    ).toBe(false);
+    expect(guardToast).toHaveBeenCalledWith('Layer is locked');
+
+    guardToast.mockClear();
+    expect(
+      runGuardedLayerMaskAction({
+        layers: allLayers,
+        layerId: 'c-in-locked',
+        checkCollabLayerEdit: () => true,
+        showToast: guardToast,
+        action: guardAction,
+      })
+    ).toBe(false);
+    expect(guardToast).toHaveBeenCalledWith('Group is locked');
+    expect(guardAction).not.toHaveBeenCalled();
   });
 });

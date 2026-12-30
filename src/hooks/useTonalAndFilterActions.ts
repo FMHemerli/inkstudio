@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useRef } from 'react';
 import {
   AdjustmentType,
   AdjustmentLayerData,
@@ -320,9 +320,11 @@ export function useTonalAndFilterActions({
     uiStoreActions.closeFilterModal();
   }, []);
 
+  const levelsHistogramReqIdRef = useRef(0);
+
   const handleApplyFilter = useCallback(
-    (type: FilterType, params?: AnyFilterParams) => {
-      if (dimensions.width <= 0 || dimensions.height <= 0) return;
+    (type: FilterType, params?: AnyFilterParams): boolean => {
+      if (dimensions.width <= 0 || dimensions.height <= 0) return false;
       const modal = useUiStore.getState().filterModalState;
       const targetLayerId = modal.isOpen && modal.targetLayerId ? modal.targetLayerId : activeLayerId;
       const targetMask =
@@ -335,7 +337,7 @@ export function useTonalAndFilterActions({
           showTypeToast: true,
         })
       ) {
-        return;
+        return false;
       }
 
       const docId = documentStore.getActiveDocumentId();
@@ -353,6 +355,7 @@ export function useTonalAndFilterActions({
           console.error('[NativeFilter] apply failed:', err);
           showToast(t('Failed to apply filter'));
         });
+      return true;
     },
     [
       canRunImageOpOnTarget,
@@ -416,11 +419,19 @@ export function useTonalAndFilterActions({
       });
 
       if (type === 'level-correction') {
+        const reqId = ++levelsHistogramReqIdRef.current;
         void nativeLayerHistogram(targetLayerId, docId, targetMask)
           .then((h) => {
-            if (!h) return;
+            if (!h || reqId !== levelsHistogramReqIdRef.current) return;
             const current = useUiStore.getState().tonalModalState;
-            if (!current.isOpen || current.targetLayerId !== targetLayerId) return;
+            if (
+              !current.isOpen ||
+              current.type !== type ||
+              current.targetLayerId !== targetLayerId ||
+              Boolean(current.targetMask) !== targetMask
+            ) {
+              return;
+            }
             uiStoreActions.setTonalModalState({
               ...current,
               histograms: {
@@ -501,14 +512,15 @@ export function useTonalAndFilterActions({
   );
 
   const handleTonalApply = useCallback(
-    (type: TonalCorrectionType, params: AnyTonalParams) => {
+    (type: TonalCorrectionType, params: AnyTonalParams): boolean => {
       const state = useUiStore.getState().tonalModalState;
-      if (!state.isOpen || !state.targetLayerId) return;
+      if (!state.isOpen || !state.targetLayerId) return false;
       const targetLayerId = state.targetLayerId;
       const targetMask = Boolean(state.targetMask);
       // Lock or mask state may have changed while the dialog was open.
-      if (!canRunImageOpOnTarget(targetLayerId, targetMask)) return;
+      if (!canRunImageOpOnTarget(targetLayerId, targetMask)) return false;
 
+      levelsHistogramReqIdRef.current += 1;
       uiStoreActions.setTonalModalState({
         isOpen: false,
         type,
@@ -521,6 +533,7 @@ export function useTonalAndFilterActions({
       });
 
       applyTonalToLayer(type, params, targetLayerId, targetMask);
+      return true;
     },
     [canRunImageOpOnTarget, applyTonalToLayer]
   );
@@ -528,6 +541,7 @@ export function useTonalAndFilterActions({
   const handleTonalCancel = useCallback(() => {
     const state = useUiStore.getState().tonalModalState;
     if (!state.isOpen) return;
+    levelsHistogramReqIdRef.current += 1;
     clearImageOpPreview();
     uiStoreActions.setTonalModalState({
       isOpen: false,
@@ -541,10 +555,10 @@ export function useTonalAndFilterActions({
     });
   }, []);
 
-  const handleApplyReverseGradient = useCallback(() => {
+  const handleApplyReverseGradient = useCallback((): boolean => {
     const targetMask = isMaskTargetOnActiveLayer();
     if (!canRunImageOpOnTarget(activeLayerId, targetMask)) {
-      return;
+      return false;
     }
     if (selection?.floating) {
       handleCommitFloatingSelection();
@@ -564,6 +578,7 @@ export function useTonalAndFilterActions({
         showToast(t('Inverted colors (Reverse Gradient)'));
       })
       .catch(() => {});
+    return true;
   }, [
     isMaskTargetOnActiveLayer,
     canRunImageOpOnTarget,

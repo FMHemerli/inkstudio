@@ -16,6 +16,7 @@ import {
   buildGradientMapLut,
 } from '../utils/toolConfigs';
 import { nativeLayerHistogram, type NativeLayerHistogram } from '../utils/nativeEngineBridge';
+import { documentStore } from '../utils/documentStore';
 import {
   ADJUSTMENT_LABELS,
   ADJUSTMENT_SLIDERS,
@@ -39,6 +40,8 @@ export interface AdjustmentModalProps {
    * only `initialType` is offered and the artwork stays visible for the live preview.
    */
   mode?: 'layer' | 'filter';
+  targetLayerId?: string;
+  targetMask?: boolean;
   onPreviewChange?: (data: AdjustmentLayerData | null, enabled: boolean) => void;
   histogramImageData?: ImageData | null;
 }
@@ -123,6 +126,8 @@ export const AdjustmentModal: React.FC<AdjustmentModalProps> = ({
   initialData,
   editingLayerId,
   mode = 'layer',
+  targetLayerId,
+  targetMask = false,
   onPreviewChange,
   histogramImageData: _histogramImageData,
 }) => {
@@ -246,9 +251,17 @@ export const AdjustmentModal: React.FC<AdjustmentModalProps> = ({
 
   const [nativeHist, setNativeHist] = useState<NativeLayerHistogram | null>(null);
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || activeTab !== 'curves') {
+      setNativeHist(null);
+      return;
+    }
     let cancelled = false;
-    void nativeLayerHistogram()
+    setNativeHist(null);
+    void nativeLayerHistogram(
+      targetLayerId ?? null,
+      documentStore.getActiveDocumentId(),
+      Boolean(targetMask)
+    )
       .then((h) => {
         if (!cancelled) setNativeHist(h);
       })
@@ -256,7 +269,7 @@ export const AdjustmentModal: React.FC<AdjustmentModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isOpen]);
+  }, [isOpen, activeTab, targetLayerId, targetMask]);
 
   // Native Rust layer histogram for Tone Curve / Levels background
   const histogramData = useMemo(() => {

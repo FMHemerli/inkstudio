@@ -1330,3 +1330,28 @@ export function applyLayerTreeDelta(
 
   return { nextLayers, nextActiveLayerId, removedLayerIds, addedLayers };
 }
+
+/**
+ * Shared guard for Layer Mask mutations in App.tsx.
+ * - `allowWhenLocked: false` (add/remove/apply/link): enforces effective lock + collab guard.
+ * - `allowWhenLocked: true` (enable/disable mask): skips lock check, still enforces collab guard.
+ */
+export function runGuardedLayerMaskAction(params: {
+  layers: ReadonlyArray<LayerItem>;
+  layerId: string;
+  allowWhenLocked?: boolean;
+  checkCollabLayerEdit: (layerId: string) => boolean;
+  showToast: (msg: string) => void;
+  action: () => void;
+}): boolean {
+  if (!params.allowWhenLocked) {
+    const lockReason = getEffectiveLockReason(params.layers, params.layerId);
+    if (lockReason) {
+      params.showToast(getLockToastMessage(lockReason));
+      return false;
+    }
+  }
+  if (!params.checkCollabLayerEdit(params.layerId)) return false;
+  params.action();
+  return true;
+}
