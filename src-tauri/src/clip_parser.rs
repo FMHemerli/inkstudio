@@ -5316,6 +5316,7 @@ impl SutVariantIndex {
 struct SelectedSutNodesAndVariants {
     node_name: Option<String>,
     node_uuid: Option<String>,
+    category: Option<&'static str>,
     variant_id: Option<i64>,
     dual_variant_id: Option<i64>,
     node_init_variant_id: Option<i64>,
@@ -5472,9 +5473,12 @@ fn select_sut_nodes_and_variants(
         .as_ref()
         .and_then(|v| get_opt_i64(v, &["VariantID", "_PW_ID"]));
 
+    let category = chosen_node.and_then(sut_brush_category);
+
     SelectedSutNodesAndVariants {
         node_name,
         node_uuid,
+        category,
         variant_id,
         dual_variant_id,
         node_init_variant_id,
@@ -5554,6 +5558,8 @@ pub struct SutExtractMeta {
     pub node_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub node_uuid: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub category: Option<&'static str>,
     pub variant_id: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub node_init_variant_id: Option<i64>,
@@ -5705,6 +5711,7 @@ pub fn extract_sut_sqlite_binary(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let meta = SutExtractMeta {
         node_name: selected.node_name,
         node_uuid: selected.node_uuid,
+        category: selected.category,
         variant_id: selected.variant_id,
         node_init_variant_id: selected.node_init_variant_id,
         variant_scalars,
@@ -5737,6 +5744,8 @@ pub struct SutGroupBrushMeta {
     pub node_init_variant_id: Option<i64>,
     /// False for fill, selection, text and other tools that the app leaves out.
     pub is_brush: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub category: Option<&'static str>,
     pub variant_scalars: HashMap<String, serde_json::Value>,
     pub variant_blobs: HashMap<String, SutVariantBlobRef>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -5858,6 +5867,11 @@ pub(crate) fn is_brush_node(node: &SqlRow) -> bool {
     get_case_insensitive_opt_i64(node, &["nodeoutputop"]).is_none_or(|op| (10..=14).contains(&op))
 }
 
+/// Clip Studio stores what a sub tool does as the input process of its node; 12 is an eraser.
+fn sut_brush_category(node: &SqlRow) -> Option<&'static str> {
+    (get_case_insensitive_opt_i64(node, &["nodeinputop"]) == Some(12)).then_some("eraser")
+}
+
 /// The variant of the dual brush of `all_variants[primary_idx]`.
 fn dual_variant_idx(
     all_variants: &[SqlRow],
@@ -5893,6 +5907,7 @@ pub(crate) fn write_sutg_wire(
         };
         brushes.push(SutGroupBrushMeta {
             is_brush: is_brush_node(node),
+            category: sut_brush_category(node),
             node_name: sut_node_name(node),
             node_uuid: format_node_uuid(node),
             variant_id: get_case_insensitive_opt_i64(node, NODE_VARIANT_ID_COLUMNS),
@@ -10110,5 +10125,42 @@ pub(crate) mod tests {
         assert!(max_tx >= 20, "expected tiles across full 6071px width, max_tx={}", max_tx);
         assert!(max_ty >= 30, "expected tiles across full 8598px height, max_ty={}", max_ty);
         assert!(black_pixels > 1000, "expected black ink pixels in monochrome layers");
+    }
+
+    #[test]
+    fn test_sut_eraser_category_from_input_process() {
+        // `None` stands for a file without the `NodeInputOp` column.
+        let cases = [
+            (Some("12"), Some("eraser")),
+            (Some("11"), None),
+            (Some("10"), None),
+            (Some("NULL"), None),
+            (None, None),
+        ];
+        for (op, expected) in cases {
+            let conn = Connection::open_in_memory().unwrap();
+            let column = if op.is_some() { ", NodeInputOp INTEGER" } else { "" };
+            let value = op.map(|op| format!(", {op}")).unwrap_or_default();
+            conn.execute_batch(&format!(
+                "
+                CREATE TABLE Node (
+                    _PW_ID INTEGER PRIMARY KEY, NodeName TEXT, NodeVariantId INTEGER{column}
+                );
+                CREATE TABLE Variant (_PW_ID INTEGER PRIMARY KEY, VariantID INTEGER);
+                INSERT INTO Node VALUES (1, 'Tool', 10{value});
+                INSERT INTO Variant VALUES (1, 10);
+                "
+            ))
+            .unwrap();
+            let bytes = conn.serialize(DatabaseName::Main).unwrap().to_vec();
+            let meta = |wire: Vec<u8>| -> serde_json::Value {
+                let meta_len = u32::from_le_bytes(wire[4..8].try_into().unwrap()) as usize;
+                serde_json::from_slice(&wire[8..8 + meta_len]).unwrap()
+            };
+            let sut = meta(extract_sut_sqlite_binary(&bytes).unwrap());
+            let sutg = meta(extract_sutg_sqlite_binary(&bytes).unwrap());
+            assert_eq!(sut["category"].as_str(), expected, ".sut {op:?}");
+            assert_eq!(sutg["brushes"][0]["category"].as_str(), expected, ".sutg {op:?}");
+        }
     }
 }
