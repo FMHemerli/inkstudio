@@ -1,6 +1,7 @@
 import { BrushPresetId } from '../types/editor';
 import { AppearanceConfig } from '../types/appearance';
 import {
+  DockColumn,
   BOTTOM_DOCK_COL_ID,
   BuiltInWorkspacePresetId,
   CommandActionId,
@@ -54,6 +55,7 @@ import {
   getPresetLayout,
   loadWorkspaceState,
   mergePanelIntoFloatingInLayout,
+  clampFloatingRect,
   mirrorWorkspaceLayout,
   moveFloatingPanelInLayout,
   movePanelInLayout,
@@ -83,6 +85,7 @@ import {
   isDockPanelOnScreen,
   resolveDockedRestoreTarget,
 } from '../utils/dockPanelToggle';
+import { useProjectStore } from './useProjectStore';
 import { createStore } from './createStore';
 import { t } from '../i18n';
 import { uiStoreActions, useUiStore } from './useUiStore';
@@ -185,6 +188,66 @@ function persistCurrentWorkspace(): void {
   saveWorkspaceState(payload);
 }
 
+/**
+ * Keeps the page list of an open project on screen when another layout takes over. `isMirrored`:
+ * the new layout is for the other hand.
+ */
+function withPagesPanel(
+  current: WorkspaceLayout,
+  next: WorkspaceLayout,
+  isMirrored = false
+): WorkspaceLayout {
+  if (!useProjectStore.getState().project) return next;
+  if (findPanelLocation(next, 'pages') || findFloatingPanelLocation(next, 'pages')) return next;
+
+  const prev = isMirrored ? mirrorWorkspaceLayout(current) : current;
+  const floating = prev.floatingPanels?.find((f) => f.panelIds.includes('pages'));
+  if (floating) {
+    const others = next.floatingPanels ?? [];
+    const isTaken = others.some((f) => f.id === floating.id);
+    let { id } = floating;
+    while (others.some((f) => f.id === id)) id += '-pages';
+    // Not exactly on the window it was in
+    const offset = isTaken ? 24 : 0;
+    const { width, height } = floating;
+    const own = {
+      ...floating,
+      ...clampFloatingRect(floating.x + offset, floating.y + offset, width, height, ['pages']),
+      id,
+      panelIds: ['pages' as const],
+      activePanelId: 'pages' as const,
+      zIndex: Math.max(0, ...others.map((f) => f.zIndex)) + 1,
+    };
+    return { ...next, floatingPanels: [...others, own] };
+  }
+  const loc = findPanelLocation(prev, 'pages');
+  if (!loc) return next;
+  const moved = movePanelInLayout(next, 'pages', { side: loc.side });
+
+  // A place of its own keeps its size
+  if (loc.side === 'bottom') {
+    const isOwn = prev.bottomDock?.cells.every((c) => c.panelIds.every((id) => id === 'pages'));
+    if (!prev.bottomDock || !moved.bottomDock) return moved;
+    // Closed only if the page list was not in sight before either
+    const collapsed = prev.bottomDock.collapsed && (next.bottomDock?.collapsed ?? true);
+    const { height } = isOwn && !next.bottomDock ? prev.bottomDock : moved.bottomDock;
+    return { ...moved, bottomDock: { ...moved.bottomDock, height, collapsed } };
+  }
+  const own = [...prev.leftDocks, ...prev.rightDocks].find((c) => c.id === loc.colId);
+  const colId = findPanelLocation(moved, 'pages')?.colId;
+  if (!own || !colId || !own.groups.every((g) => g.panelIds.every((id) => id === 'pages'))) {
+    return moved;
+  }
+  const resized = resizeColumnInLayout(moved, colId, own.width);
+  const withState = (columns: DockColumn[]) =>
+    columns.map((c) => (c.id === colId ? { ...c, collapsed: own.collapsed } : c));
+  return {
+    ...resized,
+    leftDocks: withState(resized.leftDocks),
+    rightDocks: withState(resized.rightDocks),
+  };
+}
+
 let savedWorkspaceSeq = 1;
 function makeSavedWorkspaceId(): string {
   savedWorkspaceSeq += 1;
@@ -201,8 +264,10 @@ export const workspaceStoreActions = {
       preset === 'custom'
         ? cloneLayout(prev.savedCustomLayout ?? prev.layout)
         : getPresetLayout(preset);
-    const nextLayout =
-      preset !== 'custom' && prev.leftHandedMode ? mirrorWorkspaceLayout(rawLayout) : rawLayout;
+    const nextLayout = withPagesPanel(
+      prev.layout,
+      preset !== 'custom' && prev.leftHandedMode ? mirrorWorkspaceLayout(rawLayout) : rawLayout
+    );
     const nextShowToolOptionsBar =
       preset === 'custom' ? prev.showToolOptionsBar : getPresetDefaultToolOptionsBar(preset);
 
@@ -222,7 +287,11 @@ export const workspaceStoreActions = {
     const prev = useWorkspaceStore.getState();
     const basePreset: BuiltInWorkspacePresetId =
       prev.activePreset === 'custom' ? 'default-illustration' : prev.activePreset;
-    const nextLayout = getPresetLayout(basePreset);
+    const nextLayout = withPagesPanel(
+      prev.layout,
+      getPresetLayout(basePreset),
+      prev.leftHandedMode
+    );
     useWorkspaceStore.setState({
       activePreset: basePreset,
       activeSavedWorkspaceId: null,
@@ -324,7 +393,11 @@ export const workspaceStoreActions = {
     const profile = prev.savedWorkspaces.find((ws) => ws.id === id);
     if (!profile) return null;
 
-    const nextLayout = cloneLayout(profile.layout);
+    const nextLayout = withPagesPanel(
+      prev.layout,
+      cloneLayout(profile.layout),
+      prev.leftHandedMode !== profile.leftHandedMode
+    );
     useWorkspaceStore.setState({
       activePreset: 'custom',
       activeSavedWorkspaceId: profile.id,
