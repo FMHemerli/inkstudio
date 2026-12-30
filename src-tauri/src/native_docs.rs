@@ -393,6 +393,10 @@ pub fn hydrate_assembled_document(
                 meta.layer_type = LayerType::Text;
                 meta.text_data = al.text_data.clone();
             }
+            if al.adjustment_data.is_some() {
+                meta.layer_type = LayerType::Adjustment;
+                meta.adjustment_data = al.adjustment_data.clone();
+            }
             meta.visible = al.visible;
             meta.opacity = al.opacity.clamp(0.0, 1.0);
             meta.blend_mode = parse_blend_mode_str(&al.blend_mode);
@@ -3202,6 +3206,7 @@ mod tests {
                 tone: None,
                 color_label: None,
                 is_reference: false,
+                adjustment_data: None,
             }],
         };
 
@@ -3322,6 +3327,7 @@ mod tests {
                 tone: None,
                 color_label: None,
                 is_reference: false,
+                adjustment_data: None,
             }],
         };
 
@@ -3370,6 +3376,7 @@ mod tests {
             tone: None,
             color_label: None,
             is_reference: false,
+            adjustment_data: None,
         };
         let parsed = ParsedDocumentAssembled {
             width: 64,
@@ -3452,6 +3459,7 @@ mod tests {
                     tone: None,
                     color_label: None,
                     is_reference: false,
+                    adjustment_data: None,
                 },
                 AssembledLayer {
                     id: "csp-mono".to_string(),
@@ -3483,6 +3491,7 @@ mod tests {
                     tone: None,
                     color_label: None,
                     is_reference: false,
+                    adjustment_data: None,
                 },
             ],
         };
