@@ -2390,4 +2390,48 @@ describe('UI & GlobalShortcutListener Integration for Custom Groups, SubTool Sho
     expect(onAssign).toHaveBeenCalledWith(cmdId, 'Q');
     expect(onClose).toHaveBeenCalledTimes(1);
   });
+
+  // Only the keys are under test, so the listener gets inert props
+  const keyListener = () => {
+    const idle = { current: false };
+    const props = new Proxy(
+      { hasOpenDocument: true, layers: [], activeLayerId: '', isSpaceDown: false, isHostModalOpen: false },
+      {
+        get: (target, key: string) =>
+          key in target ? target[key as keyof typeof target] : key.startsWith('is') ? idle : () => {},
+        ownKeys: (target) => [
+          ...Object.keys(target),
+          ...['isDrawingRef', 'isSelectionPenDrawingRef', 'isPipetteSamplingRef', 'showToast'],
+        ],
+        getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }),
+      }
+    );
+    return <GlobalShortcutListener {...(props as unknown as import('react').ComponentProps<typeof GlobalShortcutListener>)} />;
+  };
+
+  it.each([
+    ['tool', 'b', 'KeyB'],
+    ['sub tool', '7', 'Digit7'],
+  ])('keeps a quick tap on a %s key whose keyup arrives late, and reverts a real hold', (_kind, key, code) => {
+    uiStoreActions.updateAppSettings({
+      ...DEFAULT_APP_SETTINGS,
+      shortcuts: { [getSubToolCommandId('hard-round')]: '7' },
+    });
+    act(() => {
+      root = createRoot(dom.container as unknown as Element);
+      root.render(keyListener());
+    });
+    const press = (upAt: number) => {
+      toolStoreActions.selectTool('eraser');
+      const clock = vi.spyOn(performance, 'now').mockReturnValue(0);
+      act(() => void dom.dispatchKeyDown({ key, code, timeStamp: 0 }));
+      expect(useToolStore.getState().tool).toBe('brush');
+      clock.mockReturnValue(900);
+      act(() => void dom.dispatchKeyUp({ key, code, timeStamp: upAt }));
+      clock.mockRestore();
+      return useToolStore.getState().tool;
+    };
+    expect(press(80)).toBe('brush');
+    expect(press(600)).toBe('eraser');
+  });
 });
