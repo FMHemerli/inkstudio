@@ -54,6 +54,7 @@ vi.mock('../vectorLayerRenderer', async (importOriginal) => ({
 
 import { computeMoveOffset, useMoveTool } from '../../hooks/drawing/useMoveTool';
 import { startLayerMoveDrag, whenLayerMoveIsDone } from '../layerMoveDrag';
+import { documentStoreActions } from '../../stores';
 
 const layer = (over: Partial<LayerItem> = {}) =>
   ({ id: 'ink', name: 'ink', type: 'raster', visible: true, locked: false, parentId: null, ...over }) as LayerItem;
@@ -91,6 +92,7 @@ describe('Move tool', () => {
     engine.calls = [];
     engine.isEmpty = false;
     drawnText.bounds = null;
+    documentStoreActions.setActiveEditTarget('layer');
   });
 
   it('moves the whole layer by whole pixels in one step', async () => {
@@ -144,6 +146,74 @@ describe('Move tool', () => {
     await scaled.drag(5, 6);
     expect(names()).toEqual(['begin', 'update', 'commit']);
     expect(scaled.upsertTextLayer).not.toHaveBeenCalled();
+  });
+
+  it('targets the layer mask when activeEditTarget is mask, even with an active selection', async () => {
+    documentStoreActions.setActiveEditTarget('mask');
+    const masked = layer({ hasMask: true, maskEnabled: true, maskLinked: false });
+    const selection = { type: 'rect', bounds: { x: 10, y: 20, width: 30, height: 40 } } as CanvasSelection;
+    await setup(masked, selection).drag(12, -8);
+    expect(names()).toEqual(['begin', 'update', 'commit']);
+    expect(engine.calls[0]).toEqual(['begin', 'affine', ['ink'], true, true]);
+    expect(engine.calls[1][1]).toMatchObject({ affine: { x: 22, y: 12, width: 30, height: 40 } });
+  });
+
+  it('blocks moving a disabled layer mask with a toast', async () => {
+    documentStoreActions.setActiveEditTarget('mask');
+    const disabledMask = layer({ hasMask: true, maskEnabled: false, maskLinked: false });
+    const res = setup(disabledMask);
+    await res.drag(20, 10);
+    expect(engine.calls).toEqual([]);
+    expect(res.showToast).toHaveBeenCalledWith('Layer mask is disabled');
+  });
+
+  it('preserves mask alignment on text layers: commits mask drags and linked-mask drags, redraws unlinked text in layer mode', async () => {
+    drawnText.bounds = { x: 10, y: 20, width: 30, height: 40 };
+
+    // 1. Direct drag on unlinked mask of a text layer commits transform on the mask without moving textData
+    documentStoreActions.setActiveEditTarget('mask');
+    const unlinkedText = layer({
+      id: 't',
+      name: 'My title',
+      type: 'text',
+      hasMask: true,
+      maskEnabled: true,
+      maskLinked: false,
+      textData: { text: 'Hi', x: 1, y: 2 } as never,
+    });
+    const maskDrag = setup(unlinkedText);
+    await maskDrag.drag(5, 6);
+    expect(names()).toEqual(['begin', 'update', 'commit']);
+    expect(engine.calls[0]).toEqual(['begin', 'affine', ['t'], true, true]);
+    expect(maskDrag.upsertTextLayer).not.toHaveBeenCalled();
+
+    // 2. Dragging a text layer with a linked mask commits via nativeTransformCommit so mask moves atomically
+    engine.calls = [];
+    documentStoreActions.setActiveEditTarget('layer');
+    const linkedText = layer({
+      id: 't',
+      name: 'My title',
+      type: 'text',
+      hasMask: true,
+      maskEnabled: true,
+      maskLinked: true,
+      textData: { text: 'Hi', x: 1, y: 2 } as never,
+    });
+    const linkedDrag = setup(linkedText);
+    await linkedDrag.drag(5, 6);
+    expect(names()).toEqual(['begin', 'update', 'commit']);
+    expect(linkedDrag.upsertTextLayer).not.toHaveBeenCalled();
+
+    // 3. Dragging a text layer with an unlinked mask in layer mode still redraws editable text
+    engine.calls = [];
+    const unlinkedLayerDrag = setup(unlinkedText);
+    await unlinkedLayerDrag.drag(5, 6);
+    expect(names()).toEqual(['begin', 'update', 'cancel', 'update']);
+    expect(unlinkedLayerDrag.upsertTextLayer).toHaveBeenCalledWith(
+      { text: 'Hi', x: 6, y: 8 },
+      't',
+      'My title'
+    );
   });
 });
 

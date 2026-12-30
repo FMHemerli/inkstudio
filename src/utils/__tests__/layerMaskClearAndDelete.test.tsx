@@ -1250,12 +1250,14 @@ describe('Layer Mask Clear & Delete targeting', () => {
     expect(isToolDisabledOnActiveTarget({ tool: 'gradient', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
     expect(isToolDisabledOnActiveTarget({ tool: 'shape', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
     expect(isToolDisabledOnActiveTarget({ tool: 'pen', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
+    expect(isToolDisabledOnActiveTarget({ tool: 'move', activeLayer: disabledMask, isMaskMode: true })).toBe(true);
 
-    // Enabled mask allows Fill, Gradient, Shape, and Bézier Pen
+    // Enabled mask allows Fill, Gradient, Shape, Bézier Pen, and Move
     expect(isToolDisabledOnActiveTarget({ tool: 'fill', activeLayer: enabledMask, isMaskMode: true })).toBe(false);
     expect(isToolDisabledOnActiveTarget({ tool: 'gradient', activeLayer: enabledMask, isMaskMode: true })).toBe(false);
     expect(isToolDisabledOnActiveTarget({ tool: 'shape', activeLayer: enabledMask, isMaskMode: true })).toBe(false);
     expect(isToolDisabledOnActiveTarget({ tool: 'pen', activeLayer: enabledMask, isMaskMode: true })).toBe(false);
+    expect(isToolDisabledOnActiveTarget({ tool: 'move', activeLayer: enabledMask, isMaskMode: true })).toBe(false);
 
     // Selection, pipette, enabled mask, and layer mode are not blocked
     expect(isToolDisabledOnActiveTarget({ tool: 'pipette', activeLayer: disabledMask, isMaskMode: true })).toBe(false);

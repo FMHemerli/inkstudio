@@ -475,8 +475,8 @@ export interface CursorStyleParams {
 /**
  * Returns true when the active drawing tool cannot operate on the current edit target:
  * - Retouch and Easy Fill are unconditionally blocked on any Layer Mask.
- * - Brush, Decoration, Eraser, Liquify, Fill (all methods), Gradient, Shape, and Bézier Pen
- *   are blocked on a disabled Layer Mask.
+ * - Brush, Decoration, Eraser, Liquify, Fill (all methods), Gradient, Shape, Bézier Pen,
+ *   and Move are blocked on a disabled Layer Mask.
  */
 export function isToolDisabledOnActiveTarget(params: {
   tool: ToolType;
@@ -497,7 +497,8 @@ export function isToolDisabledOnActiveTarget(params: {
         tool === 'fill' ||
         tool === 'gradient' ||
         tool === 'shape' ||
-        tool === 'pen'
+        tool === 'pen' ||
+        tool === 'move'
       ) {
         return true;
       }
