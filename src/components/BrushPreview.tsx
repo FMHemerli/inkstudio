@@ -419,6 +419,7 @@ export const BrushPreview: React.FC<BrushPreviewProps> = React.memo(({
         tipNoise: settings?.tipNoise,
         krita: settings?.krita,
         procreate: settings?.procreate,
+        mypaint: settings?.mypaint,
         antiAlias: settings?.antiAlias,
         pressureCurve: settings?.pressureCurve,
         pressureCurveGamma: settings?.pressureCurveGamma,

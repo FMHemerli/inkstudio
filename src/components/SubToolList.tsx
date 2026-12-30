@@ -3291,7 +3291,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
                   pendingImportTargetGroupRef.current = null;
                   sutInputRef.current?.click();
                 }}
-                title={t('Import Brush (.inkb, .sut, .sutg, .abr, .kpp, .bundle, .gbr, .gih, .brush, .brushset, .mokobrushes)')}
+                title={t('Import Brush (.inkb, .sut, .sutg, .abr, .kpp, .bundle, .gbr, .gih, .brush, .brushset, .mokobrushes, .myb, .tpl)')}
                 icon={<FolderDown className="w-2.5 h-2.5" />}
               />
               <IconButton
@@ -3657,7 +3657,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
           type="file"
           ref={sutInputRef}
           data-testid="subtool-import-file-input"
-          accept=".inkb,.sut,.sutg,.abr,.kpp,.bundle,.gbr,.gih,.brush,.brushset,.mokobrushes"
+          accept=".inkb,.sut,.sutg,.abr,.kpp,.bundle,.gbr,.gih,.brush,.brushset,.mokobrushes,.myb,.tpl"
           multiple
           className="hidden"
           onChange={(e) => {
@@ -3714,7 +3714,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
           {isDraggingFileOver && (
             <div className="absolute inset-1 bg-ui-elevated/95 border border-ui-accent-border rounded-ui-sm flex flex-col items-center justify-center p-2 text-center z-30 pointer-events-none">
               <FolderDown className="w-4 h-4 text-ui-accent mb-1" />
-              <span className="text-[10px] text-ui-primary">{t('Drop .inkb / .sut / .sutg / .abr / .kpp / .bundle / .gbr / .gih / .brush / .brushset / .mokobrushes')}</span>
+              <span className="text-[10px] text-ui-primary">{t('Drop .inkb / .sut / .sutg / .abr / .kpp / .bundle / .gbr / .gih / .brush / .brushset / .mokobrushes / .myb / .tpl')}</span>
             </div>
           )}
 
@@ -3748,7 +3748,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
                 data-testid="subtool-decoration-empty-state"
                 className="px-2 py-4 text-[10px] text-ui-muted text-center border border-dashed border-ui-default rounded-ui-sm"
               >
-                {t('No decoration brushes. Import (.inkb / .sut / .sutg / .abr / .kpp / .bundle / .gbr / .gih / .brush / .brushset / .mokobrushes) or click New to add one.')}
+                {t('No decoration brushes. Import (.inkb / .sut / .sutg / .abr / .kpp / .bundle / .gbr / .gih / .brush / .brushset / .mokobrushes / .myb / .tpl) or click New to add one.')}
               </div>
             )}
 
@@ -3851,7 +3851,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
                 data-testid="subtool-brush-empty-state"
                 className="px-2 py-4 text-[10px] text-ui-muted text-center border border-dashed border-ui-default rounded-ui-sm space-y-2"
               >
-                <div>{t('No brushes available. Import (.inkb / .sut / .sutg / .abr / .kpp / .bundle / .gbr / .gih / .brush / .brushset / .mokobrushes), click New, or restore default brushes.')}</div>
+                <div>{t('No brushes available. Import (.inkb / .sut / .sutg / .abr / .kpp / .bundle / .gbr / .gih / .brush / .brushset / .mokobrushes / .myb / .tpl), click New, or restore default brushes.')}</div>
                 {deletedBuiltinIds.length > 0 && (
                   <button
                     type="button"
@@ -4517,7 +4517,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
                   pendingImportTargetGroupRef.current = grp;
                   sutInputRef.current?.click();
                 }}
-                title={t('Import Brush (.inkb, .sut, .sutg, .abr, .kpp, .bundle, .gbr, .gih, .brush, .brushset, .mokobrushes)')}
+                title={t('Import Brush (.inkb, .sut, .sutg, .abr, .kpp, .bundle, .gbr, .gih, .brush, .brushset, .mokobrushes, .myb, .tpl)')}
                 className="w-full flex items-center gap-1.5 px-2 py-1 rounded-ui-sm hover:bg-ui-control-hover cursor-pointer text-left"
               >
                 <FolderDown className="w-3 h-3 text-ui-accent shrink-0" />

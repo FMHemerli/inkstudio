@@ -32,6 +32,7 @@ pub mod history;
 pub mod hit_test;
 pub mod io;
 pub mod krita;
+pub mod mypaint;
 pub mod procreate;
 pub mod memory;
 pub mod natural_paint;

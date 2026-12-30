@@ -1145,6 +1145,7 @@ export async function prepareBrushSettingsForCsp(
     tipNoise: brush.tipNoise,
     krita: brush.krita,
     procreate: brush.procreate,
+    mypaint: brush.mypaint,
     blendTipsMode: brush.blendTipsMode,
     brushCombineMode: brush.brushCombineMode,
     opacity: brush.opacity,

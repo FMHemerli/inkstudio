@@ -17,7 +17,7 @@ import { ABR_IMPORT_WARNINGS } from './cspImportWarnings';
 import { bytesToDataUrl } from './sutParser';
 
 /**
- * Photoshop brushes (`.abr`). The numbers follow what Photoshop paints: its renders were measured
+ * Photoshop brushes (`.abr`) and tool presets (`.tpl`). The numbers follow what Photoshop paints: its renders were measured
  * and the engine repeats that math for brushes with `photoshopRules`.
  */
 export const ABR_EXTENSION = '.abr';
@@ -33,6 +33,7 @@ export interface AbrBrushGroup {
   groupName: string;
   brushes: CspBrush[];
   skippedCount: number;
+  notes?: string[];
 }
 
 const obj = (v: AbrValue): AbrDescriptor | undefined =>
@@ -784,7 +785,7 @@ function loadersFor(file: AbrFile): { loadTip: LoadTip; loadPaper: LoadPaper } {
   };
 }
 
-/** Reads every brush of an `.abr` file, grouped the way Photoshop grouped them. */
+/** Reads every brush of an `.abr` or `.tpl` file, grouped the way Photoshop grouped them. */
 export async function parseAbrFile(
   fileBuffer: ArrayBuffer | Uint8Array,
   fileName = `Brushes${ABR_EXTENSION}`
@@ -796,10 +797,15 @@ export async function parseAbrFile(
   } catch (error) {
     console.warn('[abr]', error);
   }
-  if (!file) throw new Error(t('This is not a Photoshop brush file.'));
+  const isToolFile = /\.tpl$/i.test(fileName);
+  if (!file) {
+    throw new Error(
+      isToolFile ? t('This .tpl file does not hold Photoshop tool presets.') : t('This is not a Photoshop brush file.')
+    );
+  }
 
   const { loadTip, loadPaper } = loadersFor(file);
-  const fallbackName = fileName.replace(/\.abr$/i, '').trim() || 'Photoshop';
+  const fallbackName = fileName.replace(/\.(abr|tpl)$/i, '').trim() || 'Photoshop';
   const groups = new Map<string, AbrBrushGroup>();
   const groupOf = (name: string): AbrBrushGroup => {
     let group = groups.get(name);
@@ -818,5 +824,12 @@ export async function parseAbrFile(
     }
   }
   if (file.skippedCount > 0) groupOf(fallbackName).skippedCount += file.skippedCount;
+  const otherTools = [...new Set((file.otherTools ?? []).map(nameOf).filter(Boolean))];
+  if (file.otherTools?.length) {
+    const group = groupOf(fallbackName);
+    group.skippedCount += file.otherTools.length;
+    const names = otherTools.slice(0, 3).join(', ') + (otherTools.length > 3 ? '…' : '');
+    group.notes = [t('Only brushes can be imported from tool presets, these are other tools: {names}.', { names })];
+  }
   return [...groups.values()];
 }

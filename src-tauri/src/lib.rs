@@ -8,6 +8,9 @@ mod deep_link;
 mod doc_wire;
 mod file_open;
 mod gpu_guard;
+mod import;
+#[doc(hidden)]
+pub use import::check as import_check;
 #[cfg(target_os = "linux")]
 mod linux_input;
 /// The Linux input mapping rules are pure: macOS input uses them too, and their unit tests also
@@ -190,8 +193,10 @@ fn legacy_sanitize_id(raw: &str) -> String {
 }
 
 const ALLOWED_DOCUMENT_EXTS: &[&str] = &[
-    "ink", "inkb", "psd", "psb", "clip", "csp", "lip", "sut", "sutg", "abr", "kpp", "bundle", "gbr", "gih", "brush", "brushset", "png", "jpg", "jpeg", "webp",
+    "ink", "inkb", "psd", "psb", "clip", "csp", "lip", "sut", "sutg", "abr", "tpl", "myb", "kpp", "bundle", "gbr", "gih", "brush", "brushset", "mokobrushes", "png", "jpg", "jpeg", "webp",
     "bmp", "gif", "svg", "avif", "ico", "tif", "tiff", "glb", "gltf", "obj", "fbx", "cls", "json",
+    "kra", "krz", "ora", "procreate", "xcf", "sai", "sai2", "heic", "heif", "hif", "swatches", "aco", "ase", "gpl", "kpl", "act",
+    "bvh", "jsmp",
     "inkproj", "cmc", "sora", // .sora: read-only legacy migrator
 ];
 
@@ -200,6 +205,7 @@ const DIRECT_SAVE_ALLOWED_EXTS: &[&str] =
 
 const DELETE_ALLOWED_EXTS: &[&str] = &[
     "ink", "psd", "psb", "clip", "csp", "png", "jpg", "jpeg", "webp", "bmp", "gif", "svg",
+    "kra", "krz", "ora", "procreate", "xcf", "sai", "sai2", "heic", "heif", "hif", "avif", "tif", "tiff",
 ];
 
 const MAX_READ_FILE_BYTES: u64 = 512 * 1024 * 1024; // 512 MB ceiling

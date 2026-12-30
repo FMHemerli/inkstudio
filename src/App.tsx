@@ -1,4 +1,6 @@
 import { whenStageReady } from './utils/stage3D';
+import { importPoseFile } from './utils/importPose';
+import { isPoseFileName } from './utils/openableFiles';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AnimationTimeline,
@@ -3265,6 +3267,7 @@ export function App() {
 
   const handleImportDropped3DModelFile = useCallback(
     (file: File) => {
+      if (isPoseFileName(file.name)) return importPoseFile(file);
       whenStageReady(() => scene3DBridge.loadFile?.(file));
       showToast(t('Imported 3D model "{name}"', { name: file.name }));
     },
@@ -3276,6 +3279,7 @@ export function App() {
     is3DModeActive: is3DLayerOpen,
     importImageFileAsLayer: layerMgr.importImageFileAsLayer,
     import3DModelFile: handleImportDropped3DModelFile,
+    openPaths: docLifecycle.handleOpenFilePaths,
     onImageImported: selectionTools.handleStartTransformLayer,
     onMarkDirty: handleMarkActiveDocumentDirty,
     showToast,

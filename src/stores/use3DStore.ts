@@ -13,6 +13,7 @@ import type { TrackedHand } from '../utils/handTracking';
 import type { Preset3DChoice, Preset3DData } from '../utils/presets3D';
 import { DEFAULT_CAMERA_VIEW, type Camera3DView } from '../utils/camera3D';
 import type { Primitive3DType } from '../utils/primitives3D';
+import type { PoseImport } from '../utils/poseImport';
 import { LTConversionSettings } from '../types/editor';
 
 export interface Model3DTransformState {
@@ -348,6 +349,8 @@ export interface Load3DModelOptions {
   copyOf?: Object3DSnapshot;
   /** Saved pose, body, face, or whole model to give the new model */
   preset?: Preset3DData;
+  /** Pose from a file for the new model */
+  pose?: { source: PoseImport; frame: number };
 }
 
 export interface Scene3DCommandBridge {
@@ -364,6 +367,8 @@ export interface Scene3DCommandBridge {
   capturePreset?: (choice: Preset3DChoice) => { data: Preset3DData; thumbnail: string } | null;
   /** False if no model on the stage can take the preset: the selected one, or the one under `dropAt` */
   applyPreset?: (data: Preset3DData, dropAt?: Load3DModelOptions['dropAt']) => boolean;
+  /** Poses the selected figure, or another one on the stage. False if there is none to pose. */
+  applyPoseImport?: (pose: PoseImport, frame: number) => boolean;
   applyNumericTransform?: (next: Model3DTransformState) => void;
   applyTransformDelta?: (mode: Tool3DMode, dx: number, dy: number, snap?: boolean) => void;
   rotateModelYaw?: (degrees: number) => void;

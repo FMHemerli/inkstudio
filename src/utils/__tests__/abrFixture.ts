@@ -112,6 +112,22 @@ export function writeAbr(fixture: AbrFixture): Uint8Array {
   ]);
 }
 
+/** A tool preset file (`.tpl`) with its tools as name and descriptor. */
+export function writeTpl(
+  tools: Array<[string, AbrDescriptor]>,
+  tips: Record<string, GrayImage> = {},
+  patterns: Record<string, GrayImage> = {}
+): Uint8Array {
+  return Uint8Array.from([
+    ...ascii('8BTP'),
+    ...u32(3),
+    ...u32(3),
+    ...section('tppa', join(Object.entries(patterns).map(([id, p]) => pattern(id, id, p)))),
+    ...section('tpbr', join(Object.entries(tips).map(([id, t]) => tip(id, t, false)))),
+    ...section('tptp', join([u32(tools.length), ...tools.map(([name, d]) => join([text(name), u32(16), descriptor(d)]))])),
+  ]);
+}
+
 /** A Photoshop 7 file with one round and one sampled brush. */
 export function writeOldAbr(image: GrayImage, name: string): Uint8Array {
   const round = join([u32(0), u16(30), u16(40), u16(50), u16(20), u16(75)]);

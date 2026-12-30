@@ -39,6 +39,7 @@ import {
 import { saveFileWithDialog } from './fileSaveDialog';
 import { normalizeDualBrushCompositeMode } from './dualBrushConfig';
 import { sanitizeKritaSpec } from './kritaSpec';
+import { sanitizeMyPaintSpec } from './mypaintSpec';
 import { sanitizeProcreateSpec } from './procreateSpec';
 import { subToolGroupStoreActions, toolStoreActions, useSubToolGroupStore } from '../stores';
 import { isDecorationCustomGroup } from './subToolGroups';
@@ -671,6 +672,7 @@ export function buildExportableBrush(
     tipNoise: merged.tipNoise,
     krita: merged.krita,
     procreate: merged.procreate,
+    mypaint: merged.mypaint,
     blendTipsMode: merged.blendTipsMode,
     brushCombineMode: merged.brushCombineMode,
     sizeSensor: merged.sizeSensor,
@@ -942,6 +944,7 @@ export function parseInkbFile(buffer: ArrayBuffer, fileName: string = 'Brush.ink
     tipNoise: optBool(b.tipNoise),
     krita: sanitizeKritaSpec(b.krita, sanitizeDataUrl),
     procreate: sanitizeProcreateSpec(b.procreate, sanitizeDataUrl),
+    mypaint: sanitizeMyPaintSpec(b.mypaint),
     blendTipsMode:
       typeof b.blendTipsMode === 'string' &&
       VALID_BLEND_TIPS.has(b.blendTipsMode as CspBlendTipsMode)
@@ -1119,19 +1122,21 @@ export function isSupportedBrushFileName(fileName: string): boolean {
   return lower.endsWith(INKB_EXTENSION) || lower.endsWith('.sut') || isBrushPackFileName(lower);
 }
 
-/** Clip Studio tool groups (`.sutg`), Photoshop, Krita, Procreate and Moko files hold many brushes: use `importBrushPack`. */
+/** Clip Studio tool groups (`.sutg`), Photoshop, Krita, Procreate, MyPaint and Moko files hold many brushes: use `importBrushPack`. */
 export function isBrushPackFileName(fileName: string): boolean {
-  return /\.(sutg|abr|kpp|bundle|gbr|gih|brush|brushset|mokobrushes)$/i.test(fileName);
+  return /\.(sutg|abr|tpl|myb|kpp|bundle|gbr|gih|brush|brushset|mokobrushes)$/i.test(fileName);
 }
 
 const isProcreateFileName = (name: string): boolean => /\.(brush|brushset)$/i.test(name);
 const KRITA_FILE_RE = /\.(kpp|bundle|gbr|gih)$/i;
+const MYPAINT_FILE_RE = /\.myb$/i;
 
-/** Files picked at once, by import: Krita presets go together with their tips, the rest alone. */
+/** Files picked at once, by import: Krita presets go together with their tips, MyPaint brushes with each other, the rest alone. */
 export function brushImportBatches(files: File[]): File[][] {
-  const krita = files.filter((f) => KRITA_FILE_RE.test(f.name));
-  const rest = files.filter((f) => !KRITA_FILE_RE.test(f.name)).map((f) => [f]);
-  return krita.length > 0 ? [...rest, krita] : rest;
+  const together = [KRITA_FILE_RE, MYPAINT_FILE_RE];
+  const rest = files.filter((f) => !together.some((re) => re.test(f.name))).map((f) => [f]);
+  const groups = together.map((re) => files.filter((f) => re.test(f.name)));
+  return [...rest, ...groups.filter((g) => g.length > 0)];
 }
 
 export interface BrushPackImportResult {
@@ -1151,7 +1156,7 @@ function shortNotes(notes: string[]): string {
 }
 
 /**
- * Imports every brush of a `.sutg`, `.abr`, Krita, Procreate or `.mokobrushes` pack into sub tool groups named after its own
+ * Imports every brush of a `.sutg`, `.abr`, `.tpl`, Krita, Procreate, MyPaint or `.mokobrushes` pack into sub tool groups named after its own
  * and selects the first one. Importing a pack again replaces its brushes instead of duplicating
  * them; brushes outside those groups are never touched, even when they share a name.
  * `together`: all files of the same batch (see `brushImportBatches`).
@@ -1159,17 +1164,19 @@ function shortNotes(notes: string[]): string {
 export async function importBrushPack(file: File, together: File[] = [file]): Promise<BrushPackImportResult> {
   const bytes = await file.arrayBuffer();
   const lower = file.name.toLowerCase();
+  const readAll = () =>
+    Promise.all(together.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) })));
   const parsed = lower.endsWith('.sutg')
     ? [await (await import('./sutParser')).parseSutgFile(bytes, file.name)]
-    : lower.endsWith('.abr')
+    : /\.(abr|tpl)$/.test(lower)
       ? await (await import('./abrParser')).parseAbrFile(bytes, file.name)
       : KRITA_FILE_RE.test(lower)
-        ? await (await import('./kritaParser')).parseKritaFiles(
-            await Promise.all(together.map(async (f) => ({ name: f.name, bytes: new Uint8Array(await f.arrayBuffer()) })))
-          )
+        ? await (await import('./kritaParser')).parseKritaFiles(await readAll())
         : isProcreateFileName(lower)
           ? await (await import('./procreateParser')).parseProcreateFile(new Uint8Array(bytes), file.name)
-          : (await import('./mokoParser')).parseMokoBrushes(bytes, file.name);
+          : MYPAINT_FILE_RE.test(lower)
+            ? (await import('./mypaintParser')).parseMyPaintFiles(await readAll())
+            : (await import('./mokoParser')).parseMokoBrushes(bytes, file.name);
   const packs = parsed.filter((pack) => pack.brushes.length > 0);
   const notes = parsed.flatMap((pack) => ('notes' in pack ? (pack.notes as string[]) : []));
   if (packs.length === 0) {

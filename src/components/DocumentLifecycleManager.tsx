@@ -94,7 +94,12 @@ import {
   readTauriPathAsFile,
   takePendingOpenFiles,
 } from '../utils/osFileOpen';
-import { extractFilenameFromPath, getExtensionLower } from '../utils/fileDropImport';
+import { extractFilenameFromPath, getExtensionLower, isSupported3DModelExtension } from '../utils/fileDropImport';
+import { isPoseFileName, OPEN_FILE_DIALOG_FILTERS, OPEN_FILE_PICKER_TYPES } from '../utils/openableFiles';
+import { importPoseFile } from '../utils/importPose';
+import { describeImportNotes, localizeOpenError } from '../utils/importNotes';
+import { isPaletteFileName } from '../utils/paletteFormats';
+import { localizeColorSetError } from '../utils/colorSetImport';
 import { transformCameraForResize } from '../utils/animationCamera';
 import { transformMotionsForResize } from '../utils/layerMotion';
 import {
@@ -259,47 +264,6 @@ interface OpenFileDialogOptions {
   };
 }
 
-const OPEN_FILE_DIALOG_FILTERS = [
-  {
-    name: 'Ink Studio & Image Files',
-    extensions: [
-      'ink',
-      'psd',
-      'psb',
-      'clip',
-      'csp',
-      'lip',
-      'png',
-      'jpg',
-      'jpeg',
-      'webp',
-      'bmp',
-      'gif',
-      'svg',
-      'inkb',
-      'sut',
-      'sutg',
-      'abr',
-      'kpp',
-      'bundle',
-      'gbr',
-      'gih',
-      'brush',
-      'brushset',
-      'cls',
-      'sora',
-      'inkproj',
-      'cmc',
-    ],
-  },
-  { name: 'Ink Studio Project', extensions: ['ink'] },
-  { name: 'Comic Project', extensions: ['inkproj'] },
-  { name: 'Photoshop Document', extensions: ['psd', 'psb'] },
-  { name: 'Clip Studio Paint', extensions: ['clip', 'csp', 'lip', 'cmc'] },
-  { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp', 'gif', 'svg'] },
-  { name: 'Brushes & Color Sets', extensions: ['inkb', 'sut', 'sutg', 'abr', 'kpp', 'bundle', 'gbr', 'gih', 'brush', 'brushset', 'cls'] },
-];
-
 function resolveRecentFallbackMatch(
   recentFallback: OpenFileDialogOptions['recentFallback'],
   pickedFileName: string,
@@ -346,40 +310,6 @@ function isRealNativeDiskPath(p: string | null | undefined): p is string {
   if (trimmed.startsWith('C:\\Users\\Artist\\Documents\\InkStudio\\')) return false;
   return /^[a-zA-Z]:[\\/]/.test(trimmed) || trimmed.startsWith('\\\\') || trimmed.startsWith('/');
 }
-
-const OPEN_FILE_PICKER_TYPES = [
-  {
-    description: 'Ink Studio & Image Files',
-    accept: {
-      'application/octet-stream': [
-        '.ink',
-        '.psd',
-        '.psb',
-        '.clip',
-        '.csp',
-        '.lip',
-        '.inkb',
-        '.sut',
-        '.sutg',
-        '.abr',
-        '.kpp',
-        '.bundle',
-        '.gbr',
-        '.gih',
-        '.brush',
-        '.brushset',
-        '.mokobrushes',
-        '.sora',
-      ],
-      'image/png': ['.png'],
-      'image/jpeg': ['.jpg', '.jpeg'],
-      'image/webp': ['.webp'],
-      'image/bmp': ['.bmp'],
-      'image/gif': ['.gif'],
-      'image/svg+xml': ['.svg'],
-    },
-  },
-];
 
 export interface UseDocumentLifecycleParams {
   layers: LayerItem[];
@@ -792,9 +722,13 @@ export function useDocumentLifecycle({
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
       if (file) {
-        toolStoreActions.selectTool('3d');
-        uiStoreActions.set3DLayerOpen(true, file);
-        showToast(t('Importing 3D model "{name}" into 3D stage...', { name: file.name }));
+        if (isPoseFileName(file.name)) {
+          void importPoseFile(file);
+        } else {
+          toolStoreActions.selectTool('3d');
+          uiStoreActions.set3DLayerOpen(true, file);
+          showToast(t('Importing 3D model "{name}" into 3D stage...', { name: file.name }));
+        }
         if (import3DFileInputRef.current) {
           import3DFileInputRef.current.value = '';
         }
@@ -1054,28 +988,35 @@ export function useDocumentLifecycle({
   const handleProcessFile = useCallback(
     async (file: File, options?: ProcessFileOptions) => {
       const lowerName = file.name.toLowerCase();
-      if (
-        (lowerName.endsWith('.glb') || lowerName.endsWith('.gltf') || lowerName.endsWith('.obj')) &&
-        useDocumentStore.getState().documents.length > 0
-      ) {
+      if (isPoseFileName(file.name)) {
+        await importPoseFile(file);
+        return;
+      }
+      if (isSupported3DModelExtension(file.name)) {
+        if (useDocumentStore.getState().documents.length === 0) {
+          showToast(t('Open or create a canvas document to use the 3D reference stage.'));
+          return;
+        }
         toolStoreActions.selectTool('3d');
         uiStoreActions.set3DLayerOpen(true, file);
         showToast(t('Importing 3D model "{name}" into 3D stage...', { name: file.name }));
         return;
       }
-      if (lowerName.endsWith('.cls')) {
+      if (lowerName.endsWith('.cls') || isPaletteFileName(file.name)) {
         try {
           uiStoreActions.setLoading(true, t('Importing Color Set: {name}...', { name: file.name }));
           const res = await colorSetsStoreActions.importSetFile(file);
           if (res.ok) {
             showToast(
-              t('Imported color set "{name}" ({count} colors)', {
-                name: res.set.name,
-                count: res.set.swatches.length,
-              })
+              res.count && res.count > 1
+                ? t('Imported {count} color sets', { count: res.count })
+                : t('Imported color set "{name}" ({count} colors)', {
+                    name: res.set.name,
+                    count: res.set.swatches.length,
+                  })
             );
           } else {
-            showToast(res.error);
+            showToast(localizeColorSetError(res.error));
           }
         } catch {
           showToast(t('Failed to import color set file.'));
@@ -1198,6 +1139,7 @@ export function useDocumentLifecycle({
             canvasTexture: sanitizeCanvasTextureSettings(nativeRes.doc.canvasTexture),
             workTimeMs: nativeRes.doc.workTimeMs,
             skippedCorrectionLayers: nativeRes.skippedCorrectionLayers,
+            importNotes: nativeRes.importNotes,
           };
         } else {
           doc = await openFile(file, newDocId);
@@ -1382,6 +1324,16 @@ export function useDocumentLifecycle({
             ),
           });
         }
+        const losses = describeImportNotes(doc.importNotes);
+        if (losses.length > 0) {
+          const shown = losses.slice(0, 12);
+          if (losses.length > shown.length) shown.push(t('And {count} more', { count: losses.length - shown.length }));
+          void uiStoreActions.alertDialogInTurn({
+            title: t('Some Things Look Different'),
+            message: t('"{name}" is open, but Ink Studio could not bring over everything in it:', { name: file.name }),
+            detail: shown.join('\n'),
+          });
+        }
       } catch (err: unknown) {
         if (nativeOpenedDocId && !committedNewDoc && isNativeCanvasActive()) {
           const fallbackActiveId = useDocumentStore.getState().activeDocumentId;
@@ -1394,11 +1346,10 @@ export function useDocumentLifecycle({
           throw err;
         }
         console.error('Failed to open file:', err);
-        const errMsg = err instanceof Error ? err.message : String(err);
         void uiStoreActions.alertDialogInTurn({
           title: t('Could Not Open File'),
           message: t('Could not open "{name}".', { name: file.name }),
-          detail: errMsg || t('Unsupported or corrupted file.'),
+          detail: localizeOpenError(err),
         });
       } finally {
         uiStoreActions.setLoading(false, '');
@@ -1852,11 +1803,10 @@ export function useDocumentLifecycle({
                 });
               } catch (readErr: unknown) {
                 console.error('Failed to open selected file:', chosenPath, readErr);
-                const errMsg = readErr instanceof Error ? readErr.message : String(readErr);
                 void uiStoreActions.alertDialogInTurn({
                   title: t('Could Not Open File'),
                   message: t('Could not open "{name}".', { name: chosenFileName || chosenPath }),
-                  detail: errMsg || t('File could not be read.'),
+                  detail: localizeOpenError(readErr),
                 });
               }
             }
@@ -2539,7 +2489,7 @@ export function useDocumentLifecycle({
               void uiStoreActions.alertDialogInTurn({
                 title: t('Could Not Open File'),
                 message: t('Could not open "{name}".', { name: doc.title || doc.path }),
-                detail: errMsg || t('Unsupported or corrupted file.'),
+                detail: localizeOpenError(err),
               });
               return;
             }
@@ -2644,11 +2594,10 @@ export function useDocumentLifecycle({
               await handleProcessFile(file, { sourcePath: filePath });
             } catch (err: unknown) {
               console.error('Failed to open file from OS path:', filePath, err);
-              const errMsg = err instanceof Error ? err.message : String(err);
               void uiStoreActions.alertDialogInTurn({
                 title: t('Could Not Open File'),
                 message: t('Could not open "{name}".', { name: filePath }),
-                detail: errMsg || t('File could not be read.'),
+                detail: localizeOpenError(err),
               });
             }
           }

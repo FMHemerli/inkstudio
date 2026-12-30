@@ -35,6 +35,8 @@ export interface AbrFile {
   tips: Map<string, GrayImage>;
   patterns: Map<string, AbrPattern>;
   skippedCount: number;
+  /** Names of the tools of a tool preset file that are not brushes. */
+  otherTools?: string[];
 }
 
 const MAX_SIDE = 16384;
@@ -372,6 +374,75 @@ function readOldBrushes(r: Reader, version: number, file: AbrFile): void {
   }
 }
 
+/** Tools that paint with a brush tip, by the names tool presets use, and the names brushes use for them. */
+const PAINT_TOOLS: Partial<Record<string, string>> = {
+  PbTl: 'PbTl',
+  paintbrushTool: 'PbTl',
+  PcTl: 'PcTl',
+  pencilTool: 'PcTl',
+  ErTl: 'ErTl',
+  eraserTool: 'ErTl',
+  SmTl: 'SmTl',
+  smudgeTool: 'SmTl',
+  MixB: 'MixB',
+  mixerBrushTool: 'MixB',
+  wetBrushTool: 'MixB',
+};
+
+const has = (d: AbrDescriptor, ...keys: string[]): boolean => keys.some((k) => d[k] !== undefined);
+
+/**
+ * Photoshop tool presets (`.tpl`): the same tips, patterns and settings as in a brush file, but the
+ * settings of the brush and of the tool lie in one descriptor.
+ */
+function readToolPresets(r: Reader, file: AbrFile): void {
+  file.otherTools = [];
+  r.skip(8); // Version and number of sections
+  while (r.left >= 12) {
+    if (r.ascii(4) !== '8BIM') break;
+    const type = r.ascii(4);
+    const length = r.u32();
+    const bytes = r.take(Math.min(r.left, length));
+    r.skip(Math.min(r.left, (4 - (length % 4)) % 4));
+    const body = new Reader(bytes);
+    if (type === 'tppa') readPatterns(body, file.patterns);
+    else if (type === 'tptp') {
+      for (let left = body.u32(); left > 0 && body.left > 0; left--) {
+        const name = body.text();
+        body.skip(4); // Version of the descriptor
+        const tool = readDescriptor(body);
+        const kind = PAINT_TOOLS[String(tool._class)];
+        if (!kind || !has(tool, 'Brsh')) {
+          file.otherTools.push(name);
+          continue;
+        }
+        file.brushes.push({
+          // Files from before these switches always use what they hold.
+          useTipDynamics: has(tool, 'szVr', 'angleDynamics'),
+          usePaintDynamics: has(tool, 'opVr', 'prVr'),
+          useColorDynamics: has(tool, 'clVr'),
+          useScatter: has(tool, 'scatterDynamics'),
+          ...tool,
+          'Nm  ': name,
+          toolOptions: { ...tool, _class: kind },
+        });
+      }
+    } else if (type !== 'tpsh' && type !== 'tpst') {
+      // Shapes and styles are of no use to a brush. What is left are the tips.
+      for (const subVersion of [2, 1]) {
+        const tips: AbrFile['tips'] = new Map();
+        try {
+          readTips(new Reader(bytes), subVersion, tips);
+        } catch {
+          // Not a list of tips
+        }
+        for (const [id, tip] of tips) if (!file.tips.has(id)) file.tips.set(id, tip);
+        if (tips.size > 0) break;
+      }
+    }
+  }
+}
+
 /** Returns null when the bytes are not a Photoshop brush file. */
 export function readAbrFile(bytes: Uint8Array): AbrFile | null {
   if (bytes.length < 4) return null;
@@ -383,6 +454,11 @@ export function readAbrFile(bytes: Uint8Array): AbrFile | null {
     skippedCount: 0,
   };
   const r = new Reader(bytes);
+  if (bytes[0] === 0x38 && bytes[1] === 0x42 && bytes[2] === 0x54 && bytes[3] === 0x50 && bytes.length > 12) {
+    r.skip(4); // 8BTP
+    readToolPresets(r, file);
+    return file;
+  }
   const version = r.i16();
   if (version === 1 || version === 2) {
     readOldBrushes(r, version, file);

@@ -1031,8 +1031,8 @@ export const JA_BRUSHES: TranslationDictionary = {
   'Never ask again (can be turned back on in Settings)': '今後確認しない（設定で元に戻せます）',
   'Import Brush': 'ブラシを読み込み',
   'Import Brush...': 'ブラシを読み込み...',
-  'Import Brush (.inkb, .sut, .sutg, .abr, .kpp, .bundle, .gbr, .gih, .brush, .brushset, .mokobrushes)': 'ブラシを読み込み (.inkb, .sut, .sutg, .abr, .kpp, .bundle, .gbr, .gih, .brush, .brushset, .mokobrushes)',
-  'Drop .inkb / .sut / .sutg / .abr / .kpp / .bundle / .gbr / .gih / .brush / .brushset / .mokobrushes': '.inkb / .sut / .sutg / .abr / .kpp / .bundle / .gbr / .gih / .brush / .brushset / .mokobrushes をドロップ',
+  'Import Brush (.inkb, .sut, .sutg, .abr, .kpp, .bundle, .gbr, .gih, .brush, .brushset, .mokobrushes, .myb, .tpl)': 'ブラシを読み込み (.inkb, .sut, .sutg, .abr, .kpp, .bundle, .gbr, .gih, .brush, .brushset, .mokobrushes, .myb, .tpl)',
+  'Drop .inkb / .sut / .sutg / .abr / .kpp / .bundle / .gbr / .gih / .brush / .brushset / .mokobrushes / .myb / .tpl': '.inkb / .sut / .sutg / .abr / .kpp / .bundle / .gbr / .gih / .brush / .brushset / .mokobrushes / .myb / .tpl をドロップ',
   'Importing...': '読み込み中...',
   'Import failed': '読み込みに失敗しました',
   'Brush Import Failed': 'ブラシの読み込みに失敗しました',
@@ -1985,8 +1985,8 @@ export const JA_BRUSHES: TranslationDictionary = {
   'Your custom brushes and groups will not be affected.':
     'カスタムブラシやグループには影響しません。',
   'Restored default brushes': 'デフォルトブラシを復元しました',
-  'No brushes available. Import (.inkb / .sut / .sutg / .abr / .kpp / .bundle / .gbr / .gih / .brush / .brushset / .mokobrushes), click New, or restore default brushes.':
-    '利用可能なブラシがありません。インポート（.inkb / .sut / .sutg / .abr / .kpp / .bundle / .gbr / .gih / .brush / .brushset / .mokobrushes）、新規作成、またはデフォルトブラシを復元してください。',
+  'No brushes available. Import (.inkb / .sut / .sutg / .abr / .kpp / .bundle / .gbr / .gih / .brush / .brushset / .mokobrushes / .myb / .tpl), click New, or restore default brushes.':
+    '利用可能なブラシがありません。インポート（.inkb / .sut / .sutg / .abr / .kpp / .bundle / .gbr / .gih / .brush / .brushset / .mokobrushes / .myb / .tpl）、新規作成、またはデフォルトブラシを復元してください。',
   // Liquify targets & Brush Studio tip library
   'Liquify Target Layers': 'ゆがみの対象レイヤー',
   'Which layers Liquify warps': 'ゆがみをかけるレイヤー',
@@ -2029,7 +2029,7 @@ export const JA_BRUSHES: TranslationDictionary = {
   'Live': 'ライブ',
   'Show Sample S-Curve Stroke': 'S字のサンプルストロークを表示',
   'New Brush': '新規ブラシ',
-  'No decoration brushes. Import (.inkb / .sut / .sutg / .abr / .kpp / .bundle / .gbr / .gih / .brush / .brushset / .mokobrushes) or click New to add one.': 'デコレーションブラシがありません。読み込む（.inkb / .sut / .sutg / .abr / .kpp / .bundle / .gbr / .gih / .brush / .brushset / .mokobrushes）か、「新規」をクリックして追加してください。',
+  'No decoration brushes. Import (.inkb / .sut / .sutg / .abr / .kpp / .bundle / .gbr / .gih / .brush / .brushset / .mokobrushes / .myb / .tpl) or click New to add one.': 'デコレーションブラシがありません。読み込む（.inkb / .sut / .sutg / .abr / .kpp / .bundle / .gbr / .gih / .brush / .brushset / .mokobrushes / .myb / .tpl）か、「新規」をクリックして追加してください。',
   'Stabilizer Presets & Pull-String Mode': '手ブレ補正のプリセットと糸引きモード',
   'Pull': '糸引き',
   'Stabilizer Presets & Mode': '手ブレ補正のプリセットとモード',

@@ -339,6 +339,7 @@ export interface BrushPersistentSettings {
   tipNoise?: boolean;
   krita?: BrushSettings['krita'];
   procreate?: BrushSettings['procreate'];
+  mypaint?: BrushSettings['mypaint'];
   blendTipsMode?: CspBlendTipsMode;
   brushCombineMode?: CspBrushCombineMode;
   spacing?: number;
@@ -457,6 +458,7 @@ export const NEUTRAL_BRUSH_DEFAULTS: Partial<BrushSettings> = {
   tipNoise: undefined,
   krita: undefined,
   procreate: undefined,
+  mypaint: undefined,
   blendTipsMode: 'normal',
   brushCombineMode: undefined,
   useTilt: false,
@@ -801,6 +803,7 @@ const PERSISTENT_KEYS: (keyof BrushPersistentSettings)[] = [
   'tipNoise',
   'krita',
   'procreate',
+  'mypaint',
   'blendTipsMode',
   'brushCombineMode',
   'spacing',
@@ -1277,6 +1280,7 @@ export function getEffectiveBrushSettings(
         tipNoise: cspMatch.tipNoise,
         krita: cspMatch.krita,
         procreate: cspMatch.procreate,
+        mypaint: cspMatch.mypaint,
         blendTipsMode: cspMatch.blendTipsMode,
         brushCombineMode: cspMatch.brushCombineMode,
         opacity: cspMatch.opacity,

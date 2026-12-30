@@ -501,6 +501,7 @@ export interface NativeOpenDocumentResult {
   sourceFormat: string;
   fileSizeBytes?: number;
   skippedCorrectionLayers?: number;
+  importNotes?: import('../types/editor').ImportNote[];
 }
 
 export interface NativeSaveInkResult {
@@ -2030,8 +2031,8 @@ export async function buildNativeBrushConfigPayload(
   const bg = parseCssColorToRgba(secondaryColor, [1.0, 1.0, 1.0, 1.0]);
 
   const primaryTipDataUrl = safeBs.customTipDataUrl || safeBs.customTipImage?.src;
-  // Krita and Procreate brushes bring their tips themselves.
-  const tipKey = safeBs.krita || safeBs.procreate ? null : await ensureNativeTextureUploaded(primaryTipDataUrl, 'tip');
+  // Brushes with an engine of their own bring their tips themselves.
+  const tipKey = safeBs.krita || safeBs.procreate || safeBs.mypaint ? null : await ensureNativeTextureUploaded(primaryTipDataUrl, 'tip');
 
   const subTipKeys: string[] = [];
   if (Array.isArray(safeBs.subTips) && safeBs.subTips.length > 0) {
@@ -2223,6 +2224,7 @@ export async function buildNativeBrushConfigPayload(
     tipNoise: Boolean(safeBs.tipNoise),
     krita: await mapKritaToNative(safeBs.krita),
     procreate: await mapProcreateToNative(safeBs.procreate),
+    mypaint: safeBs.mypaint ?? null,
     hardness: Math.max(0, Math.min(1, safeBs.hardness ?? 0.9)),
     antiAlias: Math.max(0, Math.min(3, Math.round(safeBs.antiAlias ?? 2))),
     spacing: Math.max(

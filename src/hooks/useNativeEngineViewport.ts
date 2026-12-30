@@ -464,6 +464,7 @@ export function computeNativeBrushSyncSignature(
       brushSettings.tipNoise,
       brushSettings.krita,
       brushSettings.procreate,
+      brushSettings.mypaint,
       brushSettings.hardness,
       brushSettings.antiAlias,
       brushSettings.spacing,

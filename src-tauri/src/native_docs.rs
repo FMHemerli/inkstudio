@@ -167,6 +167,9 @@ pub struct OpenNativeDocumentResult {
     /// Visible Clip Studio correction layers that were left out.
     #[serde(default)]
     pub skipped_correction_layers: usize,
+    /// What a file of another program lost on the way here.
+    #[serde(default)]
+    pub import_notes: Vec<crate::import::ImportNote>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -393,6 +396,10 @@ pub fn hydrate_assembled_document(
                 meta.layer_type = LayerType::Text;
                 meta.text_data = al.text_data.clone();
             }
+            if al.layer_type == "adjustment" {
+                meta.layer_type = LayerType::Adjustment;
+                meta.adjustment_data = al.adjustment_data.clone();
+            }
             meta.visible = al.visible;
             meta.opacity = al.opacity.clamp(0.0, 1.0);
             meta.blend_mode = parse_blend_mode_str(&al.blend_mode);
@@ -590,7 +597,7 @@ pub fn set_canvas_texture(
     Ok(snap)
 }
 
-/// Opens a `.ink`, `.clip`/`.csp`/`.lip`, or `.psd`/`.psb` file directly from raw bytes into
+/// Opens a `.ink`, `.clip`/`.csp`/`.lip`, `.psd`/`.psb` or any file that `import` reads directly from raw bytes into
 /// Rust `DocumentManager` without sending any full-res pixel arrays across IPC.
 pub fn open_document_from_bytes(
     doc_id: String,
@@ -602,8 +609,22 @@ pub fn open_document_from_bytes(
 
     let file_size_bytes = bytes.len() as u64;
     let mut skipped_correction_layers = 0;
+    let mut import_notes = Vec::new();
+    let native = [".ink", ".clip", ".csp", ".lip"].iter().any(|ext| lower.ends_with(ext));
     let (doc, preview_data_url, source_format) = crate::system_perf::run_on_worker_pool(|| -> Result<_, String> {
-        if lower.ends_with(".clip")
+        if let Some(format) = (!native).then(|| crate::import::detect(&file_name, bytes)).flatten() {
+            let mut imported = crate::import::parse(format, bytes)?;
+            imported.name_picture(&file_name);
+            import_notes = imported.notes;
+            let (mut doc, _) = hydrate_assembled_document(imported.doc, doc_id, file_name, max_history);
+            doc.animation_timeline = imported.timeline;
+            let preview = compositor_cpu::composite_document_downscaled_rgba(&doc, 320, true, None)
+                .ok()
+                .and_then(|(pw, ph, prgba)| encode_rgba8_to_png(pw, ph, &prgba).ok())
+                .map(|p| png_bytes_to_data_url(&p));
+            doc.preview_data_url = preview.clone();
+            Ok((doc, preview, format.name().to_string()))
+        } else if lower.ends_with(".clip")
             || lower.ends_with(".csp")
             || lower.ends_with(".lip")
         {
@@ -622,8 +643,6 @@ pub fn open_document_from_bytes(
             || lower.ends_with(".bmp")
             || lower.ends_with(".gif")
             || lower.ends_with(".ico")
-            || lower.ends_with(".tif")
-            || lower.ends_with(".tiff")
         {
             let (w, h, rgba) = crate::wic_codec::decode_image_rgba8(bytes)?;
             let stem = std::path::Path::new(&file_name)
@@ -671,6 +690,8 @@ pub fn open_document_from_bytes(
                 .map(|p| png_bytes_to_data_url(&p));
             doc.preview_data_url = preview.clone();
             Ok((doc, preview, "image".to_string()))
+        } else if let Some(reason) = crate::import::refusal(&file_name, bytes) {
+            Err(reason)
         } else {
             // Default: InkStudio `.ink` v2 ZIP archive (parallel decode directly into SparseLayerGrid)
             let doc = parse_ink_document(bytes, doc_id, &file_name, max_history)?;
@@ -697,6 +718,7 @@ pub fn open_document_from_bytes(
         source_format,
         file_size_bytes,
         skipped_correction_layers,
+        import_notes,
     })
 }
 
@@ -2083,7 +2105,7 @@ pub fn export_document_image_bytes(
     Ok((w, h, encoded))
 }
 
-/// Decodes an image buffer (PNG/JPEG/WebP/BMP/GIF) directly in Rust and inserts it as a new
+/// Decodes an image buffer (PNG/JPEG/WebP/BMP/GIF, or a file of another program) directly in Rust and inserts it as a new
 /// centered raster layer in the document (with CoW Undo).
 pub fn import_image_as_layer(
     doc_id: &str,
@@ -2095,7 +2117,10 @@ pub fn import_image_as_layer(
     record_history: bool,
 ) -> Result<(DocumentMetaSnapshot, CollabLocalPixels), String> {
     native_engine::barrier_flush_active_stroke(true);
-    let (img_w, img_h, rgba) = crate::wic_codec::decode_image_rgba8(bytes)?;
+    let (img_w, img_h, rgba) = match crate::import::flat_picture(&name, bytes) {
+        Some(picture) => picture?,
+        None => crate::wic_codec::decode_image_rgba8(bytes)?,
+    };
     let docs = documents_handle();
     let res = {
         let mut mgr = docs.write();
@@ -3199,6 +3224,7 @@ mod tests {
                 mask: None,
                 comic_frames: Some(vec![frame.clone()]),
                 text_data: None,
+                adjustment_data: None,
                 tone: None,
                 color_label: None,
                 is_reference: false,
@@ -3319,6 +3345,7 @@ mod tests {
                 mask: None,
                 comic_frames: None,
                 text_data: Some(text_data.clone()),
+                adjustment_data: None,
                 tone: None,
                 color_label: None,
                 is_reference: false,
@@ -3367,6 +3394,7 @@ mod tests {
             mask: None,
             comic_frames: None,
             text_data: None,
+            adjustment_data: None,
             tone: None,
             color_label: None,
             is_reference: false,
@@ -3449,6 +3477,7 @@ mod tests {
                     mask: None,
                     comic_frames: None,
                     text_data: None,
+                    adjustment_data: None,
                     tone: None,
                     color_label: None,
                     is_reference: false,
@@ -3480,6 +3509,7 @@ mod tests {
                     mask: None,
                     comic_frames: None,
                     text_data: None,
+                    adjustment_data: None,
                     tone: None,
                     color_label: None,
                     is_reference: false,

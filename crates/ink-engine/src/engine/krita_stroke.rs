@@ -1,5 +1,5 @@
-//! Strokes of imported Krita and Procreate brushes. They are painted on the CPU (see
-//! [`crate::krita`] and [`crate::procreate`]) with
+//! Strokes of imported Krita, Procreate and MyPaint brushes. They are painted on the CPU (see
+//! [`crate::krita`], [`crate::procreate`] and [`crate::mypaint`]) with
 //! either renderer: the changed tiles go into the layer while the pen moves, and pen-up commits
 //! them like any CPU stroke.
 
@@ -9,6 +9,7 @@ use crate::krita::info::PenPoint;
 use crate::krita::smudge::Picture;
 use crate::krita::stroke::{decode_tile, flatten, pen_point};
 use crate::krita::KritaStroke;
+use crate::mypaint::MyPaintStroke;
 use crate::procreate::ProcreateStroke;
 
 /// Pen points waiting for the next frame.
@@ -76,6 +77,7 @@ live_stroke!(CpuStroke);
 pub(super) enum PortStroke {
     Krita(KritaStroke),
     Procreate(ProcreateStroke),
+    MyPaint(MyPaintStroke),
 }
 
 macro_rules! either {
@@ -83,13 +85,18 @@ macro_rules! either {
         match $s {
             PortStroke::Krita($x) => $e,
             PortStroke::Procreate($x) => $e,
+            PortStroke::MyPaint($x) => $e,
         }
     };
 }
 
 impl PortStroke {
     fn is_airbrush(&self) -> bool {
-        matches!(self, Self::Krita(s) if s.is_airbrush())
+        match self {
+            Self::Krita(s) => s.is_airbrush(),
+            Self::MyPaint(s) => s.is_airbrush(),
+            Self::Procreate(_) => false,
+        }
     }
     fn dab_count(&self) -> u64 {
         either!(self, s => s.dab_count)
@@ -139,7 +146,7 @@ impl EngineThreadState {
         self.cpu.as_mut()?.stroke.take().map(|s| Box::new(s) as Box<dyn LiveStroke>)
     }
 
-    /// Starts a stroke with a Krita or Procreate brush. `false` when its images are not here yet.
+    /// Starts a stroke with a Krita, Procreate or MyPaint brush. `false` when its images are not here yet.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn krita_begin_stroke(
         &mut self,
@@ -169,6 +176,13 @@ impl EngineThreadState {
                 brush, target, mono_layer, alpha_locked, selection, mask_default, doc_w, doc_h, branches, seed,
             );
             self.krita_stroke = stroke.map(|s| Box::new(PortStroke::Procreate(s)));
+            return self.krita_stroke.is_some();
+        }
+        if brush.mypaint.is_some() {
+            let stroke = MyPaintStroke::new(
+                brush, target, mono_layer, alpha_locked, selection, mask_default, doc_w, doc_h, branches, seed,
+            );
+            self.krita_stroke = stroke.map(|s| Box::new(PortStroke::MyPaint(s)));
             return self.krita_stroke.is_some();
         }
         let Some(mut stroke) = KritaStroke::new(

@@ -41,7 +41,8 @@ fn paint_strokes(
         }
         let read = |c: TileCoord| tiles.get(&c).and_then(|t| t.to_rgba8(None, false).ok());
         let done = crate::krita::paint_points(brush, pts, *seed, w, h, read)
-            .or_else(|| crate::procreate::paint_points(brush, pts, *seed, w, h, read));
+            .or_else(|| crate::procreate::paint_points(brush, pts, *seed, w, h, read))
+            .or_else(|| crate::mypaint::paint_points(brush, pts, *seed, w, h, read));
         if let Some(done) = done {
             for (c, px) in done {
                 tiles.insert(
@@ -124,6 +125,12 @@ pub fn render_brush_preview_rgba8(
         b.is_transparent_ink = false;
         b.brush_combine_mode = crate::brush::CspBrushCombineMode::Normal;
         b.fg_color = [0.42, 0.45, 0.52];
+    }
+    if let Some(spec) = b.mypaint.as_deref_mut() {
+        // Erasers and blenders leave nothing on an empty picture: their shape is shown with paint.
+        for name in ["eraser", "smudge", "lock_alpha"] {
+            spec.settings.remove(name);
+        }
     }
     let lut = b.effective_pressure_curve().map(CompiledCurveLut::compile);
     let steps = 48usize;

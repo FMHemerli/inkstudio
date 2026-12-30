@@ -393,11 +393,11 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
           },
           {
             id: 'file-import-brush',
-            label: t('Import Brush (.inkb, .sut, .sutg, .abr, .kpp, .bundle, .gbr, .gih, .brush, .brushset, .mokobrushes)...'),
+            label: t('Import Brush (.inkb, .sut, .sutg, .abr, .kpp, .bundle, .gbr, .gih, .brush, .brushset, .mokobrushes, .myb, .tpl)...'),
             onClick: () => {
               const input = document.createElement('input');
               input.type = 'file';
-              input.accept = '.inkb,.sut,.sutg,.abr,.kpp,.bundle,.gbr,.gih,.brush,.brushset,.mokobrushes';
+              input.accept = '.inkb,.sut,.sutg,.abr,.kpp,.bundle,.gbr,.gih,.brush,.brushset,.mokobrushes,.myb,.tpl';
               input.onchange = async () => {
                 const file = input.files?.[0];
                 if (file) {
@@ -455,7 +455,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
           },
           {
             id: 'file-import-3d',
-            label: t('Import 3D Model (.glb, .fbx, .obj)...'),
+            label: t('Import 3D Model or Pose...'),
             disabled: !hasOpenDocument,
             onClick: handleTriggerImport3DFile,
           },
@@ -582,7 +582,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
           },
           {
             id: 'edit-import-3d',
-            label: t('Import 3D File (.glb, .fbx, .obj)...'),
+            label: t('Import 3D Model or Pose...'),
             disabled: !hasOpenDocument,
             onClick: handleTriggerImport3DFile,
           },

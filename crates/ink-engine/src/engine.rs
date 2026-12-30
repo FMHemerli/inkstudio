@@ -2239,6 +2239,7 @@ impl EngineThreadState {
             stroke_brush.opacity = 0.55;
             stroke_brush.krita = None;
             stroke_brush.procreate = None;
+            stroke_brush.mypaint = None;
             stroke_brush.is_eraser = false;
             stroke_brush.is_transparent_ink = false;
             stroke_brush.is_bg_eraser = false;
@@ -2314,7 +2315,7 @@ impl EngineThreadState {
             .map(SymmetryRulerConfig::mirrored_branches)
             .unwrap_or_default();
         // Without its pictures an imported brush paints with its plain round tip.
-        let is_krita = (stroke_brush.krita.is_some() || stroke_brush.procreate.is_some())
+        let is_krita = (stroke_brush.krita.is_some() || stroke_brush.procreate.is_some() || stroke_brush.mypaint.is_some())
             && self.krita_begin_stroke(
                 &doc_id,
                 &layer_id,

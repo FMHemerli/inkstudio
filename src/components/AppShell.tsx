@@ -1,4 +1,5 @@
 import React, { useMemo, useCallback, useEffect, useRef } from 'react';
+import { LAYER_FILE_ACCEPT, OPEN_FILE_ACCEPT, STAGE_FILE_ACCEPT } from '../utils/openableFiles';
 import {
   AdjustmentType,
   AnimationTimeline,
@@ -1179,21 +1180,21 @@ export const AppShell: React.FC<AppShellProps> = React.memo(
         <input
           ref={fileInputRef}
           type="file"
-          accept=".ink,.psd,.psb,.clip,.csp,.lip,.png,.jpg,.jpeg,.webp,.bmp,.gif,.svg,.inkb,.sut,.sutg,.abr,.kpp,.bundle,.gbr,.gih,.brush,.brushset,.mokobrushes,.sora"
+          accept={OPEN_FILE_ACCEPT}
           onChange={handleFileInputChange}
           className="hidden"
         />
         <input
           ref={pasteFileInputRef}
           type="file"
-          accept=".png,.jpg,.jpeg,.webp,.bmp,.gif,.svg,.ico,image/*"
+          accept={LAYER_FILE_ACCEPT}
           onChange={handlePasteFileInputChange}
           className="hidden"
         />
         <input
           ref={import3DFileInputRef}
           type="file"
-          accept=".glb,.gltf,.obj,.fbx"
+          accept={STAGE_FILE_ACCEPT}
           onChange={handleImport3DFileInputChange}
           className="hidden"
         />

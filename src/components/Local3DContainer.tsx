@@ -43,6 +43,9 @@ import {
 import { loadSkeleton, skeletonFile } from '../utils/figureSkeleton';
 import { model3DFormat, parseModel3D } from '../utils/loadModel3D';
 import { modelAssetUrl } from '../utils/materials3D';
+import { importPoseFile } from '../utils/importPose';
+import { isPoseFileName, STAGE_FILE_ACCEPT } from '../utils/openableFiles';
+import type { PoseImport } from '../utils/poseImport';
 import { addOutline } from '../utils/outline3D';
 import {
   createJointHandles,
@@ -1664,7 +1667,7 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
       innerContent: THREE.Object3D,
       init: Pick<StageObject, 'name' | 'kind' | 'primitiveType' | 'file' | 'body' | 'mannequin'>,
       detectedBones: HumanoidBones | null,
-      { dropAt, copyOf, preset }: Load3DModelOptions
+      { dropAt, copyOf, preset, pose }: Load3DModelOptions
     ) => {
       const scene = sceneRef.current;
       const camera = cameraRef.current;
@@ -1700,6 +1703,7 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
       const others = objectsRef.current.filter((o) => o.visible);
       if (copyOf) applyStageObjectSnapshot(obj, { ...copyOf, visible: true });
       if (preset) applyPreset(obj, preset);
+      if (pose) pose.source.applyTo(obj, pose.frame);
       root.updateMatrixWorld(true);
       if (dropAt) {
         root.position.copy(
@@ -1755,7 +1759,11 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
       const scene = sceneRef.current;
       if (!scene) return;
       const format = model3DFormat(file.name);
-      if (!format) return;
+      if (!format) {
+        if (isPoseFileName(file.name)) void importPoseFile(file);
+        else uiStoreActions.showToast(t('Unsupported 3D format. Please upload a .glb, .gltf, .obj, or .fbx file.'));
+        return;
+      }
 
       const fitAndAttach = (model: THREE.Group | THREE.Object3D) => {
         if (sceneRef.current !== scene) {
@@ -1964,6 +1972,20 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
       return true;
     },
     [clientToNDC, commitHistoryNow, requestRender, setActiveObject]
+  );
+
+  const applyPoseImport = useCallback(
+    (pose: PoseImport, frame: number): boolean => {
+      const active = activeObjectRef.current;
+      const target = [active, ...objectsRef.current.filter((o) => o !== active && o.visible)].find((o) => o && pose.applyTo(o, frame));
+      if (!target) return false;
+      setActiveObject(target);
+      syncIKHandlesToBones(target.bones, target.ikHandles);
+      requestRender();
+      commitHistoryNow();
+      return true;
+    },
+    [commitHistoryNow, requestRender, setActiveObject]
   );
 
   // Select IK target limb (either from clicking sphere on canvas or clicking button in inspector)
@@ -2291,6 +2313,7 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
     scene3DBridge.updateMannequin = updateMannequin;
     scene3DBridge.capturePreset = captureActivePreset;
     scene3DBridge.applyPreset = applyPresetToStage;
+    scene3DBridge.applyPoseImport = applyPoseImport;
     scene3DBridge.applyNumericTransform = applyNumericTransform;
     scene3DBridge.applyTransformDelta = applyTransformDelta;
     scene3DBridge.rotateModelYaw = rotateModelYaw;
@@ -2333,6 +2356,7 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
       scene3DBridge.updateMannequin = undefined;
       scene3DBridge.capturePreset = undefined;
       scene3DBridge.applyPreset = undefined;
+      scene3DBridge.applyPoseImport = undefined;
       scene3DBridge.applyNumericTransform = undefined;
       scene3DBridge.applyTransformDelta = undefined;
       scene3DBridge.rotateModelYaw = undefined;
@@ -2367,6 +2391,7 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
     updateMannequin,
     captureActivePreset,
     applyPresetToStage,
+    applyPoseImport,
     applyNumericTransform,
     applyTransformDelta,
     rotateModelYaw,
@@ -2788,7 +2813,7 @@ export const Local3DContainer: React.FC<Local3DContainerProps> = ({
             ref={fileInputRef}
             type="file"
             multiple
-            accept=".glb,.gltf,.obj,.fbx"
+            accept={STAGE_FILE_ACCEPT}
             className="hidden"
             onChange={handleFileUpload}
           />

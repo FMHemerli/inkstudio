@@ -9,14 +9,14 @@ export const ES_MENU: TranslationDictionary = {
 
   // File menu
   'New...': 'Nuevo...',
-  'Import Brush (.inkb, .sut, .sutg, .abr, .kpp, .bundle, .gbr, .gih, .brush, .brushset, .mokobrushes)...': 'Importar pincel (.inkb, .sut, .sutg, .abr, .kpp, .bundle, .gbr, .gih, .brush, .brushset, .mokobrushes)...',
+  'Import Brush (.inkb, .sut, .sutg, .abr, .kpp, .bundle, .gbr, .gih, .brush, .brushset, .mokobrushes, .myb, .tpl)...': 'Importar pincel (.inkb, .sut, .sutg, .abr, .kpp, .bundle, .gbr, .gih, .brush, .brushset, .mokobrushes, .myb, .tpl)...',
   'Importing Brush: {name}...': 'Importando pincel: {name}...',
   'Imported brush "{name}"': 'Pincel "{name}" importado',
   'Failed to import brush file.': 'No se pudo importar el archivo de pincel.',
   'Export Active Brush (.inkb)...': 'Exportar el pincel activo (.inkb)...',
   'Exported brush "{name}"': 'Pincel "{name}" exportado',
   'Failed to export brush.': 'No se pudo exportar el pincel.',
-  'Import 3D Model (.glb, .fbx, .obj)...': 'Importar modelo 3D (.glb, .fbx, .obj)...',
+  'Import 3D Model or Pose...': 'Importar modelo 3D o pose...',
   'Export Image...': 'Exportar imagen...',
   'Time-lapse': 'Time-lapse',
   'Pause Time-lapse Recording': 'Pausar la grabación del time-lapse',
@@ -27,7 +27,6 @@ export const ES_MENU: TranslationDictionary = {
   // Edit menu
   'Move Selection to New Layer': 'Mover la selección a una capa nueva',
   'Paste from file...': 'Pegar desde archivo...',
-  'Import 3D File (.glb, .fbx, .obj)...': 'Importar archivo 3D (.glb, .fbx, .obj)...',
   'Clear Active Layer': 'Borrar la capa activa',
   'Free Transform': 'Transformación libre',
   'Puppet Warp': 'Deformación de marioneta',

@@ -455,6 +455,7 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
             tipNoise: brushSettings.tipNoise,
             krita: brushSettings.krita,
             procreate: brushSettings.procreate,
+            mypaint: brushSettings.mypaint,
             antiAlias: brushSettings.antiAlias,
             pressureCurve: brushSettings.pressureCurve,
             pressureCurveGamma: brushSettings.pressureCurveGamma,

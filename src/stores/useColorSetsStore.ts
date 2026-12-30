@@ -8,6 +8,7 @@ import {
   parseClipStudioColorSet,
   parsePngColorSet,
 } from '../utils/colorSetImport';
+import { isPaletteFileName, parsePalettes } from '../utils/paletteFormats';
 import { t } from '../i18n';
 
 export const COLOR_SETS_STORAGE_KEY = 'ink_studio_color_sets_v1';
@@ -64,7 +65,8 @@ export interface ExportedColorSetFile {
 }
 
 export type ImportColorSetResult =
-  | { ok: true; set: ColorSet }
+  /** `count` sets came from one file, `left` more didn't fit. */
+  | { ok: true; set: ColorSet; count?: number; left?: number }
   | { ok: false; error: string };
 
 let idSeq = 1;
@@ -435,7 +437,7 @@ export function parseColorSetBytes(
   if (lower && !lower.endsWith('.json')) {
     return {
       ok: false,
-      error: 'Unsupported color set format. Use .json, Clip Studio .cls, or .png palette files.',
+      error: 'Unsupported color set format. Use .json, .cls, .png, .swatches, .aco, .ase, .gpl, .kpl or .act files.',
     };
   }
 
@@ -481,6 +483,22 @@ function commitImportedColorSet(name: string, swatches: ColorSwatch[]): ImportCo
   }));
   persist();
   return { ok: true, set: imported };
+}
+
+/** Files of other programs can hold several palettes: each becomes a set, and the first one opens. */
+function importPalettes(bytes: Uint8Array, filename: string): ImportColorSetResult {
+  const fallback = deriveColorSetNameFromFilename(filename, 'Imported Set');
+  const parsed = parsePalettes(bytes, filename, fallback, MAX_SWATCHES_PER_SET);
+  if (!parsed.ok) return parsed;
+  const sets: ColorSet[] = [];
+  for (const palette of parsed.palettes) {
+    const result = commitImportedColorSet(palette.name, sanitizeSwatches(palette.swatches));
+    if (result.ok) sets.push(result.set);
+    else if (sets.length === 0) return result;
+    else break;
+  }
+  colorSetsStoreActions.selectSet(sets[0].id);
+  return { ok: true, set: sets[0], count: sets.length, left: parsed.palettes.length - sets.length };
 }
 
 export const colorSetsStoreActions = {
@@ -697,6 +715,9 @@ export const colorSetsStoreActions = {
   },
 
   importSetBytes(data: Uint8Array | ArrayBuffer, filename?: string): ImportColorSetResult {
+    if (filename && isPaletteFileName(filename)) {
+      return importPalettes(data instanceof Uint8Array ? data : new Uint8Array(data), filename);
+    }
     const parsed = parseColorSetBytes(data, filename);
     if (!parsed.ok) return parsed;
     return commitImportedColorSet(parsed.name, parsed.swatches);

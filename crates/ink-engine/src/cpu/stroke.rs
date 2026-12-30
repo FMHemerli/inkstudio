@@ -17,7 +17,7 @@ use crate::brush::mipmap::halve_mip;
 use crate::brush::tip_cache::downscale_tip_rgba8_for_upload;
 use crate::brush::{BrushTextureKind, CspBlendTipsMode, GpuBrushDab, NativeBrushConfig};
 use crate::document::BlendMode;
-use crate::io::compositor_cpu::blend_channel;
+use crate::io::compositor_cpu::blend_color;
 use crate::io::png_codec::decode_png_rgba8;
 use crate::memory::ScratchBackend;
 use crate::natural_paint::merge_pigment_stroke_pixel;
@@ -1379,11 +1379,7 @@ fn commit_tile(cfg: &CommitCfg, acc: Option<&[u16]>, base: Option<&[u8]>, sel: O
                 let blended = if plain {
                     src_rgb
                 } else {
-                    [
-                        blend_channel(blend_mode, dst_rgb[0], src_rgb[0]),
-                        blend_channel(blend_mode, dst_rgb[1], src_rgb[1]),
-                        blend_channel(blend_mode, dst_rgb[2], src_rgb[2]),
-                    ]
+                    blend_color(blend_mode, dst_rgb, src_rgb)
                 };
                 if cfg.alpha_locked {
                     if dst_a > 0.0005 {

@@ -442,6 +442,7 @@ export function buildSaveableCspBrush(
     tipNoise: bs.tipNoise,
     krita: bs.krita,
     procreate: bs.procreate,
+    mypaint: bs.mypaint,
     blendTipsMode: bs.blendTipsMode,
     brushCombineMode: bs.brushCombineMode,
     sizeSensor: bs.sizeSensor,

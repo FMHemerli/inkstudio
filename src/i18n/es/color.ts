@@ -163,9 +163,6 @@ export const ES_COLOR: TranslationDictionary = {
   'New Color Set': 'Nuevo conjunto de colores',
   'Rename Set': 'Cambiar el nombre del conjunto',
   'Duplicate Set': 'Duplicar el conjunto',
-  'Import Color Set (.json, Clip Studio .cls, or .png palette)':
-    'Importar un conjunto de colores (.json, .cls de Clip Studio o paleta .png)',
-  'Import Set (.json, .cls, .png)...': 'Importar conjunto (.json, .cls, .png)...',
   'Export Set (JSON)...': 'Exportar conjunto (JSON)...',
   'Delete Set': 'Eliminar el conjunto',
   'Set Secondary Color': 'Establecer como color de fondo',
@@ -197,8 +194,6 @@ export const ES_COLOR: TranslationDictionary = {
   'No valid colors found in Clip Studio color set.':
     'No se encontraron colores válidos en el conjunto de colores de Clip Studio.',
   'No valid colors found in PNG color palette.': 'No se encontraron colores válidos en la paleta PNG.',
-  'Unsupported color set format. Use .json, Clip Studio .cls, or .png palette files.':
-    'Formato de conjunto de colores no compatible. Usa archivos .json, .cls de Clip Studio o paletas .png.',
   'Maximum of 64 color sets reached. Delete a set before importing.':
     'Se alcanzó el máximo de 64 conjuntos de colores. Elimina un conjunto antes de importar.',
 

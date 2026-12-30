@@ -43,6 +43,11 @@ export const PROCREATE_IMPORT_WARNINGS = {
   damaged: '"{name}" is damaged and was skipped.',
 } as const;
 
+/** The same for MyPaint brushes. */
+export const MYPAINT_IMPORT_WARNINGS = {
+  damaged: '"{name}" is damaged or is not a MyPaint brush.',
+} as const;
+
 const TEMPLATES = [
   ...Object.values(CSP_IMPORT_WARNINGS),
   ...Object.values(ABR_IMPORT_WARNINGS),

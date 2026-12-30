@@ -3331,7 +3331,7 @@ impl GpuRenderer {
         width: u32,
         height: u32,
     ) -> Result<(u32, u32, Vec<u8>), String> {
-        if brush.krita.is_some() || brush.procreate.is_some() {
+        if brush.krita.is_some() || brush.procreate.is_some() || brush.mypaint.is_some() {
             let mut tips = crate::cpu::stroke::CpuTipStore::new();
             return Ok(crate::cpu::preview::render_brush_preview_rgba8(&mut tips, brush, width, height));
         }
@@ -3830,6 +3830,7 @@ impl GpuRenderer {
                     let read = |c: TileCoord| l.grid.tiles.get(&c).and_then(|t| t.to_rgba8(None, false).ok());
                     crate::krita::paint_points(&preview_brush, &pts, seed, w, h, read)
                         .or_else(|| crate::procreate::paint_points(&preview_brush, &pts, seed, w, h, read))
+                        .or_else(|| crate::mypaint::paint_points(&preview_brush, &pts, seed, w, h, read))
                 });
                 if let Some(tiles) = krita {
                     if let Some(layer) = doc.layer_mut(&layer_id) {

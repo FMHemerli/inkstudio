@@ -89,6 +89,7 @@ export interface BrushPreviewOptions {
   tipNoise?: boolean;
   krita?: BrushSettings['krita'];
   procreate?: BrushSettings['procreate'];
+  mypaint?: BrushSettings['mypaint'];
   antiAlias?: number;
   pressureCurve?: [number, number][];
   pressureCurveGamma?: number;
@@ -443,7 +444,7 @@ function stripUndefined<T extends object>(obj: T): Partial<T> {
 
 const kritaKeys = new WeakMap<object, string>();
 let lastKritaKey = 0;
-/** Krita and Procreate settings hold whole pictures, so previews are told apart by the object itself. */
+/** Krita, Procreate and MyPaint settings are large, so previews are told apart by the object itself. */
 function kritaPreviewKey(spec: object): string {
   let key = kritaKeys.get(spec);
   if (!key) kritaKeys.set(spec, (key = `k${++lastKritaKey}`));
@@ -480,6 +481,7 @@ function buildCacheKey(
     Boolean(options.tipNoise),
     options.krita ? kritaPreviewKey(options.krita) : '',
     options.procreate ? kritaPreviewKey(options.procreate) : '',
+    options.mypaint ? kritaPreviewKey(options.mypaint) : '',
     Boolean(options.spray?.enabled),
     options.bristle?.profile ?? '',
     options.bristle?.count ?? 0,
@@ -1041,6 +1043,7 @@ export function renderBrushPreview(
       tipNoise: merged.tipNoise,
       krita: merged.krita,
       procreate: merged.procreate,
+      mypaint: merged.mypaint,
       blendTipsMode: merged.blendTipsMode,
       brushCombineMode: merged.brushCombineMode,
       spacing: clamp(merged.spacing ?? 0.1, 0.02, 0.65),

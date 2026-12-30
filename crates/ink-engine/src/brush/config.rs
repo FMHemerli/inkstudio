@@ -1265,6 +1265,9 @@ pub struct NativeBrushConfig {
     /// Imported from Procreate: the stroke is painted by [`crate::procreate`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub procreate: Option<Box<crate::procreate::ProcreateBrushSpec>>,
+    /// Imported from MyPaint: the stroke is painted by [`crate::mypaint`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mypaint: Option<Box<crate::mypaint::MyPaintBrushSpec>>,
     /// Internal marker set by `build_secondary_brush_config`:
     /// `(primary_base_size, dual_link_size, dual_has_own_size_sensor)`.
     #[serde(skip)]
@@ -1408,6 +1411,7 @@ impl Default for NativeBrushConfig {
             watercolor: None,
             krita: None,
             procreate: None,
+            mypaint: None,
             secondary_size_mode: None,
         }
     }
@@ -1809,6 +1813,7 @@ impl NativeBrushConfig {
         self.use_pressure
             && !self.csp_rules
             && self.procreate.is_none()
+            && self.mypaint.is_none()
             && self.min_size_factor <= 0.25
             && !self.enable_flick_taper
             && !self.taper.as_ref().is_some_and(|t| t.is_active())

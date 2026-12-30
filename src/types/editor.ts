@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { KritaBrushSpec } from './kritaBrush';
+import type { MyPaintBrushSpec } from './mypaintBrush';
 import type { ProcreateBrushSpec } from './procreateBrush';
 import { PerspectiveRuler, StraightRuler } from './perspective';
 import type { TileSnapshotEntry } from '../utils/tauriEnv';
@@ -626,6 +627,8 @@ export interface CspBrush {
   krita?: KritaBrushSpec;
   /** Imported from Procreate: painted by the engine's own Procreate strokes. */
   procreate?: ProcreateBrushSpec;
+  /** Imported from MyPaint: painted by the engine's own MyPaint strokes. */
+  mypaint?: MyPaintBrushSpec;
   blendTipsMode?: CspBlendTipsMode; // normal | darken | compare
   brushCombineMode?: CspBrushCombineMode;
   sizeSensor?: CspSensorConfig;
@@ -744,6 +747,8 @@ export interface BrushSettings {
   krita?: KritaBrushSpec;
   /** Imported from Procreate: painted by the engine's own Procreate strokes. */
   procreate?: ProcreateBrushSpec;
+  /** Imported from MyPaint: painted by the engine's own MyPaint strokes. */
+  mypaint?: MyPaintBrushSpec;
   blendTipsMode?: CspBlendTipsMode; // CSP Blend brush tips with darken / compare
   brushCombineMode?: CspBrushCombineMode;
   spacing: number; // Spacing between stamps (0.01 to 1.0)
@@ -1964,6 +1969,16 @@ export interface InkTimelapseMetadata {
   frames?: InkTimelapseFrameMetadata[];
 }
 
+/** Something of another program's file that could not be brought over as it was */
+export interface ImportNote {
+  code: string;
+  /** Name of the mode, filter or fill it is about */
+  detail?: string | null;
+  /** The first few layers it happened to, empty if it concerns the whole file */
+  layers: string[];
+  count: number;
+}
+
 export interface LoadedDocument {
   id?: string;
   name: string;
@@ -1980,6 +1995,8 @@ export interface LoadedDocument {
   workTimeMs?: number;
   /** Visible Clip Studio correction layers that the import left out. */
   skippedCorrectionLayers?: number;
+  /** What a file of another program lost when it was opened. */
+  importNotes?: ImportNote[];
 }
 
 export type CmykStandard = 'japan-color-2001' | 'us-web-coated-swop' | 'iso-coated-v2';
