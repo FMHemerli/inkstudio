@@ -78,7 +78,7 @@ export const OklchDisc: React.FC<OklchDiscProps> = ({
 
   const size = Math.min(
     200,
-    Math.max(72, measured.width - 12 - BAR_SPACE),
+    Math.max(36, measured.width - 8 - BAR_SPACE),
     Math.max(72, measured.height - 8)
   );
   const width = size + BAR_SPACE;

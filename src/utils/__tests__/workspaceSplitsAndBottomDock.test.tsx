@@ -27,6 +27,7 @@ import { useWorkspaceStore, workspaceStoreActions } from '../../stores/useWorksp
 import {
   BottomDockView,
   DockGroupView,
+  getCellWidths,
   detectDockDropTarget,
   renderPanelIcon,
 } from '../../components/DockWorkspace';
@@ -605,6 +606,15 @@ describe('Side-by-Side Split Palettes, Bottom Dock Zone & Granular Locks', () =>
     expect(parsed.bundle.layout.bottomDock?.cells[0].panelIds).toEqual(['color-sets']);
   });
 
+  it('estimates side-by-side widths with the minimum of each cell', () => {
+    expect(getCellWidths(200, [1])).toEqual([200]);
+    expect(getCellWidths(204, [1, 1])).toEqual([100, 100]);
+    expect(getCellWidths(200, [0.185, 0.815])).toEqual([68, 128]);
+    // The narrowest column of two, and one that is too narrow for its three panels
+    expect(getCellWidths(144, [0.16, 0.84])[0]).toBe(68);
+    expect(getCellWidths(150, [1, 2, 3])).toEqual([68, 68, 68]);
+  });
+
   it('enforces locks in DockGroupView, BottomDockView, and FloatingPanelWindow while keeping tab switching usable', () => {
     const dom = installMiniDom();
     let root: Root | null = null;
@@ -710,6 +720,11 @@ describe('Side-by-Side Split Palettes, Bottom Dock Zone & Granular Locks', () =>
       // Split row renders both cells and locked vertical splitter
       expect(dom.container.findByAttr('data-testid', 'dock-cell-cell-a')).not.toBeNull();
       expect(dom.container.findByAttr('data-testid', 'dock-cell-cell-b')).not.toBeNull();
+      // Neither side can be squeezed to nothing
+      for (const id of ['cell-a', 'cell-b']) {
+        const cell = dom.container.findByAttr('data-testid', `dock-cell-${id}`)!;
+        expect(cell.getAttribute('class')).toContain('min-w-[68px]');
+      }
       const cellSplitter = dom.container.findByAttr('data-testid', 'dock-cell-splitter-grp-split-0');
       expect(cellSplitter?.getAttribute('data-locked')).toBe('true');
 
