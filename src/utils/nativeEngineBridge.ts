@@ -3702,17 +3702,19 @@ export async function nativeSelectMagicWand(params: {
   });
 }
 
-/** Selection from a layer's opaque pixels (CSP "Selection from layer" / Ctrl+Click thumbnail). */
+/** Selection from a layer's opaque pixels or its 8-bit layer mask (Ctrl+Click thumbnail). */
 export async function nativeSelectLayerAlpha(params: {
   docId?: string | null;
   layerId?: string | null;
   mode?: NativeSelectionCombineMode;
+  targetMask?: boolean;
 }): Promise<NativeSelectionMetaSnapshot | null> {
   if (!isTauriDesktopRuntime()) return null;
   return invokeNative<NativeSelectionMetaSnapshot>('native_select_layer_alpha', {
     docId: params.docId ?? null,
     layerId: params.layerId ?? null,
     mode: params.mode ?? 'replace',
+    targetMask: params.targetMask ?? false,
   });
 }
 

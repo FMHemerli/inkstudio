@@ -13,6 +13,6 @@ pub use mask::{
 pub use ops::{
     clear_outside_selection, clear_selection_pixels, copy_selection, cut_selection,
     fill_selection_color, fill_selection_mask, move_selection_to_new_layer, paste_selection,
-    select_lasso, select_layer_alpha, select_magic_wand, select_rect, MaskFillRegion,
-    SelectionFillResult, SelectionOpResult,
+    select_lasso, select_layer_alpha, select_layer_alpha_for_target, select_magic_wand,
+    select_rect, MaskFillRegion, SelectionFillResult, SelectionOpResult,
 };

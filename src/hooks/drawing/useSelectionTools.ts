@@ -11,6 +11,7 @@ import {
   ToolType,
   TransformMode,
   TransformSession,
+  isFolderLikeLayer,
 } from '../../types/editor';
 import { documentStore } from '../../utils/documentStore';
 import type { TileFormat } from '../../utils/tauriEnv';
@@ -69,6 +70,7 @@ import {
   isLayerEffectivelyLocked,
   isLayerMaskDisabled,
   isMaskEditTargetActive,
+  layerHasMask,
 } from '../layerManager/layerTreeOps';
 
 /** True when edits go to the layer's mask instead of its pixels. */
@@ -280,7 +282,11 @@ export interface UseSelectionToolsResult {
   handleFeatherSelection: (radius?: number) => void;
   handleInvertSelection: () => void;
   handleSelectAll: () => void;
-  handleSelectLayerPixels: (layerId?: string, mode?: NativeSelectionCombineMode) => void;
+  handleSelectLayerPixels: (
+    layerId?: string,
+    mode?: NativeSelectionCombineMode,
+    target?: 'layer' | 'mask'
+  ) => void;
   handleQuickTransformLayer: (op: QuickLayerTransform) => void;
   handleStartTransform: (initialMode?: TransformMode) => void;
   handleStartTransformLayer: (
@@ -703,10 +709,30 @@ export function useSelectionTools({
   }, []);
 
   const handleSelectLayerPixels = useCallback(
-    (layerId?: string, mode: NativeSelectionCombineMode = 'replace') => {
+    (
+      layerId?: string,
+      mode: NativeSelectionCombineMode = 'replace',
+      target?: 'layer' | 'mask'
+    ) => {
+      if (transformSession?.active) {
+        showToast(t('Finish or cancel the current transform first'));
+        return;
+      }
       const targetId = layerId || activeLayerId;
-      const target = layers.find((l) => l.id === targetId);
-      if (!target || target.type === 'folder' || target.type === 'adjustment') {
+      const targetLayer = layers.find((l) => l.id === targetId);
+      if (!targetLayer) {
+        showToast(t('Select a layer with pixels'));
+        return;
+      }
+      const targetMask =
+        target === 'mask'
+          ? true
+          : target === 'layer'
+            ? false
+            : targetId === activeLayerId && isEditingLayerMask(targetLayer, selectedLayerIds);
+      if (targetMask) {
+        if (!layerHasMask(targetLayer)) return;
+      } else if (isFolderLikeLayer(targetLayer) || targetLayer.type === 'adjustment') {
         showToast(t('Select a layer with pixels'));
         return;
       }
@@ -714,15 +740,18 @@ export function useSelectionTools({
         docId: documentStore.getActiveDocumentId(),
         layerId: targetId,
         mode,
+        targetMask,
       })
         .then((meta) => {
           const next = selectionMetaToCanvasSelection(meta);
           setSelection(next);
-          if (!next && mode === 'replace') showToast(t('Layer is empty'));
+          if (!next && mode === 'replace') {
+            showToast(targetMask ? t('Mask is empty') : t('Layer is empty'));
+          }
         })
         .catch(() => {});
     },
-    [activeLayerId, layers, showToast]
+    [activeLayerId, layers, selectedLayerIds, showToast, transformSession?.active]
   );
 
   // --- Interactive 5-Mode DX12 GPU Transform & Warp ---

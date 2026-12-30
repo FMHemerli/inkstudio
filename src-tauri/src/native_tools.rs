@@ -19,7 +19,7 @@ use ink_engine::selection::ops::{
 use ink_engine::selection::{
     clear_outside_selection, clear_selection_pixels, copy_selection, cut_selection,
     fill_selection_color, fill_selection_mask, move_selection_to_new_layer, paste_selection,
-    select_lasso, select_layer_alpha, select_magic_wand, select_rect, MaskFillRegion,
+    select_lasso, select_layer_alpha_for_target, select_magic_wand, select_rect, MaskFillRegion,
     SelectionCombineMode, SelectionFillResult, SelectionMetaSnapshot, SparseSelectionMask, WandReferMode,
 };
 use ink_engine::tiles::{parse_hex_rgba8, RectI32, TileCoord};
@@ -565,12 +565,63 @@ pub async fn native_select_layer_alpha(
     doc_id: Option<String>,
     layer_id: Option<String>,
     mode: Option<SelectionCombineMode>,
+    target_mask: Option<bool>,
 ) -> Result<SelectionMetaSnapshot, String> {
+    let app_for_worker = app.clone();
+    let target_mask = target_mask.unwrap_or(false);
     let (did, snap) = tauri::async_runtime::spawn_blocking(
         move || -> Result<(String, SelectionMetaSnapshot), String> {
             native_engine::barrier_flush_active_stroke(true);
             let did = resolve_doc_id(doc_id.as_deref())?;
             let docs = documents_handle();
+
+            // Commit any active floating selection directly on `doc` before taking a read-only
+            // CoW snapshot, so lifted pixels and undo history are never discarded on write-back.
+            let committed_float = {
+                let mut mgr = docs.write();
+                let scratch = std::sync::Arc::clone(mgr.scratch_backend());
+                let doc = mgr
+                    .get_document_mut(&did)
+                    .ok_or_else(|| format!("Document not found: {did}"))?;
+                let lid = layer_id
+                    .clone()
+                    .or_else(|| doc.active_layer_id.clone())
+                    .ok_or_else(|| "No active layer".to_string())?;
+                let eligible = doc.layer(&lid).is_some_and(|l| {
+                    if target_mask {
+                        l.grid.has_mask
+                    } else {
+                        l.meta.layer_type.has_tiles()
+                    }
+                });
+                if eligible
+                    && doc
+                        .selection
+                        .as_ref()
+                        .is_some_and(|s| s.floating.is_some())
+                {
+                    let fl_layer = doc
+                        .selection
+                        .as_ref()
+                        .and_then(|s| s.floating.as_ref().map(|f| f.layer_id.clone()));
+                    let dirty = fl_layer.into_iter().collect::<Vec<_>>();
+                    let probe = if dirty.is_empty() {
+                        None
+                    } else {
+                        collab_probe(doc, Some(&dirty))
+                    };
+                    let _ = commit_floating_selection(doc, Some(scratch.as_ref()))?;
+                    let collab = collab_finish(&did, doc, probe, None);
+                    Some((dirty, collab))
+                } else {
+                    None
+                }
+            };
+            if let Some((dirty, collab)) = committed_float {
+                notify_after_doc_mutation(&app_for_worker, &did, dirty);
+                emit_collab_local_pixels(&app_for_worker, collab);
+            }
+
             let (mut doc_snap, scratch, lid, before_fp) = {
                 let mgr = docs.read();
                 let scratch = std::sync::Arc::clone(mgr.scratch_backend());
@@ -588,10 +639,11 @@ pub async fn native_select_layer_alpha(
                 )
             };
             let s = crate::system_perf::run_on_worker_pool(|| {
-                select_layer_alpha(
+                select_layer_alpha_for_target(
                     &mut doc_snap,
                     &lid,
                     mode.unwrap_or(SelectionCombineMode::Replace),
+                    target_mask,
                     Some(scratch.as_ref()),
                 )
             })?;
@@ -604,10 +656,11 @@ pub async fn native_select_layer_alpha(
                 doc.dirty_for_render = true;
                 s
             } else {
-                let fresh = select_layer_alpha(
+                let fresh = select_layer_alpha_for_target(
                     doc,
                     &lid,
                     mode.unwrap_or(SelectionCombineMode::Replace),
+                    target_mask,
                     Some(scratch.as_ref()),
                 )?;
                 doc.dirty_for_render = true;

@@ -509,13 +509,25 @@ pub fn select_magic_wand(
     Ok(sel.snapshot_meta())
 }
 
-/// "Select Layer Pixels" (Clip Studio Paint `Selection from layer` / Ctrl+Click thumbnail):
-/// builds a selection whose per-pixel strength equals the layer's alpha (including its
+/// Builds a selection whose per-pixel strength equals the layer's alpha (including its
 /// enabled layer mask), combined with the existing selection using `mode`.
 pub fn select_layer_alpha(
     doc: &mut Document,
     layer_id: &str,
     mode: SelectionCombineMode,
+    scratch: Option<&dyn ScratchBackend>,
+) -> Result<SelectionMetaSnapshot, String> {
+    select_layer_alpha_for_target(doc, layer_id, mode, false, scratch)
+}
+
+/// Builds a selection from either a layer's opaque pixels (`target_mask = false`) or its
+/// 8-bit layer mask grayscale values (`target_mask = true`), combined with the existing
+/// selection using `mode`.
+pub fn select_layer_alpha_for_target(
+    doc: &mut Document,
+    layer_id: &str,
+    mode: SelectionCombineMode,
+    target_mask: bool,
     scratch: Option<&dyn ScratchBackend>,
 ) -> Result<SelectionMetaSnapshot, String> {
     let w = doc.dimensions.width as usize;
@@ -533,10 +545,17 @@ pub fn select_layer_alpha(
         let layer = doc
             .layer(layer_id)
             .ok_or_else(|| format!("Layer not found: {layer_id}"))?;
-        if !layer.meta.layer_type.has_tiles() {
-            return Ok(keep_current(doc));
+        if target_mask {
+            if !layer.grid.has_mask {
+                return Ok(keep_current(doc));
+            }
+            false
+        } else {
+            if !layer.meta.layer_type.has_tiles() {
+                return Ok(keep_current(doc));
+            }
+            !layer.grid.tiles.is_empty()
         }
-        !layer.grid.tiles.is_empty()
     };
 
     // Commit any active floating selection first so lifted pixels are never silently dropped
@@ -549,26 +568,66 @@ pub fn select_layer_alpha(
         let _ = commit_floating_selection(doc, scratch)?;
     }
 
-    let layer = doc
-        .layer(layer_id)
-        .ok_or_else(|| format!("Layer not found: {layer_id}"))?;
-    if !layer_has_tiles && layer.grid.tiles.is_empty() {
-        if mode == SelectionCombineMode::Replace || mode == SelectionCombineMode::Intersect {
-            doc.selection = None;
-            return Ok(SelectionMetaSnapshot::empty());
-        }
-        return Ok(keep_current(doc));
-    }
-
     let full = RectI32::new(0, 0, w as u32, h as u32);
-    let rgba = layer.grid.read_rgba8_rect(full, false, scratch)?;
-    let mut mask: Vec<u8> = rgba.as_chunks::<4>().0.iter().map(|px| px[3]).collect();
-    if layer.grid.has_mask && layer.meta.mask_enabled.unwrap_or(true) {
-        let layer_mask = layer.grid.read_mask8_rect(full, scratch)?;
-        for (a, &m) in mask.iter_mut().zip(layer_mask.iter()) {
-            *a = ((u32::from(*a) * u32::from(m) + 127) / 255) as u8;
+    let mask: Vec<u8> = if target_mask {
+        let layer = doc
+            .layer(layer_id)
+            .ok_or_else(|| format!("Layer not found: {layer_id}"))?;
+        if !layer.grid.has_mask {
+            return Ok(keep_current(doc));
         }
-    }
+        if layer.grid.mask_tiles.is_empty() {
+            match layer.grid.mask_default_value {
+                0 => {
+                    if mode == SelectionCombineMode::Replace
+                        || mode == SelectionCombineMode::Intersect
+                    {
+                        doc.selection = None;
+                        return Ok(SelectionMetaSnapshot::empty());
+                    }
+                    return Ok(keep_current(doc));
+                }
+                255 => match mode {
+                    SelectionCombineMode::Replace | SelectionCombineMode::Add => {
+                        let all = SparseSelectionMask::new_all(w as u32, h as u32);
+                        let snap = all.snapshot_meta();
+                        doc.selection = Some(all);
+                        return Ok(snap);
+                    }
+                    SelectionCombineMode::Subtract => {
+                        doc.selection = None;
+                        return Ok(SelectionMetaSnapshot::empty());
+                    }
+                    SelectionCombineMode::Intersect => {
+                        return Ok(keep_current(doc));
+                    }
+                },
+                _ => {}
+            }
+        }
+        layer.grid.read_mask8_rect(full, scratch)?
+    } else {
+        let layer = doc
+            .layer(layer_id)
+            .ok_or_else(|| format!("Layer not found: {layer_id}"))?;
+        if !layer_has_tiles && layer.grid.tiles.is_empty() {
+            if mode == SelectionCombineMode::Replace || mode == SelectionCombineMode::Intersect {
+                doc.selection = None;
+                return Ok(SelectionMetaSnapshot::empty());
+            }
+            return Ok(keep_current(doc));
+        }
+
+        let rgba = layer.grid.read_rgba8_rect(full, false, scratch)?;
+        let mut alpha: Vec<u8> = rgba.as_chunks::<4>().0.iter().map(|px| px[3]).collect();
+        if layer.grid.has_mask && layer.meta.mask_enabled.unwrap_or(true) {
+            let layer_mask = layer.grid.read_mask8_rect(full, scratch)?;
+            for (a, &m) in alpha.iter_mut().zip(layer_mask.iter()) {
+                *a = ((u32::from(*a) * u32::from(m) + 127) / 255) as u8;
+            }
+        }
+        alpha
+    };
 
     let mut min_x = w;
     let mut min_y = h;

@@ -823,14 +823,14 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
           { id: 'select-div-1', label: '', divider: true },
           {
             id: 'select-layer-pixels',
-            label: t('Select Layer Pixels'),
+            label: isMaskTargetActive ? t('Select Mask Pixels') : t('Select Layer Pixels'),
             shortcut: sc('layer.selectPixels'),
             disabled:
               !hasOpenDocument ||
               !handleSelectLayerPixels ||
               !activeLayer ||
-              isFolderLikeLayer(activeLayer) ||
-              activeLayer.type === 'adjustment',
+              (!isMaskTargetActive &&
+                (isFolderLikeLayer(activeLayer) || activeLayer.type === 'adjustment')),
             onClick: () => handleSelectLayerPixels?.(),
           },
           { id: 'select-div-layer', label: '', divider: true },

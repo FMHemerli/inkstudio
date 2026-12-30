@@ -234,8 +234,12 @@ export interface RightSidebarProps {
   onMergeFolder?: (folderId: string) => void;
   /** Merges the active layer into the raster layer below it. */
   onMergeDown?: (targetLayerId?: string) => void;
-  /** Selection from a layer's opaque pixels (Ctrl+Click thumbnail; +Shift add, +Alt subtract). */
-  onSelectLayerPixels?: (layerId: string, mode: 'replace' | 'add' | 'subtract' | 'intersect') => void;
+  /** Selection from a layer's opaque pixels or its mask (Ctrl+Click thumbnail; +Shift add, +Alt subtract). */
+  onSelectLayerPixels?: (
+    layerId: string,
+    mode: 'replace' | 'add' | 'subtract' | 'intersect',
+    target?: 'layer' | 'mask'
+  ) => void;
   onTransformLayer?: () => void;
   onReorderLayers?: (draggedId: string, targetId: string, position: 'above' | 'below' | 'inside') => void;
   onToggleReferenceLayer?: (id: string) => void;
@@ -2567,7 +2571,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                                           ? 'add'
                                           : e.altKey
                                             ? 'subtract'
-                                            : 'replace'
+                                            : 'replace',
+                                      'layer'
                                     );
                                     return;
                                   }
@@ -2598,7 +2603,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                                           ? 'add'
                                           : e.altKey
                                             ? 'subtract'
-                                            : 'replace'
+                                            : 'replace',
+                                      'layer'
                                     );
                                     return;
                                   }
@@ -2625,7 +2631,6 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   if (justDraggedRef.current) return;
-                                  // CSP / Photoshop: Ctrl+Click thumbnail = selection from layer pixels
                                   if ((e.ctrlKey || e.metaKey) && onSelectLayerPixels && !isFolderLikeLayer(layer)) {
                                     onSelectLayerPixels(
                                       layer.id,
@@ -2635,7 +2640,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                                           ? 'add'
                                           : e.altKey
                                             ? 'subtract'
-                                            : 'replace'
+                                            : 'replace',
+                                      'layer'
                                     );
                                     return;
                                   }
@@ -2745,6 +2751,20 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     if (justDraggedRef.current) return;
+                                    if ((e.ctrlKey || e.metaKey) && onSelectLayerPixels) {
+                                      onSelectLayerPixels(
+                                        layer.id,
+                                        e.shiftKey && e.altKey
+                                          ? 'intersect'
+                                          : e.shiftKey
+                                            ? 'add'
+                                            : e.altKey
+                                              ? 'subtract'
+                                              : 'replace',
+                                        'mask'
+                                      );
+                                      return;
+                                    }
                                     onSelectLayer(layer.id);
                                     onSelectEditTarget?.('mask');
                                   }}
@@ -2766,7 +2786,11 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                                       ? 'ring-[1.5px] ring-ui-accent'
                                       : 'ring-1 ring-ui-default'
                                   }`}
-                                  title={t('Layer Mask')}
+                                  title={
+                                    onSelectLayerPixels
+                                      ? t('Layer Mask (Ctrl+Click: select mask pixels)')
+                                      : t('Layer Mask')
+                                  }
                                 >
                                   {layer.maskThumbnailUrl ? (
                                     <img
@@ -3264,6 +3288,23 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
 
           const maskActionItems = (
             <>
+              {onSelectLayerPixels && (
+                <>
+                  <button
+                    type="button"
+                    data-testid="context-menu-select-mask-pixels"
+                    onClick={() => {
+                      onSelectLayerPixels(targetLayer.id, 'replace', 'mask');
+                      setContextMenu(null);
+                    }}
+                    className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover flex items-center justify-between gap-3 cursor-pointer"
+                  >
+                    <span>{t('Select Mask Pixels')}</span>
+                    <span className="text-[9px] text-ui-muted font-ui-mono">{t('Ctrl+Click')}</span>
+                  </button>
+                  <div className="my-0.5 border-t border-ui-subtle" />
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => {
@@ -3563,7 +3604,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                       type="button"
                       data-testid="context-menu-select-pixels"
                       onClick={() => {
-                        onSelectLayerPixels(targetLayer.id, 'replace');
+                        onSelectLayerPixels(targetLayer.id, 'replace', 'layer');
                         setContextMenu(null);
                       }}
                       className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover flex items-center justify-between gap-3 cursor-pointer"

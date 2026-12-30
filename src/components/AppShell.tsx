@@ -611,7 +611,8 @@ export interface AppShellProps {
   onMergeFolder?: (folderId: string) => void;
   onSelectLayerPixels?: (
     layerId: string,
-    mode: 'replace' | 'add' | 'subtract' | 'intersect'
+    mode: 'replace' | 'add' | 'subtract' | 'intersect',
+    target?: 'layer' | 'mask'
   ) => void;
   onPlayAutoAction?: (action: AutoAction) => void;
   externalFileDropTarget?: ExternalFileDropTarget | null;

@@ -617,7 +617,9 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
           }
         },
         'layer.selectPixels': () => {
-          if (propsRef.current.hasOpenDocument) propsRef.current.handleSelectLayerPixels?.();
+          const p = propsRef.current;
+          if (!p.hasOpenDocument || p.transformSession?.active) return;
+          p.handleSelectLayerPixels?.();
         },
         'layer.applyMask': () => {
           const p = propsRef.current;
