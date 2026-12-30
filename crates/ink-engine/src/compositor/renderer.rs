@@ -18,7 +18,6 @@ use super::layer_tree::{
     CompositingUnit, LayerTreeNode, TreeNodeRenderGroup,
 };
 use super::lut::{parse_adjustment_data, AdjustmentLutCache, ParsedAdjustment};
-use crate::tools::filters::TonalSpec;
 use super::shaders::{
     blend_mode_needs_backdrop, blend_mode_to_code, build_adjustment_shader_wgsl,
     build_blit_normal_shader_wgsl, build_blit_shader_wgsl, build_layer_tile_normal_shader_wgsl,
@@ -7628,7 +7627,6 @@ fn render_adjustment_layer(
             [highlights[0], highlights[1], highlights[2], 0.0],
             u32::from(*preserve_luminosity),
         ),
-        ParsedAdjustment::GradientMap { .. } => (1u32, [0.0; 4], [0.0; 4], [0.0; 4], 0u32),
         ParsedAdjustment::HueSaturation { hue, saturation, luminosity } => (
             3u32,
             [hue / 360.0, saturation / 100.0, luminosity / 100.0, 0.0],
@@ -7639,10 +7637,7 @@ fn render_adjustment_layer(
         ParsedAdjustment::Binarization { threshold } => {
             (4u32, [f32::from(*threshold), 0.0, 0.0, 0.0], [0.0; 4], [0.0; 4], 0u32)
         }
-        ParsedAdjustment::Uniform(TonalSpec::Posterization { .. }) => {
-            (5u32, [0.0; 4], [0.0; 4], [0.0; 4], 0u32)
-        }
-        _ => (0u32, [0.0; 4], [0.0; 4], [0.0; 4], 0u32),
+        _ => (ctx.lut_cache.adj_mode(&layer.meta.id), [0.0; 4], [0.0; 4], [0.0; 4], 0u32),
     };
 
     let has_mask = layer_has_active_mask(layer);

@@ -1140,7 +1140,7 @@ impl CompiledAdjustment {
             ParsedAdjustment::Binarization { threshold } => Some(Self::Binarization { threshold }),
             other => {
                 let (mode, lut) = build_adjustment_lut_rgba8(&other);
-                if mode == 1 {
+                if matches!(mode, 1 | 6) {
                     Some(Self::GradientMapLut(lut))
                 } else {
                     Some(Self::PerChannelLut(lut))
@@ -1211,10 +1211,11 @@ impl CompiledAdjustment {
                 Self::Binarization { threshold } => binarize_pixel([r, g, b], *threshold),
             };
 
-            let (tr, tg, tb) = if is_normal {
-                (ar as f32 / 255.0, ag as f32 / 255.0, ab as f32 / 255.0)
+            let target = [ar, ag, ab].map(|v| v as f32 / 255.0);
+            let [tr, tg, tb] = if is_normal {
+                target
             } else {
-                blend_color(blend_mode, [r, g, b].map(|v| v as f32 / 255.0), [ar, ag, ab].map(|v| v as f32 / 255.0)).into()
+                blend_color(blend_mode, [r, g, b].map(|v| v as f32 / 255.0), target)
             };
 
             let inv = 1.0 - strength;
