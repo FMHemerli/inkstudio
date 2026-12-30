@@ -7,7 +7,7 @@ import {
   Check,
   ArrowLeftRight,
 } from '../icons';
-import { ToolType, CanvasColorMode } from '../types/editor';
+import { ToolType } from '../types/editor';
 import {
   hexToRgb,
   rgbToHex,
@@ -15,7 +15,6 @@ import {
   hsvToHex,
   hexToCmyk,
   cmykToHex,
-  enforceColorMode,
   isValidHex,
 } from '../utils/colorUtils';
 import { safeLocalStorageGetItem, safeLocalStorageSetItem } from '../utils/safeStorage';
@@ -29,7 +28,6 @@ export interface ColorSliderProps {
   onPrimaryColorChange: (color: string, commit?: boolean) => void;
   onSecondaryColorChange: (color: string, commit?: boolean) => void;
   onSwapColors?: () => void;
-  colorMode?: CanvasColorMode;
   currentTool?: ToolType;
   onSelectTool?: (tool: ToolType) => void;
   isTransparentColor?: boolean;
@@ -62,7 +60,6 @@ export const ColorSlider: React.FC<ColorSliderProps> = ({
   onPrimaryColorChange,
   onSecondaryColorChange,
   onSwapColors,
-  colorMode = 'color',
   currentTool: _currentTool = 'brush',
   onSelectTool: _onSelectTool,
   isTransparentColor: controlledTransparentColor,
@@ -171,21 +168,17 @@ export const ColorSlider: React.FC<ColorSliderProps> = ({
     setHexDraft(cleanHex.replace('#', '').toUpperCase());
   }, [activeColor]);
 
-  // Emit color updates to parent and return the final color-mode-enforced hex
+  // Emit color updates to parent and return them
   const commitHexColor = useCallback(
     (newHex: string, commitToRecent = false): string => {
-      let finalHex = newHex;
-      if (colorMode && colorMode !== 'color') {
-        finalHex = enforceColorMode(finalHex, colorMode);
-      }
       if (activeTarget === 'primary') {
-        onPrimaryColorChange(finalHex, commitToRecent);
+        onPrimaryColorChange(newHex, commitToRecent);
       } else {
-        onSecondaryColorChange(finalHex, commitToRecent);
+        onSecondaryColorChange(newHex, commitToRecent);
       }
-      return finalHex;
+      return newHex;
     },
-    [activeTarget, colorMode, onPrimaryColorChange, onSecondaryColorChange]
+    [activeTarget, onPrimaryColorChange, onSecondaryColorChange]
   );
 
   // Channel update handler (updates synchronous refs so fast pointerdown+pointerup taps never revert)

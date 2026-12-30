@@ -43,7 +43,7 @@ export const ColorHistoryPanel: React.FC<ColorHistoryPanelProps> = React.memo(
   ({ colorMode = 'color', containerWidth = 224 }) => {
     const { t, td } = useI18n();
     const recentColors = useToolStore((s) => s.recentColors);
-    const primaryColor = useToolStore((s) => s.primaryColor);
+    const primaryColor = useToolStore((s) => s.pickedPrimaryColor);
     const columns = useColorSetsStore((s) => s.historyColumns);
     const activeSetName = useColorSetsStore(
       (s) => s.sets.find((set) => set.id === s.activeSetId)?.name ?? s.sets[0]?.name ?? 'Color Set'

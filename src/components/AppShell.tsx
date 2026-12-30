@@ -239,6 +239,9 @@ interface CanvasAreaContainerProps {
   commandHandlers?: WorkspaceCommandHandlers;
 }
 
+/** Takes no arguments, so that a click event is not read as a color mode. */
+const swapColors = () => toolStoreActions.swapColors();
+
 /**
  * Isolated store-connected CanvasArea wrapper so tool/brush/color changes only
  * re-render CanvasArea without re-rendering AppShell, Header, or RightSidebar.
@@ -383,7 +386,7 @@ const CanvasAreaContainer: React.FC<CanvasAreaContainerProps> = React.memo((prop
       onUpdateRetouchSettings={toolStoreActions.updateRetouchSettings}
       penSettings={penSettings}
       primaryColor={primaryColor}
-      onSwapColors={toolStoreActions.swapColors}
+      onSwapColors={swapColors}
       selection={props.selection}
       onDeselect={props.onDeselect}
       onTransformSelection={props.onTransformSelection}

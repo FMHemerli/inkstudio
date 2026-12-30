@@ -20,7 +20,7 @@ const LazySphereColorPickerModal = React.lazy(() =>
   import('./SphereColorPicker').then((m) => ({ default: m.SphereColorPickerModal }))
 );
 import { ToolType, CanvasColorMode } from '../types/editor';
-import { isValidHex, enforceColorMode } from '../utils/colorUtils';
+import { isValidHex } from '../utils/colorUtils';
 import { safeLocalStorageSetItem } from '../utils/safeStorage';
 import {
   useColorSetsStore,
@@ -149,17 +149,14 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({
     (rawHex: string, commit: boolean) => {
       const clean = rawHex.trim();
       if (!isValidHex(clean)) return;
-      let hex = clean.startsWith('#') ? clean : `#${clean}`;
-      if (colorMode && colorMode !== 'color') {
-        hex = enforceColorMode(hex, colorMode);
-      }
+      const hex = clean.startsWith('#') ? clean : `#${clean}`;
       if (activeTarget === 'primary') {
         onPrimaryColorChange(hex, commit);
       } else {
         onSecondaryColorChange(hex, commit);
       }
     },
-    [activeTarget, colorMode, onPrimaryColorChange, onSecondaryColorChange]
+    [activeTarget, onPrimaryColorChange, onSecondaryColorChange]
   );
 
   const handleHexChange = (raw: string) => {
@@ -184,15 +181,13 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({
 
   const handleSphereColorChange = useCallback(
     ({ hex }: { hex: string }, commit?: boolean) => {
-      const finalHex =
-        colorMode && colorMode !== 'color' ? enforceColorMode(hex, colorMode) : hex;
       if (activeTarget === 'primary') {
-        onPrimaryColorChange(finalHex, commit);
+        onPrimaryColorChange(hex, commit);
       } else {
-        onSecondaryColorChange(finalHex, commit);
+        onSecondaryColorChange(hex, commit);
       }
     },
-    [activeTarget, colorMode, onPrimaryColorChange, onSecondaryColorChange]
+    [activeTarget, onPrimaryColorChange, onSecondaryColorChange]
   );
 
   const computeHistoryPopoverPosition = useCallback(() => {
@@ -542,7 +537,6 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({
                   onPrimaryColorChange={onPrimaryColorChange}
                   onSecondaryColorChange={onSecondaryColorChange}
                   onSwapColors={onSwapColors}
-                  colorMode={colorMode}
                   currentTool={currentTool}
                   onSelectTool={onSelectTool}
                   recentColors={recentColors}
@@ -563,7 +557,6 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({
                   onPrimaryColorChange={onPrimaryColorChange}
                   onSecondaryColorChange={onSecondaryColorChange}
                   onSwapColors={onSwapColors}
-                  colorMode={colorMode}
                   currentTool={currentTool}
                   onSelectTool={onSelectTool}
                   recentColors={[]}
@@ -582,7 +575,6 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({
               onPrimaryColorChange={onPrimaryColorChange}
               onSecondaryColorChange={onSecondaryColorChange}
               onSwapColors={onSwapColors}
-              colorMode={colorMode}
               currentTool={currentTool}
               onSelectTool={onSelectTool}
               recentColors={recentColors}
@@ -600,7 +592,6 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({
             onPrimaryColorChange={onPrimaryColorChange}
             onSecondaryColorChange={onSecondaryColorChange}
             onSwapColors={onSwapColors}
-            colorMode={colorMode}
             currentTool={currentTool}
             onSelectTool={onSelectTool}
             recentColors={[]}
@@ -614,7 +605,6 @@ export const ColorPanel: React.FC<ColorPanelProps> = ({
           <OklchDisc
             color={activeColor}
             onColorChange={handleDiscColorChange}
-            colorMode={colorMode}
             containerWidth={containerWidth}
             containerHeight={bodyAvailHeight}
           />

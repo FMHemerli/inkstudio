@@ -48,8 +48,8 @@ export const FocusToolRail: React.FC<FocusToolRailProps> = React.memo(
     const currentTool = useToolStore((s) => s.tool);
     const lastSelectionTool = useToolStore((s) => s.lastSelectionTool);
     const selectionTool = isSelectionTool(currentTool) ? currentTool : lastSelectionTool;
-    const primaryColor = useToolStore((s) => s.primaryColor);
-    const secondaryColor = useToolStore((s) => s.secondaryColor);
+    const primaryColor = useToolStore((s) => s.pickedPrimaryColor);
+    const secondaryColor = useToolStore((s) => s.pickedSecondaryColor);
     const isTransparentColor = useToolStore((s) => s.isTransparentColor);
 
     const railRef = useRef<HTMLDivElement>(null);

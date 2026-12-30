@@ -97,8 +97,12 @@ export interface ToolStoreState {
   lastBrushSettings: BrushSettings | null;
   lastDecorationSettings: BrushSettings | null;
   lastEraserSettings: BrushSettings | null;
+  /** Colors that are drawn: the picked ones as the color mode of the canvas allows them. */
   primaryColor: string;
   secondaryColor: string;
+  /** Colors as they were picked, for swatches and color panels. */
+  pickedPrimaryColor: string;
+  pickedSecondaryColor: string;
   isTransparentColor: boolean;
   recentColors: string[];
   quickModifiers: QuickModifiersState;
@@ -401,6 +405,8 @@ const createInitialToolState = (): ToolStoreState => {
     lastEraserSettings: null,
     primaryColor: '#000000',
     secondaryColor: '#ffffff',
+    pickedPrimaryColor: '#000000',
+    pickedSecondaryColor: '#ffffff',
     isTransparentColor: false,
     recentColors: loadInitialRecentColors(),
     quickModifiers: {
@@ -1187,7 +1193,7 @@ export const toolStoreActions = {
     }
 
     const historyResult = commit
-      ? pushColorHistory(state.recentColors, effective)
+      ? pushColorHistory(state.recentColors, color)
       : { list: state.recentColors, changed: false };
     const nextRecent = historyResult.list;
 
@@ -1209,6 +1215,7 @@ export const toolStoreActions = {
 
     useToolStore.setState({
       primaryColor: effective,
+      pickedPrimaryColor: color,
       isTransparentColor: false,
       brushSettings: nextBrush,
       lastBrushSettings:
@@ -1253,12 +1260,13 @@ export const toolStoreActions = {
     }
 
     const historyResult = commit
-      ? pushColorHistory(state.recentColors, effective)
+      ? pushColorHistory(state.recentColors, color)
       : { list: state.recentColors, changed: false };
     const nextRecent = historyResult.list;
 
     useToolStore.setState({
       secondaryColor: effective,
+      pickedSecondaryColor: color,
       brushSettings: nextBrush,
       lastBrushSettings:
         !isEraser && !isDeco && isValidBrushPresetId(nextBrush.preset)
@@ -1281,12 +1289,14 @@ export const toolStoreActions = {
     const state = useToolStore.getState();
     const isEraser = state.tool === 'eraser';
     const isDeco = state.tool === 'decoration';
-    const prevPrimary = state.primaryColor;
-    const effectivePrimary = enforceColorMode(state.secondaryColor, mode);
+    const nextPrimary = state.pickedSecondaryColor;
+    const nextSecondary = state.pickedPrimaryColor;
+    const effectivePrimary = enforceColorMode(nextPrimary, mode);
+    const effectiveSecondary = enforceColorMode(nextSecondary, mode);
     const nextBrush: BrushSettings = {
       ...state.brushSettings,
       color: effectivePrimary,
-      secondaryColor: prevPrimary,
+      secondaryColor: effectiveSecondary,
       isTransparentInk: false,
     };
     const targetPresetId = isEraser
@@ -1298,12 +1308,14 @@ export const toolStoreActions = {
       saveBrushSettingsDebounced(targetPresetId, nextBrush);
     }
 
-    const historyResult = pushColorHistory(state.recentColors, effectivePrimary);
+    const historyResult = pushColorHistory(state.recentColors, nextPrimary);
     const nextRecent = historyResult.list;
 
     useToolStore.setState({
       primaryColor: effectivePrimary,
-      secondaryColor: prevPrimary,
+      pickedPrimaryColor: nextPrimary,
+      pickedSecondaryColor: nextSecondary,
+      secondaryColor: effectiveSecondary,
       isTransparentColor: false,
       brushSettings: nextBrush,
       lastBrushSettings:
@@ -1586,3 +1598,21 @@ export interface InteractiveToolActionsBridge {
 }
 
 export const interactiveToolBridge: InteractiveToolActionsBridge = { textsStored: 0 };
+
+// Another canvas may allow other colors: draw with what the picked colors are there
+let drawnColorMode = useDocumentStore.getState().colorMode;
+useDocumentStore.subscribe(() => {
+  const { colorMode } = useDocumentStore.getState();
+  if (colorMode === drawnColorMode) return;
+  drawnColorMode = colorMode;
+  useToolStore.setState((state) => {
+    const primaryColor = enforceColorMode(state.pickedPrimaryColor, colorMode);
+    const secondaryColor = enforceColorMode(state.pickedSecondaryColor, colorMode);
+    if (primaryColor === state.primaryColor && secondaryColor === state.secondaryColor) return {};
+    return {
+      primaryColor,
+      secondaryColor,
+      brushSettings: { ...state.brushSettings, color: primaryColor, secondaryColor },
+    };
+  });
+});
