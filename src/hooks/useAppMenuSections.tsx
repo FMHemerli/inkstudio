@@ -1085,7 +1085,6 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
               !hasOpenDocument ||
               !activeLayer ||
               activeLayerEffectivelyLocked ||
-              isFolderLikeLayer(activeLayer) ||
               activeLayer.type === 'adjustment',
             onClick: () => handleOpenLayerStylesModal(activeLayerId),
           },
