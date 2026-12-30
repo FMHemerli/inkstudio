@@ -3283,6 +3283,44 @@ fn render_viewport_rgba(
     rgba
 }
 
+/// Integrated GPUs, software adapters and 4K displays use 8-bit targets. The stroke style has to
+/// end at its width there too, instead of filling the view.
+#[test]
+fn test_stroke_style_keeps_its_width_on_8bit_targets() {
+    let _dx12_guard = crate::lock_dx12_test();
+    let Some(mut renderer) = make_headless_renderer(512, 512, 512, 512) else {
+        return;
+    };
+    let cam = CameraState { pan_x: 256.0, pan_y: 256.0, zoom: 1.0, ..CameraState::default() };
+    let (white, red, blue) = ([255, 255, 255], [255, 0, 0], [0, 0, 255]);
+    for format in [wgpu::TextureFormat::Rgba16Float, wgpu::TextureFormat::Rgba8Unorm] {
+        renderer.force_compositor_target_format(format);
+        // Colors at 20, 81, 86, 90, 95 and 128: the paint starts at x = 88
+        for (position, expected) in [
+            ("outside", [white, red, red, blue, blue, blue]),
+            ("inside", [white, white, white, red, red, blue]),
+            ("center", [white, white, red, red, blue, blue]),
+        ] {
+            let mut doc = make_paper_doc("stroke-8bit", 512, 512, CanvasColorMode::Color);
+            let mut art = make_doc("art", 512, 512).layers.remove(0);
+            art.meta.styles = Some(serde_json::json!({
+                "stroke": { "enabled": true, "size": 10, "color": "#ff0000", "opacity": 1.0, "position": position }
+            }));
+            let paint = [0, 0, 255, 255].repeat(80 * 80);
+            art.grid.write_rgba8_rect(&paint, RectI32::new(88, 88, 80, 80), 128, None).unwrap();
+            let paper = doc.layers.pop().unwrap();
+            doc.layers = vec![art, paper];
+            let _ = renderer.sync_document(&mut doc, None);
+            let view = render_viewport_rgba(&mut renderer, &doc, &cam, false, None);
+            let row = [20, 81, 86, 90, 95, 128].map(|x| {
+                let o = (128 * 512 + x) * 4;
+                [view[o], view[o + 1], view[o + 2]]
+            });
+            assert_eq!(row, expected, "{format:?} {position}");
+        }
+    }
+}
+
 /// Manga (Monochrome) + Color Mixing brush zoomed out: a touched tile is projected from the
 /// Natural Paint pool, which holds the layer's stored 8-bit pixels. They must be binarized before
 /// filtering like untouched tiles, or 0.7-alpha ink turns grey and hidden 0.3-alpha pixels show up
