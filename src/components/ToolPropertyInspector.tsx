@@ -386,7 +386,7 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
       if (isHidden || !isBrushOrEraser) return;
       const canvas = previewCanvasRef.current;
       if (!canvas) return;
-      const cssWidth = Math.max(96, width - 16);
+      const cssWidth = Math.max(40, width - 16);
       const cssHeight = previewHeight;
       let loadListenerCleanup: (() => void) | null = null;
       const drawPreview = () => {

@@ -172,7 +172,7 @@ export const BrushSizePalette: React.FC<BrushSizePaletteProps> = React.memo(({
       className={`@container flex flex-col h-full min-h-0 select-none bg-ui-panel text-ui-primary ${className}`}
     >
       {!hideHeader && (
-        <div className="h-7 px-2 @max-[7rem]:px-0.5 flex items-center justify-between shrink-0 relative bg-ui-header border-b border-ui-subtle text-ui-primary">
+        <div className="min-h-7 px-2 @max-[7rem]:px-0.5 @max-[4rem]:flex-col flex items-center justify-between shrink-0 relative bg-ui-header border-b border-ui-subtle text-ui-primary">
           <div className="flex items-center space-x-1.5 min-w-0">
             <div className="relative">
               <button
@@ -244,7 +244,7 @@ export const BrushSizePalette: React.FC<BrushSizePaletteProps> = React.memo(({
 
       {/* Responsive CSP-style grid of brush size presets */}
       <div className="px-2 @max-[7rem]:px-1 py-1 flex-1 min-h-0 overflow-y-auto">
-        <div className="grid grid-cols-[repeat(auto-fill,minmax(32px,1fr))] gap-px">
+        <div className="grid grid-cols-[repeat(auto-fill,minmax(min(32px,100%),1fr))] gap-px">
           {BRUSH_SIZE_PRESETS.map((preset) => {
             const isSelected = Math.abs(currentSize - preset) < 0.05;
 

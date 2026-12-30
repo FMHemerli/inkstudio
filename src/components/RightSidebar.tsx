@@ -258,6 +258,8 @@ export interface RightSidebarProps {
   onOpenFile?: () => void;
   hideColorPanel?: boolean;
   dockedMode?: 'full' | 'layers' | 'history';
+  /** Wraps the button rows and shows small layer previews. */
+  isNarrow?: boolean;
   externalFileDropIndicator?: {
     active: boolean;
     targetLayerId?: string;
@@ -445,6 +447,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
   onOpenFile,
   hideColorPanel = false,
   dockedMode = 'full',
+  isNarrow = false,
   externalFileDropIndicator = null,
 }) => {
   const { t, tc, td } = useI18n();
@@ -899,7 +902,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
   const density = useUiStore((s) => s.appSettings.appearance.density ?? 'balanced');
   const movingToneLayerId = useToneMoveStore((s) => s.layerId);
   const layerActionBarPosition = useWorkspaceStore((s) => s.layerActionBarPosition);
-  const thumbMetrics = LAYER_THUMB_METRICS[layerThumbSize] ?? LAYER_THUMB_METRICS.standard;
+  const thumbMetrics = isNarrow
+    ? LAYER_THUMB_METRICS.compact
+    : (LAYER_THUMB_METRICS[layerThumbSize] ?? LAYER_THUMB_METRICS.standard);
 
   const activeLayer = hasOpenDocument ? layers.find((l) => l.id === activeLayerId) || layers[0] : undefined;
 
@@ -1778,7 +1783,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                     className="px-2 py-1.5 space-y-1.5 shrink-0 bg-ui-panel border-b border-ui-subtle"
                   >
                     {/* Custom Accessible Blend Mode Popover (live hover preview + wheel cycling) + Opacity */}
-                    <div className="flex items-center gap-1.5">
+                    <div className={`flex items-center gap-1.5 ${isNarrow ? 'flex-wrap' : ''}`}>
                       {(() => {
                         const currentBlendEntry =
                           BLEND_MODES.find((m) => m.value === activeLayer.blendMode) ??
@@ -1869,7 +1874,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                                   closeBlendMenu(true);
                                 }
                               }}
-                              className={`w-[46%] min-w-0 h-[var(--ui-control-height)] bg-ui-input text-ui-primary border text-[11px] px-1.5 rounded-ui-sm flex items-center justify-between gap-1 transition-colors ${
+                              className={`${isNarrow ? 'w-full' : 'w-[46%]'} min-w-0 h-[var(--ui-control-height)] bg-ui-input text-ui-primary border text-[11px] px-1.5 rounded-ui-sm flex items-center justify-between gap-1 transition-colors ${
                                 activeLayerEffectivelyLocked
                                   ? 'opacity-50 cursor-not-allowed border-ui-subtle'
                                   : blendMenuOpen
@@ -2348,7 +2353,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                           }
                           setContextMenu({ layerId: layer.id, x: e.clientX, y: e.clientY });
                         }}
-                        className={`group relative flex items-center rounded-ui-xs border transition-colors select-none touch-none ${
+                        className={`group relative flex ${isNarrow ? 'flex-wrap' : ''} items-center rounded-ui-xs border transition-colors select-none touch-none ${
                           isFolder ? thumbMetrics.folderRowPadClass : thumbMetrics.rowPadClass
                         } ${
                           isDropInside
@@ -2712,7 +2717,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                         )}
 
                         {/* Layer Name + Optional Large/Modified Metadata Subtitle */}
-                        <div className="flex-1 min-w-0 flex flex-col justify-center">
+                        <div
+                          className={`${isNarrow ? 'grow shrink basis-12' : 'flex-1'} min-w-0 flex flex-col justify-center`}
+                        >
                           {editingLayerId === layer.id ? (
                             <input
                               type="text"

@@ -2578,7 +2578,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
             onClick={(e) => handleBrushClick(e, presetId)}
             onContextMenu={(e) => openBrushMenu(e, presetId, name, custom)}
             title={rowTitle}
-            className={`relative group w-full flex items-center gap-1.5 ${listMetrics.compactRowClass} rounded-ui-xs border text-left transition-colors cursor-pointer select-none ${
+            className={`@container relative group w-full flex items-center gap-1.5 ${listMetrics.compactRowClass} rounded-ui-xs border text-left transition-colors cursor-pointer select-none ${
               isBeingDragged
                 ? 'opacity-40 bg-ui-control-hover border-transparent'
                 : isSelected
@@ -2607,7 +2607,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
               />
             )}
 
-            <span className="w-4 h-4 rounded-ui-xs bg-ui-input/45 flex items-center justify-center shrink-0">
+            <span className="w-4 h-4 rounded-ui-xs bg-ui-input/45 flex @max-[7rem]:hidden items-center justify-center shrink-0">
               {renderBrushTipIcon(builtin, custom, 'w-3 h-3')}
             </span>
 
@@ -2637,7 +2637,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
               </span>
             )}
 
-            <div className="flex items-center gap-0.5 shrink-0">
+            <div className="flex items-center gap-0.5 shrink-0 @max-[7rem]:absolute @max-[7rem]:right-0.5 @max-[7rem]:rounded-ui-xs @max-[7rem]:bg-ui-elevated @max-[7rem]:opacity-0 group-hover:opacity-100 focus-within:opacity-100">
               <button
                 type="button"
                 data-testid={`subtool-quick-pin-${presetId}`}
@@ -2693,7 +2693,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
           onClick={(e) => handleBrushClick(e, presetId)}
           onContextMenu={(e) => openBrushMenu(e, presetId, name, custom)}
           title={rowTitle}
-          className={`relative group w-full flex items-center gap-1.5 ${listMetrics.rowClass} rounded-ui-xs border text-left transition-colors cursor-pointer select-none ${
+          className={`@container relative group w-full flex items-center gap-1.5 ${listMetrics.rowClass} rounded-ui-xs border text-left transition-colors cursor-pointer select-none ${
             isBeingDragged
               ? 'opacity-40 bg-ui-control-hover border-transparent'
               : isSelected
@@ -2726,7 +2726,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
           {/* Miniature tip silhouette well */}
           {!isSimplified && (
             <span
-              className={`${listMetrics.tipWellClass} rounded-ui-xs bg-ui-input/55 flex items-center justify-center shrink-0 ${
+              className={`${listMetrics.tipWellClass} rounded-ui-xs bg-ui-input/55 flex @max-[6rem]:hidden items-center justify-center shrink-0 ${
                 isSelected ? 'text-ui-primary' : 'text-ui-icon-muted group-hover:text-ui-primary'
               }`}
             >
@@ -2803,7 +2803,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
           {/* Crisp Theme-Adaptive Stroke Curve Preview */}
           <div
             className={`flex items-center justify-end relative ${
-              listMetrics.stacked ? 'w-full min-w-0' : 'shrink-0'
+              listMetrics.stacked ? 'w-full min-w-0' : 'shrink-0 @max-[7rem]:min-w-5'
             }`}
           >
             <BrushPreview
@@ -2814,7 +2814,9 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
               width={listMetrics.stacked ? undefined : listMetrics.strokeW}
               height={listMetrics.strokeH}
               lazy
-              className={isSelected ? 'opacity-100' : 'opacity-80 group-hover:opacity-100 transition-opacity'}
+              className={`${listMetrics.stacked ? '' : '@max-[7rem]:hidden'} ${
+                isSelected ? 'opacity-100' : 'opacity-80 group-hover:opacity-100 transition-opacity'
+              }`}
             />
 
             {/* Hover action pill overlaid cleanly over right edge (zero layout shift) */}
@@ -3213,8 +3215,8 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
           }
         >
           {/* Top Action Bar */}
-          <div data-subtool-actions className="px-1.5 pt-0.5 flex items-center justify-between gap-0.5 shrink-0 bg-ui-header">
-            <div className="flex items-center gap-0.5">
+          <div data-subtool-actions className="px-1.5 pt-0.5 flex flex-wrap items-center justify-between gap-0.5 shrink-0 bg-ui-header">
+            <div className="flex flex-wrap items-center gap-0.5">
               {!activeBrushDrag && (
                 <IconButton
                   size="xs"
@@ -3257,7 +3259,7 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
                 </>
               )}
             </div>
-            <div className="flex items-center gap-0.5">
+            <div className="flex flex-wrap items-center gap-0.5">
               {deletedBuiltinIds.length > 0 && (
                 <IconButton
                   size="xs"

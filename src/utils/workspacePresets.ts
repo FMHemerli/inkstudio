@@ -114,8 +114,10 @@ export function resolveAdaptiveTabDensity(
 export const WORKSPACE_STORAGE_KEY = 'ink_studio_workspace_v1';
 
 const VALID_PANEL_SET = new Set<string>(ALL_DOCK_PANEL_IDS);
-/** Panels that stay usable in a column narrower than the others allow. */
-const SLIM_PANEL_IDS = new Set<DockPanelId>(['brush-size', 'color-history', 'color-sets', 'pages']);
+/** Every column and window can be this narrow, whatever panels it holds. */
+const MIN_PANEL_WIDTH = 72;
+/** One column of brush sizes needs less. */
+const MIN_BRUSH_SIZE_WIDTH = 44;
 const VALID_COMMAND_SET = new Set<string>(COMMAND_CATALOG.map((c) => c.id));
 
 export const DEFAULT_ILLUSTRATION_LAYOUT: WorkspaceLayout = {
@@ -799,18 +801,12 @@ export function getFloatingSizeBounds(panelIds: DockPanelId[]): {
       maxHeight: FLOATING_MAX_HEIGHT,
     };
   }
-  const isSlimOnly =
-    panelIds.length > 0 && panelIds.every((pid) => SLIM_PANEL_IDS.has(pid));
-  let minWidth = isSlimOnly ? 72 : 176;
-  let minHeight = isSlimOnly ? 130 : 140;
-  for (const pid of panelIds) {
-    const meta = DOCK_PANEL_META[pid];
-    if (!meta) continue;
-    if (pid !== 'tools' && meta.minWidth > minWidth) minWidth = meta.minWidth;
-    if (meta.minFloatHeight > minHeight) minHeight = meta.minFloatHeight;
-  }
+  const minHeight = Math.max(
+    130,
+    ...panelIds.map((pid) => DOCK_PANEL_META[pid]?.minFloatHeight ?? 0)
+  );
   return {
-    minWidth,
+    minWidth: MIN_PANEL_WIDTH,
     maxWidth: FLOATING_MAX_WIDTH,
     minHeight,
     maxHeight: FLOATING_MAX_HEIGHT,
@@ -1401,6 +1397,14 @@ export function movePanelInLayout(
   }
 
   const targetCols = target.side === 'left' ? next.leftDocks : next.rightDocks;
+  // A rail of tools is too narrow for any other panel. A column the user made narrow stays so.
+  const columnBefore = [...layout.leftDocks, ...layout.rightDocks].find(
+    (c) => c.id === target.targetColId
+  );
+  const joinedWidth = (col: DockColumn) =>
+    columnBefore && !isToolsOnlyColumn(columnBefore)
+      ? Math.max(columnBefore.width, getColumnWidthBounds(col).min)
+      : Math.max(col.width, meta.defaultWidth);
 
   // 1a. Split horizontally side-by-side inside an existing dock group/row (2, 3, or more equal-height cells!)
   if (target.targetColId && target.targetGroupId && target.splitHorizontal) {
@@ -1478,11 +1482,7 @@ export function movePanelInLayout(
         grp.activePanelId = panelId;
         grp.collapsed = false;
       }
-      // If column was super narrow (e.g. tools 46px) and a regular palette joined it, expand width cleanly
-      const { min } = getColumnWidthBounds(col);
-      if (col.width < Math.max(meta.minWidth, min)) {
-        col.width = Math.max(meta.defaultWidth, min);
-      }
+      col.width = joinedWidth(col);
       return next;
     }
   }
@@ -1504,10 +1504,7 @@ export function movePanelInLayout(
         activePanelId: panelId,
         heightRatio: newRatio,
       });
-      const { min } = getColumnWidthBounds(col);
-      if (col.width < Math.max(meta.minWidth, min)) {
-        col.width = Math.max(meta.defaultWidth, min);
-      }
+      col.width = joinedWidth(col);
       return next;
     }
   }
@@ -1661,32 +1658,22 @@ export function toggleColumnCollapsedInLayout(
   );
 }
 
+function isToolsOnlyColumn(col: DockColumn): boolean {
+  const panels = col.groups.flatMap((g) => g.panelIds);
+  return panels.length === 1 && panels[0] === 'tools';
+}
+
 export function getColumnWidthBounds(col: DockColumn): { min: number; max: number } {
   const panels = col.groups.flatMap((g) => getGroupCells(g).flatMap((c) => c.panelIds));
   const maxCellsInRow = Math.max(1, ...col.groups.map((g) => getGroupCells(g).length));
 
-  if (maxCellsInRow <= 1 && panels.length === 1 && panels[0] === 'tools') {
-    return { min: 44, max: 92 };
-  }
-  const isSlimOnly =
-    maxCellsInRow <= 1 &&
-    panels.length > 0 &&
-    panels.every((pid) => SLIM_PANEL_IDS.has(pid));
-  let min = isSlimOnly ? 72 : 136;
-  let max = 380;
-  for (const pid of panels) {
-    const meta = DOCK_PANEL_META[pid];
-    if (meta) {
-      if (meta.minWidth > min && pid !== 'tools') min = meta.minWidth;
-      if (meta.maxWidth > max) max = meta.maxWidth;
-    }
-  }
-  if (maxCellsInRow > 1) {
-    const splitMin = Math.min(540, maxCellsInRow * 124);
-    const splitMax = Math.min(1040, Math.max(max, maxCellsInRow * 340));
-    return { min: Math.max(min, splitMin), max: splitMax };
-  }
-  return { min, max };
+  if (isToolsOnlyColumn(col)) return { min: 44, max: 92 };
+  const minWidth = panels.every((pid) => pid === 'brush-size') ? MIN_BRUSH_SIZE_WIDTH : MIN_PANEL_WIDTH;
+  const max = Math.max(380, ...panels.map((pid) => DOCK_PANEL_META[pid]?.maxWidth ?? 0));
+  return {
+    min: maxCellsInRow * minWidth,
+    max: maxCellsInRow > 1 ? Math.min(1040, Math.max(max, maxCellsInRow * 340)) : max,
+  };
 }
 
 export function resizeColumnInLayout(
@@ -1941,15 +1928,15 @@ export function mergePanelIntoFloatingInLayout(
   const target = floatingPanels.find((fp) => fp.id === targetFloatingId);
   if (!target) return layout;
 
+  if (target.panelIds.every((pid) => pid === 'tools')) {
+    target.width = Math.max(target.width, DOCK_PANEL_META[panelId].defaultFloatWidth);
+  }
   if (!target.panelIds.includes(panelId)) {
     target.panelIds.push(panelId);
   }
   target.activePanelId = panelId;
   target.collapsed = false;
   const bounds = getFloatingSizeBounds(target.panelIds);
-  if (target.width < bounds.minWidth) {
-    target.width = Math.max(bounds.minWidth, DOCK_PANEL_META[panelId].defaultFloatWidth);
-  }
   if (target.height < bounds.minHeight) {
     target.height = Math.max(bounds.minHeight, DOCK_PANEL_META[panelId].defaultFloatHeight);
   }
