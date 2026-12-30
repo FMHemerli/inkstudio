@@ -77,7 +77,8 @@ import { uiStoreActions } from './useUiStore';
 import { store3DActions } from './use3DStore';
 
 export interface QuickModifiersState {
-  isAltActive: boolean;
+  /** Tool in use before a temporary modifier-key hold, null when none is held. */
+  toolBeforeHold: ToolType | null;
   isSpaceDown: boolean;
   isShiftDown: boolean;
   isRotateModifier: boolean;
@@ -404,7 +405,7 @@ const createInitialToolState = (): ToolStoreState => {
     isTransparentColor: false,
     recentColors: loadInitialRecentColors(),
     quickModifiers: {
-      isAltActive: false,
+      toolBeforeHold: null,
       isSpaceDown: false,
       isShiftDown: false,
       isRotateModifier: false,
@@ -469,6 +470,13 @@ export function selectActiveSubToolPresetId(
   state: Pick<ToolStoreState, 'tool' | 'activePresetId' | 'activeEraserPresetId'>
 ): BrushPresetId {
   return state.tool === 'eraser' ? state.activeEraserPresetId : state.activePresetId;
+}
+
+/** Tool the Sub Tool panel shows: a temporary modifier hold leaves the panel as it was. */
+export function selectPaletteTool(
+  state: Pick<ToolStoreState, 'tool' | 'quickModifiers'>
+): ToolType {
+  return state.quickModifiers?.toolBeforeHold ?? state.tool;
 }
 
 function isValidBrushPresetId(presetId?: string | null): presetId is BrushPresetId {

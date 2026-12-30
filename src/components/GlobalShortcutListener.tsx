@@ -354,8 +354,8 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
         if (!mod) return;
         activeModHoldRef.current = null;
         propsRef.current.isPipetteSamplingRef.current = false;
-        toolStoreActions.setQuickModifiers({ isAltActive: false });
         toolStoreActions.setToolRaw(mod.prevTool);
+        toolStoreActions.setQuickModifiers({ toolBeforeHold: null });
       };
 
       const stepBrush = (dir: -1 | 1) => {
@@ -868,10 +868,10 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
         if (!mod) return;
         activeModHoldRef.current = null;
         propsRef.current.isPipetteSamplingRef.current = false;
-        toolStoreActions.setQuickModifiers({ isAltActive: false });
         if (useToolStore.getState().tool === mod.tempTool) {
           toolStoreActions.setToolRaw(mod.prevTool);
         }
+        toolStoreActions.setQuickModifiers({ toolBeforeHold: null });
       };
 
       const restoreSubToolSnapshot = (
@@ -1090,9 +1090,7 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
               const currentTool = curState.tool;
               if (currentTool !== tempTool) {
                 activeModHoldRef.current = { modKey, prevTool: currentTool, tempTool };
-                if (modKey === 'Alt') {
-                  toolStoreActions.setQuickModifiers({ isAltActive: true });
-                }
+                toolStoreActions.setQuickModifiers({ toolBeforeHold: currentTool });
                 toolStoreActions.setToolRaw(tempTool);
               }
             }

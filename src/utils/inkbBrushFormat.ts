@@ -43,6 +43,7 @@ import { sanitizeMyPaintSpec } from './mypaintSpec';
 import { sanitizeProcreateSpec } from './procreateSpec';
 import { subToolGroupStoreActions, toolStoreActions, useSubToolGroupStore } from '../stores';
 import { isDecorationCustomGroup } from './subToolGroups';
+import { activateSubToolPreset } from './subToolNavigation';
 import { t } from '../i18n';
 
 export const INKB_FORMAT = 'inkb';
@@ -1187,9 +1188,7 @@ export async function importBrushPack(file: File, together: File[] = [file]): Pr
   for (const pack of packs) groups.push(await savePackGroup(pack));
   const brushes = packs.flatMap((pack) => pack.brushes);
   subToolGroupStoreActions.setActiveTab(groups[0].id);
-
-  toolStoreActions.setToolRaw('brush');
-  toolStoreActions.updateBrushSettings(await prepareBrushSettingsForCsp(brushes[0]));
+  activateSubToolPreset(brushes[0].id, brushes);
   return {
     groupId: groups[0].id,
     groupName: groups.map((g) => g.name).join(', '),
