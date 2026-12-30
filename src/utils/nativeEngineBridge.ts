@@ -17,7 +17,7 @@ import type {
 import type { CelFolder } from './celFolder';
 import { insertLayerFromSnapshot } from './layerSnapshot';
 import { applyStrokeListChange, strokeListChange, type StrokeListChange } from './vectorEngine';
-import type { PerspectiveRuler, StraightRuler } from '../types/perspective';
+import type { LayerRuler, PerspectiveRuler, StraightRuler } from '../types/perspective';
 import type {
   ModifierAction,
   ModifierKeySettings,
@@ -401,6 +401,7 @@ export interface NativeLayerNodeMeta {
   styles?: unknown;
   comicFrames?: unknown;
   textData?: unknown;
+  rulers?: LayerRuler[];
   vectorStrokes?: unknown;
 }
 
@@ -447,6 +448,7 @@ export interface NativeLayerPropsPatch {
   styles?: unknown;
   comicFrames?: unknown;
   textData?: unknown;
+  rulers?: LayerRuler[];
   vectorStrokes?: unknown;
   recordHistory?: boolean;
   historyLabel?: string;
@@ -3078,7 +3080,7 @@ export async function resizeNativeCanvas(params: {
   recordHistory?: boolean;
   /** What undo has to restore in the app together with the canvas */
   documentStateDelta?: DocumentStateDelta;
-  /** Layers whose text, strokes or frames move with the pixels, in the same undo step */
+  /** Layers whose text, strokes, frames or rulers move with the pixels, in the same undo step */
   movedLayers?: LayerItem[];
 }): Promise<NativeDocumentMetaSnapshot | null> {
   if (!cachedNativeActive || !isTauriDesktopRuntime()) return null;
@@ -3087,6 +3089,7 @@ export async function resizeNativeCanvas(params: {
     textData: l.textData,
     vectorStrokes: l.vectorStrokes,
     comicFrames: l.comicFrames,
+    rulers: l.rulers,
   }));
   return inVectorRasterOrder(() => {
     // Rust gets the full stroke lists, also those of failed drawings

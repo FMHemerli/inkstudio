@@ -15,13 +15,14 @@ import {
   isFolderLikeLayer,
 } from '../types/editor';
 import { ADJUSTMENT_LABELS, ADJUSTMENT_TYPES } from '../utils/adjustmentTypes';
-import { PerspectiveRuler, StraightRuler } from '../types/perspective';
+import { LayerRuler, PerspectiveRuler, StraightRuler } from '../types/perspective';
 import {
   AnimationCelInsertMode,
   createDefaultAnimationTimeline,
   getCelInsertAvailability,
 } from '../utils/animationEngine';
 import { createDefaultPerspectiveRuler, applyWormsEyePreset } from '../utils/perspectiveMath';
+import { layerRulerMenuItems } from '../utils/layerRulerMenu';
 import { SYMMETRY_MODE_OPTIONS, useSymmetryRulerState } from '../utils/symmetryRuler';
 import {
   CANVAS_GRID_SIZE_PRESETS,
@@ -107,6 +108,7 @@ export interface UseAppMenuSectionsParams {
   flipY: boolean;
   perspectiveRuler: PerspectiveRuler | null;
   straightRuler?: StraightRuler | null;
+  changeLayerRulers: (layerId: string, change: (rulers: LayerRuler[]) => LayerRuler[]) => void;
   softProofSettings: SoftProofSettings;
   activeAnimationTimeline: AnimationTimeline | null;
   clearCanvas: () => void;
@@ -219,6 +221,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
     flipY,
     perspectiveRuler,
     straightRuler,
+    changeLayerRulers,
     softProofSettings,
     activeAnimationTimeline,
     clearCanvas,
@@ -1616,6 +1619,18 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
               ]),
           { id: 'ruler-div-symmetry', label: '', divider: true },
           {
+            id: 'ruler-layer-submenu',
+            label: t('Layer Rulers'),
+            disabled: !hasOpenDocument || !activeLayer,
+            submenu: layerRulerMenuItems(
+              activeLayer,
+              dimensions,
+              changeLayerRulers,
+              t,
+              activeLayerEffectivelyLocked
+            ),
+          },
+          {
             id: 'ruler-symmetry-submenu',
             label: t('Symmetry Ruler'),
             checked: isSymmetryActive,
@@ -2480,6 +2495,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
       savedWorkspaces,
       searchCommandsShortcut,
       straightRuler,
+      changeLayerRulers,
       symmetryRuler,
       updateSymmetryRuler,
       redo,

@@ -11,6 +11,8 @@ import {
   LayerTreeDelta,
   isFolderLikeLayer,
 } from './types/editor';
+import { LayerRuler } from './types/perspective';
+import { copiedRulers } from './utils/layerRulers';
 import {
   AnimationCelInsertMode,
   MAX_ANIMATION_FRAMES,
@@ -573,10 +575,12 @@ export function App() {
       if (isDuplicate && sourceLayer) {
         // The engine puts a copy from inside a locked group above that group
         const escape = resolveUnlockedAncestorEscape(beforeLayers, sourceLayer.id);
+        const parentId = escape ? escape.parentId : sourceLayer.parentId;
         const clonedLayer: LayerItem = {
           ...sourceLayer,
           id: newLayerId,
-          parentId: escape ? escape.parentId : sourceLayer.parentId,
+          parentId,
+          rulers: copiedRulers(beforeLayers, sourceLayer, sourceLayer.id, parentId),
           name: t('{name} Copy', { name: sourceLayer.name }),
           vectorStrokes: sourceLayer.vectorStrokes
             ? JSON.parse(JSON.stringify(sourceLayer.vectorStrokes))
@@ -1959,6 +1963,13 @@ export function App() {
     [recordLayerEdit, layerMgr.toggleAlphaLock]
   );
 
+  const handleChangeLayerRulers = useCallback(
+    (id: string, change: (rulers: LayerRuler[]) => LayerRuler[]) => {
+      if (checkCollabLayerEdit(id)) layerMgr.changeLayerRulers(id, change);
+    },
+    [checkCollabLayerEdit, layerMgr.changeLayerRulers]
+  );
+
   const handleGuardedToggleAlphaLock = useCallback(
     (id: string) => {
       const lockReason = getEffectiveLockReason(layerMgr.layersRef.current, id);
@@ -2964,6 +2975,7 @@ export function App() {
     flipY: nav.flipY,
     perspectiveRuler,
     straightRuler,
+    changeLayerRulers: handleChangeLayerRulers,
     softProofSettings,
     activeAnimationTimeline,
     clearCanvas: drawing.clearCanvas,
@@ -3135,6 +3147,7 @@ export function App() {
       onPointerLeave: drawing.handlePointerLeave,
       layers: layerMgr.layers,
       activeLayerId: layerMgr.activeLayerId,
+      onChangeLayerRulers: handleChangeLayerRulers,
       getEffectiveOpacity: layerMgr.getEffectiveOpacity,
       isLayerEffectivelyVisible: layerMgr.isLayerEffectivelyVisible,
       interactionRef: drawing.interactionRef,
@@ -3208,6 +3221,7 @@ export function App() {
       drawing.handlePointerLeave,
       drawing.interactionRef,
       drawing.quickShapePreview,
+      handleChangeLayerRulers,
       handlePointerDown,
       handlePointerMove,
       handlePointerUp,

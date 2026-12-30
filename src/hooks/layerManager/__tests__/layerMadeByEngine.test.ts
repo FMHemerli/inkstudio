@@ -11,6 +11,8 @@ const native = vi.hoisted(() => ({
   made: Promise.resolve(),
   slow: Promise.resolve(),
   isClipboardEmpty: false,
+  patches: [] as unknown[][],
+  isCopyLocked: false,
 }));
 const document = (activeLayerId = 'art') => ({ id: 'doc', layers: native.layers.map((l) => ({ ...l })), activeLayerId });
 vi.mock('@tauri-apps/api/core', () => ({
@@ -26,6 +28,11 @@ vi.mock('@tauri-apps/api/core', () => ({
       const doc = document(id);
       await native.made;
       return doc;
+    }
+    if (cmd.endsWith('update_layer')) {
+      if (native.isCopyLocked && !('locked' in (args.patch as object))) throw new Error('Target layer is locked');
+      native.isCopyLocked = false;
+      native.patches.push([args.layerId, args.patch]);
     }
     if (cmd.endsWith('rasterize_vector_layer')) await native.slow;
     if (cmd.endsWith('reorder_layers')) {
@@ -63,6 +70,8 @@ import {
 } from '../../../utils/nativeEngineBridge';
 import { renderHook, resetHooks } from '../../../utils/__tests__/hookRunner';
 import { useLayerClipboard } from '../useLayerClipboard';
+import { createLayerRuler } from '../../../utils/layerRulers';
+import type { LayerRuler } from '../../../types/perspective';
 
 const layer = (id: string, parentId: string | null = null) =>
   ({ id, name: id, type: id.startsWith('folder') ? 'folder' : 'raster', parentId }) as LayerItem;
@@ -108,6 +117,7 @@ beforeEach(async () => {
   native.made = Promise.resolve();
   native.slow = Promise.resolve();
   native.isClipboardEmpty = false;
+  native.patches = [];
   await initNativeEngineBridge();
 });
 afterEach(() => {
@@ -187,6 +197,15 @@ it('adds the layer to its own document after a change of tab', async () => {
   expect(doc).toMatchObject({ activeLayerId: id, isDirty: true });
 });
 
+it('shows the rulers of a copied layer on the pasted one', async () => {
+  const { api, layersRef } = mount();
+  const rulers = [{ id: 'r', kind: 'radial' }] as unknown as LayerItem['rulers'];
+  layersRef.current = layersRef.current.map((l) => (l.id === 'art' ? { ...l, rulers } : l));
+  api.copyLayer('art');
+  const { layerId } = await api.pasteLayer();
+  expect(layersRef.current.find((l) => l.id === layerId)?.rulers).toEqual(rulers);
+});
+
 it('changes nothing when there is nothing to paste', async () => {
   native.isClipboardEmpty = true;
   const { api, layersRef } = mount();
@@ -261,4 +280,27 @@ it('leaves a list alone that is sent after the app has the new layer, even if it
   finish();
   await settle();
   expect(ids(native.layers)).toEqual(['top', 'folder', 'added', 'art', 'paper']);
+});
+
+it('a pasted copy in another folder keeps the rulers of its old folder to itself', async () => {
+  const { api, layersRef, activeLayerIdRef } = mount();
+  const scopes = (l?: { rulers?: LayerRuler[] }) => l?.rulers?.map((r) => r.scope);
+  const rulers = (['all', 'folder'] as const).map((scope) => ({
+    ...createLayerRuler('radial', { width: 400, height: 400 }),
+    scope,
+  }));
+  layersRef.current = layersRef.current.map((l) => (l.id === 'art' ? { ...l, rulers } : l));
+  const paste = async () => {
+    const { layerId } = await api.pasteLayer();
+    return [scopes(layersRef.current.find((l) => l.id === layerId)), native.patches[native.patches.length - 1]] as const;
+  };
+  api.copyLayer('art');
+  const [beside] = await paste();
+  expect(beside).toEqual(['all', 'folder']);
+  activeLayerIdRef.current = 'top';
+  // Rust copies the lock of the source too
+  native.isCopyLocked = true;
+  const [outside, patch] = await paste();
+  expect(outside).toEqual(['all', 'layer']);
+  expect(scopes(patch![1] as { rulers: LayerRuler[] })).toEqual(outside);
 });
