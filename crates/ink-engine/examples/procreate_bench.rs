@@ -63,6 +63,8 @@ fn paint(b: &NativeBrushConfig, j: &Job) -> Vec<u8> {
             tangential: 0.0,
             time: i as f64 * 4.0,
             speed: 0.0,
+            grow: 0.0,
+            fade: 0.0,
         })
         .collect();
     let mut s = ProcreateStroke::new(&b, CpuStrokeTarget::Raster, false, false, None, 255, j.w, j.h, &[], j.seed)
