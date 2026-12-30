@@ -52,7 +52,7 @@ export type {
   AppDialogState,
 } from './useUiStore';
 
-export { useWorkspaceStore, workspaceStoreActions } from './useWorkspaceStore';
+export { isSizeStripQuiet, useWorkspaceStore, workspaceStoreActions } from './useWorkspaceStore';
 export type { WorkspaceStoreState } from './useWorkspaceStore';
 
 export { useAnimationCameraStore } from './useAnimationCameraStore';

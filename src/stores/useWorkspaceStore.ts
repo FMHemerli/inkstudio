@@ -159,6 +159,17 @@ const createInitialWorkspaceState = (): WorkspaceStoreState => {
 
 export const useWorkspaceStore = createStore<WorkspaceStoreState>(createInitialWorkspaceState);
 
+/**
+ * Quiet panels take the size and opacity strip off the canvas, but only while the Tool Property
+ * panel or the tool options bar shows the same values.
+ */
+export function isSizeStripQuiet(s: WorkspaceStoreState): boolean {
+  return (
+    s.quietPanels &&
+    (s.showToolOptionsBar || isDockPanelOnScreen(s.layout, 'tool-property', s.palettesHidden))
+  );
+}
+
 function persistCurrentWorkspace(): void {
   const s = useWorkspaceStore.getState();
   const payload: PersistedWorkspaceState = {

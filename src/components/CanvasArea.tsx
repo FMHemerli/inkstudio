@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { t } from '../i18n';
-import { useDocumentStore, useToolStore, useUiStore, useWorkspaceStore, uiStoreActions } from '../stores';
+import { isSizeStripQuiet, useDocumentStore, useToolStore, useUiStore, useWorkspaceStore, uiStoreActions } from '../stores';
 import { resolveSelectionCombineMode } from '../utils/toolParams';
 import { getFrameForNewCel, isActiveLayerHiddenOnEmptyFrame } from '../utils/animationEngine';
 import { isInSymbol } from '../utils/layerSymbols';
@@ -91,7 +91,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
   const modifierKeys = useUiStore((s) => s.appSettings.modifierKeys);
   const showBrushSizeStrip = useUiStore((s) => s.appSettings.showBrushSizeStrip);
   const activeEditTarget = useDocumentStore((s) => s.activeEditTarget);
-  const quietPanels = useWorkspaceStore((s) => s.quietPanels);
+  const isStripQuiet = useWorkspaceStore(isSizeStripQuiet);
   const palettesHidden = useWorkspaceStore((s) => s.palettesHidden);
 
   const activeLayer = Array.isArray(layers)
@@ -381,7 +381,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
   const showFloatingPill =
     showBrushSizeStrip &&
     !palettesHidden &&
-    !quietPanels &&
+    !isStripQuiet &&
     !isResizeCanvasOpen &&
     !isTransformActive &&
     (effectiveTool === 'brush' ||

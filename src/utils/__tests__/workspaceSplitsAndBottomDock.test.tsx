@@ -23,7 +23,7 @@ import {
   sanitizeLayout,
   serializeWorkspaceBundle,
 } from '../workspacePresets';
-import { useWorkspaceStore, workspaceStoreActions } from '../../stores/useWorkspaceStore';
+import { isSizeStripQuiet, useWorkspaceStore, workspaceStoreActions } from '../../stores/useWorkspaceStore';
 import {
   BottomDockView,
   DockGroupView,
@@ -604,6 +604,21 @@ describe('Side-by-Side Split Palettes, Bottom Dock Zone & Granular Locks', () =>
       cursorCoords: true,
       pressureMeter: true,
     });
+  });
+
+  it('hides the size strip in quiet panels only while its values are shown elsewhere', () => {
+    const isHidden = () => isSizeStripQuiet(useWorkspaceStore.getState());
+    workspaceStoreActions.applyPreset('clip-studio');
+    workspaceStoreActions.setShowToolOptionsBar(false);
+    expect(isHidden()).toBe(true);
+
+    workspaceStoreActions.togglePanelVisibility('tool-property');
+    expect(isHidden()).toBe(false);
+    workspaceStoreActions.setShowToolOptionsBar(true);
+    expect(isHidden()).toBe(true);
+
+    workspaceStoreActions.setQuietPanels(false);
+    expect(isHidden()).toBe(false);
   });
 
   it('leaves a layout stored before quiet panels existed as it was', () => {
