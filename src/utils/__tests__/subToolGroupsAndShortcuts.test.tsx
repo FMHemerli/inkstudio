@@ -722,11 +722,11 @@ describe('Custom SubTool Groups (CSP-style) & Instrument Navigation', () => {
 
     // Main instrument cycling (Next & Previous Tool)
     toolStoreActions.selectTool('brush');
-    expect(stepMainTool(1, false).tool).toBe('decoration');
     expect(stepMainTool(1, false).tool).toBe('eraser');
+    expect(stepMainTool(1, false).tool).toBe('decoration');
     expect(stepMainTool(1, false).tool).toBe('pipette');
-    expect(stepMainTool(-1, false).tool).toBe('eraser');
     expect(stepMainTool(-1, false).tool).toBe('decoration');
+    expect(stepMainTool(-1, false).tool).toBe('eraser');
     expect(stepMainTool(-1, false).tool).toBe('brush');
     // Wrap backward from brush without open doc skips '3d' and lands on 'frame'
     expect(stepMainTool(-1, false).tool).toBe('frame');
@@ -1985,11 +1985,11 @@ describe('UI & GlobalShortcutListener Integration for Custom Groups, SubTool Sho
     });
     expect(useToolStore.getState().activePresetId).toBe('g-pen');
 
-    // 3. Default 'Shift+.' switches to Next Main Tool (brush -> decoration)
+    // 3. Default 'Shift+.' switches to Next Main Tool (brush -> eraser)
     act(() => {
       dom.dispatchKeyDown({ key: '>', code: 'Period', shiftKey: true });
     });
-    expect(useToolStore.getState().tool).toBe('decoration');
+    expect(useToolStore.getState().tool).toBe('eraser');
 
     // 4. Direct custom subtool hotkey via Win+1 (metaKey: true) jumps directly to brush + customBrush!
     act(() => {

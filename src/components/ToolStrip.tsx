@@ -91,6 +91,7 @@ export const ToolStrip: React.FC<ToolStripProps> = React.memo(
           if (isHidden) uiStoreActions.toggleLeftPanelHidden();
         },
       },
+      { id: 'eraser', label: t('Eraser (E)'), icon: <Eraser className="w-3.5 h-3.5" /> },
       {
         id: 'decoration',
         label: t('Decoration'),
@@ -101,7 +102,6 @@ export const ToolStrip: React.FC<ToolStripProps> = React.memo(
           if (isHidden) uiStoreActions.toggleLeftPanelHidden();
         },
       },
-      { id: 'eraser', label: t('Eraser (E)'), icon: <Eraser className="w-3.5 h-3.5" /> },
       { id: 'pipette', label: t('Eyedropper (I)'), icon: <Pipette className="w-3.5 h-3.5" /> },
       {
         id: 'liquify',

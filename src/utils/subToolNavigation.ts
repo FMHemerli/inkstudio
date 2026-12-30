@@ -41,8 +41,8 @@ import {
  */
 export const TOOL_CYCLE_ORDER: readonly ToolType[] = [
   'brush',
-  'decoration',
   'eraser',
+  'decoration',
   'pipette',
   'liquify',
   'retouch',
