@@ -56,7 +56,7 @@ export interface StraightRuler {
   snapEnabled: boolean;    // Real-time stroke snapping active
 }
 
-export type LayerRulerKind = 'radial' | 'parallel' | 'concentric' | 'guide';
+export type LayerRulerKind = 'radial' | 'parallel' | 'concentric' | 'guide' | 'symmetry';
 
 /** Layers a ruler works for: its own, all in the folder of its layer, or every layer. */
 export type LayerRulerScope = 'layer' | 'folder' | 'all';
@@ -74,4 +74,6 @@ export interface LayerRuler {
   angle: number;           // Clockwise degrees
   radiusX: number;         // Concentric rulers only
   radiusY: number;
+  lines?: number;          // Symmetry rulers only: lines from the center outwards, 2 if not set
+  mirror?: boolean;        // Symmetry rulers only: mirrors at the lines, needs an even number of them
 }

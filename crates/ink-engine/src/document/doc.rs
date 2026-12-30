@@ -14,7 +14,7 @@ use crate::history::{
 use crate::io::compositor_cpu;
 use crate::io::png_codec;
 use crate::memory::ScratchBackend;
-use crate::stroke::{LayerRuler, LayerRulerScope};
+use crate::stroke::{LayerRuler, LayerRulerScope, SymmetryRulerConfig};
 use crate::tiles::{
     convert_tile_bytes, is_raw_empty, parse_hex_rgba8, CowTileDelta, RectI32, SparseLayerGrid,
     TileCoord, TileData, TileFormat, TileKind, BYTES_32BIT, BYTES_R16F,
@@ -489,6 +489,18 @@ impl Document {
             .flat_map(|n| n.meta.rulers.iter().flatten().filter(applying(n)))
             .cloned()
             .collect()
+    }
+
+    /// The symmetry ruler among `rulers`, those that apply to this layer. One of its own comes first.
+    pub fn symmetry_for_layer(
+        &self,
+        layer_id: &str,
+        rulers: &[LayerRuler],
+    ) -> Option<SymmetryRulerConfig> {
+        let own = self.layer(layer_id).and_then(|n| n.meta.rulers.as_deref()).unwrap_or_default();
+        let is_own = |ruler: &&LayerRuler| own.contains(ruler);
+        let mut own_first = rulers.iter().filter(is_own).chain(rulers.iter());
+        own_first.find_map(LayerRuler::symmetry)
     }
 
     /// Computes effective opacity walking up the folder parent chain.

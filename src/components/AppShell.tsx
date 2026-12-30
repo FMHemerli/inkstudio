@@ -233,6 +233,7 @@ interface CanvasAreaContainerProps {
   onSymbolAction: (action: SymbolAction) => string | null;
   onCollectCels: () => void;
   onAddCelTrack: () => void;
+  onMakeCelFromLayers: () => void;
   onDeleteAnimationCel: (frameIndex: number) => void;
   onSelectCelLayer: (layerId: string) => void;
   onRenameCelLayer: (layerId: string, name: string) => void;
@@ -452,6 +453,7 @@ const CanvasAreaContainer: React.FC<CanvasAreaContainerProps> = React.memo((prop
       onSymbolAction={props.onSymbolAction}
       onCollectCels={props.onCollectCels}
       onAddCelTrack={props.onAddCelTrack}
+      onMakeCelFromLayers={props.onMakeCelFromLayers}
       onDeleteAnimationCel={props.onDeleteAnimationCel}
       onSelectCelLayer={props.onSelectCelLayer}
       onRenameCelLayer={props.onRenameCelLayer}
@@ -573,6 +575,9 @@ export interface AppShellProps {
   setActiveLayerId: (id: string) => void;
   toggleLayerSelection: (id: string, isShift: boolean, isCtrl: boolean) => void;
   handleGroupSelectedLayers: () => void;
+  handleMakeCelFromLayers: () => void;
+  handleCopyLayers: () => void;
+  handlePasteLayers: () => void;
   handleDeleteSelectedLayers: () => void;
   handleAddLayer: (type?: 'raster' | 'folder' | 'vector') => void;
   duplicateLayer: (id: string) => void;
@@ -679,6 +684,9 @@ export const AppShell: React.FC<AppShellProps> = React.memo(
     setActiveLayerId,
     toggleLayerSelection,
     handleGroupSelectedLayers,
+    handleMakeCelFromLayers,
+    handleCopyLayers,
+    handlePasteLayers,
     handleDeleteSelectedLayers,
     handleAddLayer,
     duplicateLayer,
@@ -1013,6 +1021,9 @@ export const AppShell: React.FC<AppShellProps> = React.memo(
         onSelectLayer: setActiveLayerId,
         onToggleLayerSelection: toggleLayerSelection,
         onGroupSelectedLayers: handleGroupSelectedLayers,
+        onMakeCelFromLayers: hasOpenDocument ? handleMakeCelFromLayers : undefined,
+        onCopyLayers: hasOpenDocument ? handleCopyLayers : undefined,
+        onPasteLayers: hasOpenDocument ? handlePasteLayers : undefined,
         onDeleteSelectedLayers: handleDeleteSelectedLayers,
         onAddLayer: handleAddLayer,
         onOpen3DLayer: hasOpenDocument ? handleOpen3DLayer : undefined,
@@ -1090,6 +1101,9 @@ export const AppShell: React.FC<AppShellProps> = React.memo(
         setActiveLayerId,
         toggleLayerSelection,
         handleGroupSelectedLayers,
+        handleMakeCelFromLayers,
+        handleCopyLayers,
+        handlePasteLayers,
         handleDeleteSelectedLayers,
         handleAddLayer,
         handleOpen3DLayer,

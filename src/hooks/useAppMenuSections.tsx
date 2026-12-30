@@ -22,7 +22,7 @@ import {
   getCelInsertAvailability,
 } from '../utils/animationEngine';
 import { createDefaultPerspectiveRuler, applyWormsEyePreset } from '../utils/perspectiveMath';
-import { layerRulerMenuItems } from '../utils/layerRulerMenu';
+import { layerRulerMenuItems, layerSymmetryMenuItems } from '../utils/layerRulerMenu';
 import { SYMMETRY_MODE_OPTIONS, useSymmetryRulerState } from '../utils/symmetryRuler';
 import {
   CANVAS_GRID_SIZE_PRESETS,
@@ -184,6 +184,7 @@ export interface UseAppMenuSectionsParams {
   resetViewFlip: () => void;
   handleUpdateAnimationTimeline: (timeline: AnimationTimeline | null) => void;
   handleAddAnimationCel: (frameIndex: number) => void;
+  handleMakeCelFromLayers?: () => void;
   handleAnimationCelAction?: (mode: AnimationCelInsertMode, targetFrame: number) => void;
   handleAddDefaultFrameFolder?: () => void;
   handleRasterizeLayer?: (layerId: string) => void;
@@ -292,6 +293,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
     handleUpdateAnimationTimeline,
     handleAddAnimationCel,
     handleAnimationCelAction,
+    handleMakeCelFromLayers,
     handleAddDefaultFrameFolder,
     handleRasterizeLayer,
     isTimelapseRecording = false,
@@ -1638,6 +1640,19 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
             ),
           },
           {
+            id: 'ruler-layer-symmetry-submenu',
+            label: t('Symmetry Ruler of Layer'),
+            checked: Boolean(activeLayer?.rulers?.some((r) => r.kind === 'symmetry')),
+            disabled: !hasOpenDocument || !activeLayer,
+            submenu: layerSymmetryMenuItems(
+              activeLayer,
+              dimensions,
+              changeLayerRulers,
+              t,
+              activeLayerEffectivelyLocked
+            ),
+          },
+          {
             id: 'ruler-symmetry-submenu',
             label: t('Symmetry Ruler'),
             checked: isSymmetryActive,
@@ -2095,6 +2110,12 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
             },
           },
           {
+            id: 'anim-make-cel',
+            label: t('Make Cel from Selected Layers'),
+            disabled: !hasOpenDocument || !activeLayer,
+            onClick: () => handleMakeCelFromLayers?.(),
+          },
+          {
             id: 'anim-split-duplicate-submenu',
             label: t('Split / Duplicate Cel'),
             disabled: !hasOpenDocument || !activeAnimationTimeline || !celInsertAvail?.hasTargetSpan,
@@ -2452,6 +2473,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
       flipY,
       handleAddAnimationCel,
       handleAnimationCelAction,
+      handleMakeCelFromLayers,
       handleAddDefaultFrameFolder,
       handleAddLayer,
       handleApplyReverseGradient,

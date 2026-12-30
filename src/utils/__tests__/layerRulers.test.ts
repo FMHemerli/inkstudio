@@ -4,12 +4,13 @@ import { LayerRuler, PerspectiveRuler } from '../../types/perspective';
 import { computeMergeFolderLayers } from '../../hooks/layerManager/layerTreeOps';
 import { transformLayerRulerForResize } from '../../hooks/layerManager/useLayerResize';
 import { applyRemoteLayerPatch, diffWireLayerTrees, serializeLayerForWire } from '../collabSyncUtils';
-import { layerRulerMenuItems } from '../layerRulerMenu';
+import { layerRulerMenuItems, layerSymmetryMenuItems } from '../layerRulerMenu';
 import {
   MAX_LAYER_RULERS,
   copiedRulers,
   createLayerRuler,
   dragLayerRuler,
+  getSymmetry,
   mergedRulers,
   rulersForLayer,
   rulersMissingInClip,
@@ -218,6 +219,41 @@ describe('collaboration', () => {
     expect(sanitizeLayerRulers([...bad, { ...good, extra: 'x' }])).toEqual([good]);
     expect(sanitizeLayerRulers({ length: 5 })).toEqual([]);
     expect(sanitizeLayerRulers(Array(5000).fill(good))).toHaveLength(1000);
+  });
+});
+
+describe('symmetry rulers', () => {
+  it('are added once, switched and removed from the menu', () => {
+    let rulers: LayerRuler[] = [ruler()];
+    const click = (id: string) =>
+      layerSymmetryMenuItems(
+        layer('a', null, rulers),
+        size,
+        (_id, change) => (rulers = change(rulers)),
+        (s) => s
+      ).find((i) => i.id === `ruler-layer-symmetry-${id}`)!.onClick!();
+    const state = () => rulers.map((r) => [r.kind, r.angle, r.lines, r.mirror]);
+    click('vertical');
+    expect(state()).toEqual([
+      ['radial', 0, undefined, undefined],
+      ['symmetry', 90, 2, true],
+    ]);
+    click('horizontal');
+    click('lines-6');
+    click('mirror');
+    expect(state()[1]).toEqual(['symmetry', 0, 6, false]);
+    click('remove');
+    expect(rulers.map((r) => r.kind)).toEqual(['radial']);
+  });
+
+  it('are read safely from files', () => {
+    const read = (patch: object) =>
+      sanitizeLayerRulers([{ ...createLayerRuler('symmetry', size, 90), ...patch }])?.[0];
+    expect(read({ lines: 6, mirror: false })).toMatchObject({ kind: 'symmetry', lines: 6, mirror: false });
+    expect(read({ lines: 999 })).toMatchObject({ lines: 16, mirror: true });
+    expect(read({ lines: 'x' })).toMatchObject({ lines: 2 });
+    // Nothing is opposite to an odd line
+    expect(getSymmetry(ruler({ kind: 'symmetry', lines: 5 }))).toEqual({ lines: 5, isMirrored: false });
   });
 });
 

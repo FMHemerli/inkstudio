@@ -12,7 +12,6 @@ const native = vi.hoisted(() => ({
   slow: Promise.resolve(),
   isClipboardEmpty: false,
   patches: [] as unknown[][],
-  isCopyLocked: false,
 }));
 const document = (activeLayerId = 'art') => ({ id: 'doc', layers: native.layers.map((l) => ({ ...l })), activeLayerId });
 vi.mock('@tauri-apps/api/core', () => ({
@@ -30,8 +29,6 @@ vi.mock('@tauri-apps/api/core', () => ({
       return doc;
     }
     if (cmd.endsWith('update_layer')) {
-      if (native.isCopyLocked && !('locked' in (args.patch as object))) throw new Error('Target layer is locked');
-      native.isCopyLocked = false;
       native.patches.push([args.layerId, args.patch]);
     }
     if (cmd.endsWith('vector_edit')) await native.slow;
@@ -46,7 +43,11 @@ vi.mock('@tauri-apps/api/core', () => ({
     if (cmd.endsWith('sync_layers')) {
       native.activeId = args.activeLayerId ?? native.activeId;
       const pixels = new Map(native.layers.map((l) => [l.id, l.pixels]));
-      native.layers = (args.layers as LayerItem[]).map((l) => ({ ...l, pixels: pixels.get(l.id) }));
+      const sources = new Map((args.duplicates as Array<[string, string]>).map(([from, to]) => [to, from]));
+      native.layers = (args.layers as LayerItem[]).map((l) => ({
+        ...l,
+        pixels: pixels.get(sources.get(l.id) ?? l.id),
+      }));
     }
     if (/(reorder|sync)_layers|add_layer/.test(cmd)) return document();
     if (cmd.endsWith('_undo')) {
@@ -85,6 +86,7 @@ function mount() {
   const ctx = {
     layersRef: { current: layers },
     activeLayerIdRef: { current: 'art' },
+    selectedLayerIdsRef: { current: [] as string[] },
     activeSessionIdRef: { current: 'doc' as string | null },
     dimensionsRef: { current: { width: 400, height: 400 } },
     defaultToneFrequencyRef: { current: 60 },
@@ -292,15 +294,36 @@ it('a pasted copy in another folder keeps the rulers of its old folder to itself
   layersRef.current = layersRef.current.map((l) => (l.id === 'art' ? { ...l, rulers } : l));
   const paste = async () => {
     const { layerId } = await api.pasteLayer();
-    return [scopes(layersRef.current.find((l) => l.id === layerId)), native.patches[native.patches.length - 1]] as const;
+    return [layersRef.current, native.layers].map((list) => scopes((list as LayerItem[]).find((l) => l.id === layerId)));
   };
   api.copyLayer('art');
   const [beside] = await paste();
   expect(beside).toEqual(['all', 'folder']);
   activeLayerIdRef.current = 'top';
-  // Rust copies the lock of the source too
-  native.isCopyLocked = true;
-  const [outside, patch] = await paste();
+  const [outside, inRust] = await paste();
   expect(outside).toEqual(['all', 'layer']);
-  expect(scopes(patch![1] as { rulers: LayerRuler[] })).toEqual(outside);
+  expect(inRust).toEqual(outside);
+});
+
+it('pastes a copied folder with its layers and pixels into another folder', async () => {
+  const { api, layersRef, activeLayerIdRef } = mount();
+  layersRef.current = [...layersRef.current, layer('folder-2'), layer('ink', 'folder-2')];
+  native.layers = layersRef.current.map((l) => ({ ...l, pixels: l.id }));
+  api.copyLayer('folder');
+  activeLayerIdRef.current = 'ink';
+  const { layerId } = await api.pasteLayer();
+  expect(native.layers.map((l) => l.id)).toEqual(layersRef.current.map((l) => l.id));
+  expect(native.layers.find((l) => l.id === layerId)).toMatchObject({ name: 'folder', parentId: 'folder-2' });
+  expect(native.layers.filter((l) => l.parentId === layerId)).toMatchObject([{ name: 'art', pixels: 'art' }]);
+});
+
+it('copies all selected layers', async () => {
+  const { api, layersRef, activeLayerIdRef, selectedLayerIdsRef } = mount();
+  selectedLayerIdsRef.current = ['top', 'art'];
+  api.copyLayer('art');
+  activeLayerIdRef.current = 'paper';
+  await api.pasteLayer();
+  const added = native.layers.filter((l) => !/^(top|folder|art|paper)$/.test(l.id));
+  expect(added.map((l) => l.pixels)).toEqual(['top', 'art']);
+  expect(layersRef.current).toHaveLength(6);
 });

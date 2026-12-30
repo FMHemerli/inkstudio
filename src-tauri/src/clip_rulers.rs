@@ -1,7 +1,7 @@
 //! Special rulers and guides of Clip Studio Paint files.
 
 use crate::clip_parser::{get_f64, get_i64, query_table, SqlRow};
-use ink_engine::stroke::{LayerRuler, LayerRulerKind, LayerRulerScope};
+use ink_engine::stroke::{LayerRuler, LayerRulerKind, LayerRulerScope, MAX_SYMMETRY_LINES};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -63,6 +63,7 @@ impl RulerTables {
             "RulerGuide",
             "RulerPerspective",
             "RulerVanishPoint",
+            "RulerSymmetry",
         ];
         Self { managers, rulers: names.map(|name| (name, by_id(name))).into() }
     }
@@ -116,6 +117,7 @@ impl RulerTables {
             (LayerRulerKind::Parallel, "FirstParallel", "RulerParallel"),
             (LayerRulerKind::Concentric, "FirstConcentricCircle", "RulerConcentricCircle"),
             (LayerRulerKind::Guide, "FirstGuide", "RulerGuide"),
+            (LayerRulerKind::Symmetry, "FirstSymmetry", "RulerSymmetry"),
         ];
         let mut rulers = Vec::new();
         for (kind, first, table) in kinds {
@@ -137,6 +139,8 @@ impl RulerTables {
                     angle,
                     radius_x: get_f64(row, &["RadiusX"], 100.0),
                     radius_y: get_f64(row, &["RadiusY"], 100.0),
+                    lines: get_i64(row, &["LineNumber"], 2).clamp(2, MAX_SYMMETRY_LINES.into()) as u32,
+                    mirror: get_i64(row, &["LineSymmetry"], 1) != 0,
                 });
             }
         }
@@ -291,6 +295,30 @@ mod tests {
         assert_eq!((all[3].radius_x, all[3].radius_y), (50.0, 25.0));
         assert!(all.iter().all(|r| r.visible && r.scope == LayerRulerScope::Layer));
         assert!(rulers(&doc, "Paper").is_empty());
+    }
+
+    #[test]
+    fn symmetry_rulers_keep_their_lines() {
+        let doc = open(
+            "ALTER TABLE SpecialRulerManager ADD COLUMN FirstSymmetry;
+            CREATE TABLE RulerSymmetry (MainId, NextIndex, Snap, LineNumber, LineSymmetry, Rotate, CenterX, CenterY);
+            UPDATE Layer SET LayerOffsetX = 30, LayerVisibility = 5, SpecialRulerManager = 1,
+                RulerRange = 1 WHERE MainId = 3;
+            INSERT INTO SpecialRulerManager VALUES (1, 0, 0, 0, 0, 0, 1);
+            INSERT INTO RulerSymmetry VALUES (1, 2, 1, 2, 1, 90, 100, 200), (2, 3, 0, 5, 0, 15, 1, 2), (3, 0, 1, -4, 1, 0, 0, 0);",
+        );
+        let all = rulers(&doc, "Ink");
+        let short: Vec<_> = all.iter().map(|r| (r.x, r.y, r.angle, r.lines, r.mirror, r.snap_enabled)).collect();
+        assert_eq!(
+            short,
+            [
+                (130.0, 200.0, 90.0, 2, true, true),
+                (31.0, 2.0, 15.0, 5, false, false),
+                (30.0, 0.0, 0.0, 2, true, true),
+            ]
+        );
+        assert!(all.iter().all(|r| r.kind == LayerRulerKind::Symmetry));
+        assert!(all.iter().all(|r| r.scope == LayerRulerScope::Folder));
     }
 
     #[test]

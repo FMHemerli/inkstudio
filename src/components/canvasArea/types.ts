@@ -263,6 +263,7 @@ export interface CanvasAreaProps {
   onSymbolAction?: (action: SymbolAction) => string | null;
   onCollectCels?: () => void;
   onAddCelTrack?: () => void;
+  onMakeCelFromLayers?: () => void;
   onDeleteAnimationCel?: (frameIndex: number) => void;
   onSelectCelLayer?: (layerId: string) => void;
   onRenameCelLayer?: (layerId: string, name: string) => void;

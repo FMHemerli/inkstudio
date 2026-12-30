@@ -2119,11 +2119,10 @@ impl EngineThreadState {
                     .as_ref()
                     .is_some_and(|(_, l)| l.grid.has_mask);
             let hidden_by_cel_override = active_layer_opt.as_ref().is_some_and(|(id, _)| {
-                self.display_config
-                    .cel_visibility_overrides
-                    .get(id)
-                    .copied()
-                    == Some(false)
+                // The cel can also be a folder around the layer
+                std::iter::successors(Some(id), |id| doc.layer(id)?.meta.parent_id.as_ref())
+                    .take(64)
+                    .any(|id| self.display_config.cel_visibility_overrides.get(id) == Some(&false))
             });
             let should_auto_create_cel = !is_selection_stroke
                 && !is_mask_stroke
@@ -2320,12 +2319,16 @@ impl EngineThreadState {
             ^ (sample.timestamp_ms.to_bits());
         let stroke_seed = replay.as_ref().and_then(|r| r.seed).unwrap_or(stroke_seed);
 
-        let symmetry_branches = self
-            .symmetry_ruler
-            .as_ref()
-            .filter(|cfg| cfg.is_active())
-            .map(SymmetryRulerConfig::mirrored_branches)
-            .unwrap_or_default();
+        // The ruler of a layer is more specific than the one for the whole canvas
+        let symmetry = {
+            let mgr = self.documents.read();
+            let doc = mgr.active_document().filter(|_| !layer_rulers.is_empty());
+            doc.and_then(|doc| doc.symmetry_for_layer(&layer_id, &layer_rulers))
+        }
+        .or(self.symmetry_ruler)
+        .filter(SymmetryRulerConfig::is_active);
+        let symmetry_branches =
+            symmetry.as_ref().map(SymmetryRulerConfig::mirrored_branches).unwrap_or_default();
         // Without its pictures an imported brush paints with its plain round tip.
         let is_krita = (stroke_brush.krita.is_some() || stroke_brush.procreate.is_some() || stroke_brush.mypaint.is_some())
             && self.krita_begin_stroke(
@@ -2548,6 +2551,7 @@ impl EngineThreadState {
                 active.brush.size,
                 active.is_mask_stroke,
                 active.is_selection_stroke,
+                symmetry,
                 step.initial_point.as_ref(),
                 &step.sealed_segments,
             );

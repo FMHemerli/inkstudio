@@ -13,7 +13,8 @@ export const MAX_LAYER_RULERS = 100;
 const MAX_WIRE_RULERS = 1000;
 const MAX_COORDINATE = 1e7;
 const MIN_RADIUS = 4;
-const KINDS: ReadonlyArray<LayerRulerKind> = ['radial', 'parallel', 'concentric', 'guide'];
+export const MAX_SYMMETRY_LINES = 16;
+const KINDS: ReadonlyArray<LayerRulerKind> = ['radial', 'parallel', 'concentric', 'guide', 'symmetry'];
 const SCOPES: ReadonlyArray<LayerRulerScope> = ['layer', 'folder', 'all'];
 
 export function createLayerRuler(
@@ -35,6 +36,12 @@ export function createLayerRuler(
     radiusX: radius,
     radiusY: radius,
   };
+}
+
+/** Lines of a symmetry ruler and whether it mirrors at them, like `LayerRuler::symmetry` in the engine. */
+export function getSymmetry(ruler: LayerRuler): { lines: number; isMirrored: boolean } {
+  const lines = Math.max(2, Math.min(MAX_SYMMETRY_LINES, Math.round(ruler.lines ?? 2)));
+  return { lines, isMirrored: ruler.mirror !== false && lines % 2 === 0 };
 }
 
 export interface AppliedLayerRuler {
@@ -227,6 +234,12 @@ export function sanitizeLayerRulers(value: unknown): LayerRuler[] {
         angle,
         radiusX,
         radiusY,
+        ...(kind === 'symmetry'
+          ? {
+              lines: getSymmetry({ ...(src as LayerRuler), lines: Number(src.lines) || 2 }).lines,
+              mirror: src.mirror !== false,
+            }
+          : {}),
       },
     ];
   });

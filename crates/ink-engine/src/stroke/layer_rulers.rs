@@ -3,6 +3,7 @@
 //! `src/utils/layerRulers.ts` shows and edits them. Which rulers apply is decided the same way
 //! there and in `Document::rulers_for_layer`.
 
+use super::rulers::{SymmetryMode, SymmetryRulerConfig};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -16,6 +17,8 @@ pub enum LayerRulerKind {
     Concentric,
     /// One line at the angle. Only strokes that start next to it snap.
     Guide,
+    /// Repeats strokes around the center. Nothing snaps to it.
+    Symmetry,
 }
 
 /// Layers a ruler works for.
@@ -55,10 +58,28 @@ pub struct LayerRuler {
     pub radius_x: f64,
     #[serde(default = "default_radius")]
     pub radius_y: f64,
+    /// Lines of a symmetry ruler, from the center outwards. A stroke is drawn once for each.
+    #[serde(default = "default_lines", skip_serializing_if = "is_default_lines")]
+    pub lines: u32,
+    /// Mirrors the stroke at the lines. Otherwise, and with an odd number of lines, it is turned.
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub mirror: bool,
 }
 
 fn default_true() -> bool {
     true
+}
+
+fn default_lines() -> u32 {
+    2
+}
+
+fn is_default_lines(lines: &u32) -> bool {
+    *lines == default_lines()
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
 }
 
 fn default_radius() -> f64 {
@@ -68,11 +89,39 @@ fn default_radius() -> f64 {
 /// Farther away than any canvas. Snapping to larger numbers would lose the place of the pen.
 const MAX_COORDINATE: f64 = 1e7;
 
+pub const MAX_SYMMETRY_LINES: u32 = 16;
+
 impl LayerRuler {
     pub fn is_in_range(&self) -> bool {
         [self.x, self.y, self.angle, self.radius_x, self.radius_y]
             .iter()
             .all(|v| v.abs() <= MAX_COORDINATE)
+    }
+
+    /// What a symmetry ruler does to strokes, `None` for other rulers and while it is off.
+    pub fn symmetry(&self) -> Option<SymmetryRulerConfig> {
+        let is_on = self.visible && self.snap_enabled && self.is_in_range();
+        if self.kind != LayerRulerKind::Symmetry || !is_on {
+            return None;
+        }
+        let lines = self.lines.clamp(2, MAX_SYMMETRY_LINES);
+        // Two opposite lines are one axis
+        let (mode, angle_deg, radial_count) = match lines {
+            2 if self.mirror => (SymmetryMode::Horizontal, self.angle, 2),
+            _ if self.mirror && lines % 2 == 0 => {
+                (SymmetryMode::Kaleidoscope, self.angle - 90.0, lines / 2)
+            }
+            _ => (SymmetryMode::Radial, self.angle, lines),
+        };
+        Some(SymmetryRulerConfig {
+            enabled: true,
+            visible: true,
+            mode,
+            center_x: self.x,
+            center_y: self.y,
+            angle_deg,
+            radial_count,
+        })
     }
 
     fn direction(&self) -> (f64, f64) {
@@ -169,6 +218,7 @@ impl LayerRulerStart {
                 let direction = ruler.direction();
                 let (dx, dy) = (x - ruler.x, y - ruler.y);
                 let path = match ruler.kind {
+                    LayerRulerKind::Symmetry => return None,
                     LayerRulerKind::Guide => {
                         LayerRulerPath::Line { x: ruler.x, y: ruler.y, dir: Some(direction) }
                     }
@@ -262,7 +312,45 @@ mod tests {
             angle,
             radius_x: 200.0,
             radius_y: 100.0,
+            lines: 2,
+            mirror: true,
         }
+    }
+
+    #[test]
+    fn symmetry_rulers_repeat_strokes_and_do_not_snap() {
+        let places = |angle: f64, lines: u32, mirror: bool| {
+            let r = LayerRuler { lines, mirror, ..ruler(LayerRulerKind::Symmetry, 100.0, 100.0, angle) };
+            assert!(LayerRulerStart::new(std::slice::from_ref(&r), 0.0, 0.0, 1.0).is_none());
+            let branches = r.symmetry().unwrap().branches();
+            let mut places: Vec<_> = branches
+                .iter()
+                .map(|b| b.transform_point(110.0, 130.0))
+                .map(|(x, y)| (x.round() as i32, y.round() as i32))
+                .collect();
+            places.sort();
+            places
+        };
+        assert_eq!(places(90.0, 2, true), [(90, 130), (110, 130)], "upright axis");
+        assert_eq!(places(0.0, 2, true), [(110, 70), (110, 130)], "level axis");
+        assert_eq!(places(0.0, 2, false), [(90, 70), (110, 130)], "half a turn");
+        let quarters = [(90, 70), (90, 130), (110, 70), (110, 130)];
+        assert_eq!(places(0.0, 4, true), quarters);
+        assert_eq!(places(90.0, 4, true), quarters);
+        assert_eq!(places(0.0, 4, false), [(70, 110), (90, 70), (110, 130), (130, 90)]);
+        assert_eq!(places(45.0, 2, true), [(110, 130), (130, 110)]);
+        // An axis runs along the angle of the ruler, also between others
+        assert!(places(45.0, 6, true).contains(&(130, 110)));
+        assert_eq!(places(20.0, 6, true).len(), 6);
+        assert_eq!(places(0.0, 5, true), places(0.0, 5, false), "odd numbers only turn");
+        assert_eq!(places(0.0, 5, true).len(), 5);
+        assert_eq!(places(0.0, 999, true).len(), 16);
+
+        let r = ruler(LayerRulerKind::Symmetry, 0.0, 0.0, 0.0);
+        assert!(LayerRuler { visible: false, ..r.clone() }.symmetry().is_none());
+        assert!(LayerRuler { snap_enabled: false, ..r.clone() }.symmetry().is_none());
+        assert!(LayerRuler { x: f64::NAN, ..r }.symmetry().is_none());
+        assert!(ruler(LayerRulerKind::Radial, 0.0, 0.0, 0.0).symmetry().is_none());
     }
 
     fn assert_near((x, y): (f64, f64), (ex, ey): (f64, f64)) {

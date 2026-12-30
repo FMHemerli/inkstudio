@@ -937,6 +937,28 @@ export const ES_MANGA_AND_3D: TranslationDictionary = {
   '+ Track': '+ Pista',
   'Add a track with its own cels above the others. Each track is a folder in the Layers panel': 'Añade una pista con sus propios cels encima de las demás. Cada pista es una carpeta en el panel Capas',
   'Click to edit this track': 'Haz clic para editar esta pista',
+  'Symmetry Ruler of Layer': 'Regla de simetría de la capa',
+  'Remove Symmetry Ruler of Layer': 'Quitar la regla de simetría de la capa',
+  'Mirror at the Lines': 'Reflejar en las líneas',
+  '{count} Lines': '{count} líneas',
+  'Make Cel from Layers': 'Crear celda con capas',
+  'Make Cel from Selected Layers': 'Crear celda con las capas seleccionadas',
+  'Puts the layers selected in the Layers panel into one cel on this frame':
+    'Reúne en una celda de este fotograma las capas seleccionadas en el panel Capas',
+  "These layers can't become a cel. Choose unlocked layers outside of tracks and symbols":
+    'Estas capas no pueden ser una celda. Elige capas sin bloquear fuera de las pistas y los símbolos',
+  'Drag to change the height of the timeline. Double-click to reset it':
+    'Arrastra para cambiar la altura de la línea de tiempo. Haz doble clic para restablecerla',
+  'Best for sharing: YouTube, social media, chats, and phones. Has sound.':
+    'Lo mejor para compartir: YouTube, redes sociales, chats y móviles. Con sonido.',
+  'Short loops for chats and websites. No sound, fewer colors.':
+    'Bucles cortos para chats y sitios web. Sin sonido y con menos colores.',
+  'Like a GIF, but with all colors and smooth transparency. No sound.':
+    'Como un GIF, pero con todos los colores y transparencia suave. Sin sonido.',
+  'Small video for websites. Has sound.': 'Vídeo pequeño para sitios web. Con sonido.',
+  'Every frame as a picture, for other animation programs.':
+    'Cada fotograma como imagen, para otros programas de animación.',
+  'Length: {seconds} s': 'Duración: {seconds} s',
   'Add Animation Track': 'Añadir pista de animación',
   '+ Sound': '+ Sonido',
   'Add a sound file at the playhead': 'Añadir un archivo de sonido en el cabezal',

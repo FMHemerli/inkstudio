@@ -1,6 +1,8 @@
 import { CanvasDimensions, LayerItem, MenuItem } from '../types/editor';
 import { LayerRuler, LayerRulerKind } from '../types/perspective';
-import { MAX_LAYER_RULERS, createLayerRuler } from './layerRulers';
+import { MAX_LAYER_RULERS, createLayerRuler, getSymmetry } from './layerRulers';
+
+const SYMMETRY_LINES = [2, 3, 4, 5, 6, 8, 10, 12, 16];
 
 /** Menu items that change the rulers of the active layer. */
 export function layerRulerMenuItems(
@@ -61,6 +63,69 @@ export function layerRulerMenuItems(
       danger: true,
       disabled: hasNone,
       onClick: () => changeRulers(layer.id, () => []),
+    },
+  ];
+}
+
+/** Menu items for the symmetry ruler of the active layer. The items above switch it off and on too. */
+export function layerSymmetryMenuItems(
+  layer: LayerItem | undefined,
+  dimensions: CanvasDimensions,
+  changeRulers: (layerId: string, change: (rulers: LayerRuler[]) => LayerRuler[]) => void,
+  t: (text: string, params?: Record<string, string | number>) => string,
+  isLocked = false
+): MenuItem[] {
+  if (!layer) return [];
+  const rulers = layer.rulers ?? [];
+  const ruler = rulers.find((r) => r.kind === 'symmetry');
+  const current = ruler && getSymmetry(ruler);
+  const change = (patch: Partial<LayerRuler>) =>
+    changeRulers(layer.id, (prev) =>
+      prev.map((r) => (r.kind === 'symmetry' ? { ...r, ...patch } : r))
+    );
+  // A layer has one symmetry ruler, so another kind changes the one that is there
+  const mode = (id: string, label: string, angle: number, lines: number, mirror: boolean): MenuItem => ({
+    id: `ruler-layer-symmetry-${id}`,
+    label,
+    disabled: isLocked || (!ruler && rulers.length >= MAX_LAYER_RULERS),
+    onClick: () => {
+      if (ruler) {
+        change({ angle, lines, mirror, visible: true, snapEnabled: true });
+        return;
+      }
+      const added = { ...createLayerRuler('symmetry', dimensions, angle), lines, mirror };
+      changeRulers(layer.id, (prev) => [...prev, added]);
+    },
+  });
+  return [
+    mode('vertical', t('Vertical'), 90, 2, true),
+    mode('horizontal', t('Horizontal'), 0, 2, true),
+    mode('quadrant', t('Quadrant'), 90, 4, true),
+    mode('radial', t('Radial'), 90, 6, false),
+    mode('kaleidoscope', t('Kaleidoscope'), 90, 12, true),
+    { id: 'ruler-layer-symmetry-div-lines', label: '', divider: true },
+    ...SYMMETRY_LINES.map((lines) => ({
+      id: `ruler-layer-symmetry-lines-${lines}`,
+      label: t('{count} Lines', { count: lines }),
+      checked: current?.lines === lines,
+      disabled: isLocked || !current,
+      onClick: () => change({ lines }),
+    })),
+    { id: 'ruler-layer-symmetry-div-mirror', label: '', divider: true },
+    {
+      id: 'ruler-layer-symmetry-mirror',
+      label: t('Mirror at the Lines'),
+      checked: Boolean(current?.isMirrored),
+      // An odd number of lines has nothing opposite to mirror
+      disabled: isLocked || !current || current.lines % 2 === 1,
+      onClick: () => change({ mirror: !current?.isMirrored }),
+    },
+    {
+      id: 'ruler-layer-symmetry-remove',
+      label: t('Remove Symmetry Ruler of Layer'),
+      danger: true,
+      disabled: isLocked || !current,
+      onClick: () => changeRulers(layer.id, (prev) => prev.filter((r) => r.kind !== 'symmetry')),
     },
   ];
 }

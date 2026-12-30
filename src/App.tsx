@@ -34,12 +34,14 @@ import {
   setFrameCel,
 } from './utils/animationEngine';
 import { addCelLayer, createCelFolder, planCelFolder } from './utils/celFolder';
+import { createCelFromLayers, duplicateFolderCel, getLayerToDrawOnCel } from './utils/folderCels';
 import { addCelTrack, getAllCelIds, getCelTracksSignature } from './utils/animationTracks';
 import {
   addSymbolDrawing,
   createSymbol,
   duplicateSymbolDrawing,
   getNewDrawingName,
+  getPath,
   isInSymbol,
   type SymbolAction,
   type SymbolChange,
@@ -87,6 +89,7 @@ import {
   getEffectiveLockReason,
   getLockToastMessage,
   isLayerEffectivelyLocked,
+  computeBatchDeleteLayers,
   isBackgroundLayerId,
   resolveUnlockedAncestorEscape,
   useLayerManager,
@@ -445,6 +448,44 @@ export function App() {
     if (change) applyAnimationLayerChange(change, t('Add Animation Track'));
   }, [activeAnimationTimeline, applyAnimationLayerChange, layerMgr]);
 
+  /** Makes one cel of the selected layers on the current frame */
+  const handleMakeCelFromLayers = useCallback(() => {
+    const layers = layerMgr.layersRef.current;
+    const { activeLayerId, selectedLayerIds } = layerMgr;
+    const timeline =
+      activeAnimationTimeline ??
+      restoreParkedAnimationTimeline(
+        activeDocumentId,
+        // Nobody has chosen the cel that a new timeline starts with
+        { ...createDefaultAnimationTimeline(layers), cels: {} },
+        layers
+      );
+    const change = createCelFromLayers(
+      layers,
+      timeline,
+      selectedLayerIds.length > 0 ? selectedLayerIds : [activeLayerId],
+      activeLayerId,
+      t('Cel Frame {n}', { n: timeline.currentFrame + 1 })
+    );
+    if (!change) {
+      showToast(t("These layers can't become a cel. Choose unlocked layers outside of tracks and symbols"));
+      return;
+    }
+    applyAnimationLayerChange(change, t('Make Cel from Layers'));
+    showToast(t('Cel added for frame {n}', { n: change.timeline.currentFrame + 1 }));
+  }, [activeAnimationTimeline, activeDocumentId, applyAnimationLayerChange, layerMgr, showToast]);
+
+  const handleSelectCelLayer = useCallback(
+    (id: string) => {
+      // The timeline also selects the folders of tracks and symbols, those stay selected
+      const isCel = activeAnimationTimeline && getAllCelIds(activeAnimationTimeline).has(id);
+      layerMgr.setActiveLayerId(
+        isCel ? getLayerToDrawOnCel(layerMgr.layersRef.current, id, layerMgr.activeLayerId) : id
+      );
+    },
+    [activeAnimationTimeline, layerMgr]
+  );
+
   const handleAddAnimationCel = useCallback(
     (frameIndex: number, options?: { silent?: boolean }) => {
       const beforeLayers = layerMgr.layersRef.current;
@@ -552,7 +593,13 @@ export function App() {
       const sourceLayer = sourceIdx >= 0 ? beforeLayers[sourceIdx] : undefined;
       if (isDuplicate && !sourceLayer) return;
 
-      const newLayerId = `layer-cel-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+      const folderCopy =
+        isDuplicate && sourceLayer && isFolderLikeLayer(sourceLayer)
+          ? duplicateFolderCel(beforeLayers, sourceLayer.id, (name) => t('{name} Copy', { name }))
+          : null;
+      const newLayerId =
+        folderCopy?.celId ??
+        `layer-cel-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
       const result = applyCelInsertAction(beforeTl, targetFrame, mode, newLayerId, validLayerIds);
       if (!result) {
         if (mode === 'add-after' || mode === 'duplicate-after') {
@@ -577,6 +624,20 @@ export function App() {
           ? t('Cel split at frame {n}', { n: insertedFrameNum })
           : t('Cel added for frame {n}', { n: insertedFrameNum });
       let nextLayers: LayerItem[];
+
+      if (folderCopy) {
+        applyAnimationLayerChange(
+          {
+            layers: folderCopy.layers,
+            timeline: result.timeline,
+            activeLayerId: getLayerToDrawOnCel(folderCopy.layers, newLayerId, beforeActiveLayerId),
+            duplicates: folderCopy.duplicates,
+          },
+          historyLabel
+        );
+        showToast(toastMsg);
+        return;
+      }
 
       if (isDuplicate && sourceLayer) {
         // The engine puts a copy from inside a locked group above that group
@@ -750,6 +811,27 @@ export function App() {
         return;
       }
 
+      // A folder goes with everything in it
+      if (shouldRemoveLayer && removedCelId && removedLayer && isFolderLikeLayer(removedLayer)) {
+        const removed = computeBatchDeleteLayers(beforeLayers, [removedCelId], beforeActiveLayerId);
+        if (removed.deletedIds.length === 0 || removed.nextLayers.length === 0) {
+          showToast(t('Layer is locked'));
+          return;
+        }
+        applyAnimationLayerChange(
+          {
+            layers: removed.nextLayers,
+            timeline: nextTl,
+            activeLayerId: removed.deletedIds.includes(beforeActiveLayerId)
+              ? removed.nextActiveId
+              : beforeActiveLayerId,
+          },
+          t('Remove Cel Frame {n}', { n: frameIndex + 1 })
+        );
+        showToast(t('Cel removed from frame {n}', { n: frameIndex + 1 }));
+        return;
+      }
+
       let nextLayers = beforeLayers;
       let nextActiveLayerId = beforeActiveLayerId;
       let layerTreeDelta: LayerTreeDelta | undefined;
@@ -797,7 +879,14 @@ export function App() {
       );
       showToast(t('Cel removed from frame {n}', { n: frameIndex + 1 }));
     },
-    [activeAnimationTimeline, activeDocumentId, applyAnimationTimelineState, layerMgr, showToast]
+    [
+      activeAnimationTimeline,
+      activeDocumentId,
+      applyAnimationLayerChange,
+      applyAnimationTimelineState,
+      layerMgr,
+      showToast,
+    ]
   );
 
   // Sync cel auto-created natively in Rust when drawing starts on an empty animation frame.
@@ -2794,7 +2883,10 @@ export function App() {
         } else if (!frameHasValidCel) {
           const activeId = layerMgr.activeLayerId;
           const activeLayerObj = layerMgr.activeLayer;
-          const isHiddenOtherCel = getAllCelIds(activeAnimationTimeline).has(activeId);
+          const celIds = getAllCelIds(activeAnimationTimeline);
+          const isHiddenOtherCel = getPath(layerMgr.layersRef.current, activeId).some((id) =>
+            celIds.has(id)
+          );
           if (
             !activeLayerObj ||
             isHiddenOtherCel ||
@@ -3072,6 +3164,7 @@ export function App() {
     resetViewFlip: nav.resetViewFlip,
     handleUpdateAnimationTimeline,
     handleAddAnimationCel,
+    handleMakeCelFromLayers,
     handleAnimationCelAction,
     handleAddDefaultFrameFolder,
     handleRasterizeLayer,
@@ -3233,7 +3326,8 @@ export function App() {
       onCollectCels: handleCollectCels,
       onAddCelTrack: handleAddCelTrack,
       onDeleteAnimationCel: handleDeleteAnimationCel,
-      onSelectCelLayer: layerMgr.setActiveLayerId,
+      onMakeCelFromLayers: handleMakeCelFromLayers,
+      onSelectCelLayer: handleSelectCelLayer,
       onRenameCelLayer: collab.handleRenameLayer,
       onApplyResizeCanvas: docLifecycle.handleResizeCanvas,
     }),
@@ -3293,6 +3387,8 @@ export function App() {
       handleUpdateAnimationTimeline,
       handleAddAnimationCel,
       handleAnimationCelAction,
+      handleMakeCelFromLayers,
+      handleSelectCelLayer,
       handleSymbolAction,
       handleCollectCels,
       handleAddCelTrack,
@@ -3376,6 +3472,9 @@ export function App() {
       setActiveLayerId={layerMgr.setActiveLayerId}
       toggleLayerSelection={layerMgr.toggleLayerSelection}
       handleGroupSelectedLayers={collab.handleGroupSelectedLayers}
+      handleMakeCelFromLayers={handleMakeCelFromLayers}
+      handleCopyLayers={docLifecycle.handleCopySelectedLayer}
+      handlePasteLayers={docLifecycle.handlePasteSelectedLayer}
       handleDeleteSelectedLayers={handleRecordedDeleteSelectedLayers}
       handleAddLayer={handleRecordedAddLayer}
       duplicateLayer={handleRecordedDuplicateLayer}

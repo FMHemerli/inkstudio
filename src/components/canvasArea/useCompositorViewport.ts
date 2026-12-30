@@ -9,6 +9,7 @@ import {
 import { CanvasNavigationHandle } from '../../hooks/useCanvasNavigation';
 import { computeTipStampDimensions } from '../../utils/brushMath';
 import { getFrameForNewCel, getOnionSkinFrames } from '../../utils/animationEngine';
+import { expandOnionSkinFolders } from '../../utils/folderCels';
 import { useCelVisibility } from '../../hooks/useCelVisibility';
 import { planCelFolder } from '../../utils/celFolder';
 import { getCanvasPoses } from '../../utils/layerMotion';
@@ -189,7 +190,8 @@ export function useCompositorViewport({
     if (!animationTimeline || !animationTimeline.onionSkin?.enabled || animationTimeline.isPlaying) {
       return [];
     }
-    return getOnionSkinFrames(animationTimeline, validLayerIds).map((f) => {
+    const frames = getOnionSkinFrames(animationTimeline, validLayerIds);
+    return expandOnionSkinFolders(frames, layers).map((f) => {
       const [r, g, b] = parseCssColorToRgba(f.tint, [0.0, 0.74, 0.83, 1.0]);
       return {
         layerId: f.layerId,
@@ -197,7 +199,7 @@ export function useCompositorViewport({
         opacity: f.opacity,
       };
     });
-  }, [animationTimeline, validLayerIds]);
+  }, [animationTimeline, layers, validLayerIds]);
 
   const selectedMotionLayerId = useLayerMotionStore((s) => s.selectedLayerId);
   const celVisibility = useCelVisibility(animationTimeline, layers, activeLayerId);

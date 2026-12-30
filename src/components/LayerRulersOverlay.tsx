@@ -9,6 +9,7 @@ import {
   AppliedLayerRuler,
   LayerRulerHandle,
   dragLayerRuler,
+  getSymmetry,
   rulersForLayer,
 } from '../utils/layerRulers';
 import { useI18n } from '../i18n';
@@ -40,6 +41,7 @@ const HANDLES: Record<LayerRuler['kind'], LayerRulerHandle[]> = {
   parallel: ['move', 'rotate'],
   concentric: ['move', 'rotate', 'radiusX', 'radiusY'],
   guide: ['move'],
+  symmetry: ['move', 'rotate'],
 };
 
 const keyOf = ({ layerId, ruler }: AppliedLayerRuler, handle = '') =>
@@ -171,10 +173,18 @@ export const LayerRulersOverlay: React.FC<LayerRulersOverlayProps> = (props) => 
         }
       }
       ctx.stroke();
-      if (ruler.kind === 'guide' || ruler.kind === 'parallel') {
+      if (ruler.kind === 'guide' || ruler.kind === 'parallel' || ruler.kind === 'symmetry') {
         ctx.strokeStyle = 'rgba(168, 85, 247, 0.9)';
         ctx.beginPath();
-        line(center, dir, -reach, reach);
+        if (ruler.kind === 'symmetry') {
+          const { lines } = getSymmetry(ruler);
+          for (let i = 0; i < lines; i++) {
+            const angle = Math.atan2(dir.y, dir.x) + (i * 2 * Math.PI) / lines;
+            line(center, { x: Math.cos(angle), y: Math.sin(angle) }, 0, reach);
+          }
+        } else {
+          line(center, dir, -reach, reach);
+        }
         ctx.stroke();
       }
 

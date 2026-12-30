@@ -7,7 +7,8 @@ import {
   TileDelta,
   isFolderLikeLayer,
 } from '../../types/editor';
-import { copiedRulers } from '../../utils/layerRulers';
+import { copyLayerTrees } from '../../utils/folderCels';
+import { getPath } from '../../utils/layerSymbols';
 import { LayerInsertTarget, sanitizeImportedLayerName } from '../../utils/fileDropImport';
 import { HalftoneDotShape } from '../../utils/screentoneEngine';
 import type { ToneLayerSettings } from '../../types/editor';
@@ -15,14 +16,13 @@ import { sanitizeTonePatch } from '../../utils/toneCatalog';
 import { ensureToneTextureRegistered } from '../../services/toneTextureLibrary';
 import {
   addNativeLayer,
-  duplicateNativeLayer,
   importNativeImageLayer,
   ingestNativeDirtyRect,
   nativeSelectionCopy,
   nativeSelectionFillColor,
   nativeSelectionPaste,
   requestNativeThumbnails,
-  updateNativeLayer,
+  syncNativeLayers,
 } from '../../utils/nativeEngineBridge';
 import {
   createLayerTreeSnapshotDelta,
@@ -45,6 +45,8 @@ export function useLayerClipboard(ctx: LayerManagerContext) {
 
   const layerClipboardRef = useRef<{
     sourceLayerId: string;
+    /** Whole layers and folders to paste, without `isSelection` */
+    sourceLayerIds?: string[];
     name: string;
     type: LayerItem['type'];
     blendMode: BlendMode;
@@ -344,8 +346,15 @@ export function useLayerClipboard(ctx: LayerManagerContext) {
       const targetLayer = layersRef.current.find((l) => l.id === id);
       if (!targetLayer) return null;
 
+      const selected = ctx.selectedLayerIdsRef?.current ?? [];
+      const copiedIds = new Set(selected.includes(id) ? selected : [id]);
       layerClipboardRef.current = {
         sourceLayerId: id,
+        // What is in a copied folder comes along with it
+        sourceLayerIds: layersRef.current
+          .filter((l) => copiedIds.has(l.id))
+          .filter((l) => !getPath(layersRef.current, l.id).slice(1).some((p) => copiedIds.has(p)))
+          .map((l) => l.id),
         name: targetLayer.name,
         type: targetLayer.type,
         blendMode: targetLayer.blendMode,
@@ -423,26 +432,33 @@ export function useLayerClipboard(ctx: LayerManagerContext) {
         const pasted = await tryNativeSelectionPaste(clip.name);
         if (pasted) return pasted;
       } else {
-        const source = layersRef.current.find((l) => l.id === clip.sourceLayerId);
-        if (source) {
-          const newId = `raster-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
-          const newName = t('{name} Copy', { name: clip.name });
-          const target = resolveUnlockedInsertionTarget(layersRef.current, activeLayerIdRef.current);
-          const rulers = copiedRulers(layersRef.current, source, source.id, target.parentId);
-          insertNewLayerItem(newId, newName, clip.blendMode, clip.opacity, '', { rulers });
+        const prev = layersRef.current;
+        const existing = new Set(prev.map((l) => l.id));
+        const sources = (clip.sourceLayerIds ?? [clip.sourceLayerId]).filter((id) => existing.has(id));
+        if (sources.length > 0) {
+          const { parentId, insertIndex } = resolveUnlockedInsertionTarget(prev, activeLayerIdRef.current);
+          // In another folder, such as the next cel, a layer keeps its name
+          const taken = new Set(
+            prev.filter((l) => (l.parentId ?? null) === parentId).map((l) => l.name)
+          );
+          const { copies, duplicates } = copyLayerTrees(prev, sources, parentId, (name) =>
+            taken.has(name) ? t('{name} Copy', { name }) : name
+          );
+          const nextLayers = prev.map((l) =>
+            l.id === parentId && l.collapsed ? { ...l, collapsed: false } : l
+          );
+          nextLayers.splice(insertIndex, 0, ...copies);
+          const { id: newId, name: newName } = copies[0];
+          layersRef.current = nextLayers;
+          setLayers(nextLayers);
           setActiveLayerId(newId);
-          await duplicateNativeLayer(docId, clip.sourceLayerId, newId, true);
-          // The engine makes its copy next to the source, where other rulers can apply
-          if (rulers?.length) {
-            try {
-              // The copy of a locked layer is unlocked here, but not in the engine
-              await updateNativeLayer(docId, newId, { locked: false, recordHistory: false });
-              await updateNativeLayer(docId, newId, { rulers, recordHistory: false });
-            } catch (err) {
-              console.warn('[Layers] Rulers of a pasted layer:', err);
-            }
-          }
-          void requestNativeThumbnails(docId, [newId]);
+          // One call, so that the copies are where the app shows them and undo removes all of them
+          await syncNativeLayers(docId, nextLayers, newId, {
+            duplicates,
+            recordHistory: true,
+            historyLabel: t('Paste "{name}"', { name: newName }),
+          });
+          void requestNativeThumbnails(docId, copies.map((l) => l.id));
           return { success: true, layerId: newId, layerName: newName };
         }
         const pasted = await tryNativeSelectionPaste(clip.name);

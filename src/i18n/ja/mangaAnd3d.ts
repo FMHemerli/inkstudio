@@ -937,6 +937,28 @@ export const JA_MANGA_AND_3D: TranslationDictionary = {
   '+ Track': '+ トラック',
   'Add a track with its own cels above the others. Each track is a folder in the Layers panel': '専用のセルを持つトラックを一番上に追加します。各トラックはレイヤーパネルのフォルダーです',
   'Click to edit this track': 'クリックしてこのトラックを編集',
+  'Symmetry Ruler of Layer': 'レイヤーの対称定規',
+  'Remove Symmetry Ruler of Layer': 'レイヤーの対称定規を削除',
+  'Mirror at the Lines': '線で反転',
+  '{count} Lines': '{count}本の線',
+  'Make Cel from Layers': 'レイヤーからセルを作成',
+  'Make Cel from Selected Layers': '選択したレイヤーからセルを作成',
+  'Puts the layers selected in the Layers panel into one cel on this frame':
+    'レイヤーパネルで選択したレイヤーを、このフレームの1つのセルにまとめます',
+  "These layers can't become a cel. Choose unlocked layers outside of tracks and symbols":
+    'これらのレイヤーはセルにできません。トラックとシンボルの外にある、ロックされていないレイヤーを選んでください',
+  'Drag to change the height of the timeline. Double-click to reset it':
+    'ドラッグでタイムラインの高さを変更、ダブルクリックで元に戻します',
+  'Best for sharing: YouTube, social media, chats, and phones. Has sound.':
+    '共有に最適：YouTube、SNS、チャット、スマートフォン。音声あり。',
+  'Short loops for chats and websites. No sound, fewer colors.':
+    'チャットやウェブサイト向けの短いループ。音声なし、色数は少なめ。',
+  'Like a GIF, but with all colors and smooth transparency. No sound.':
+    'GIFに似ていますが、フルカラーで滑らかな透明に対応。音声なし。',
+  'Small video for websites. Has sound.': 'ウェブサイト向けの軽い動画。音声あり。',
+  'Every frame as a picture, for other animation programs.':
+    '各フレームを画像として保存。ほかのアニメーションソフト向け。',
+  'Length: {seconds} s': '長さ: {seconds} 秒',
   'Add Animation Track': 'アニメーショントラックを追加',
   '+ Sound': '+ サウンド',
   'Add a sound file at the playhead': '再生ヘッドの位置にサウンドファイルを追加',

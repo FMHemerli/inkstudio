@@ -27,7 +27,9 @@ pub use curves::{
     CompiledCurveLut, GlobalPressureCurve,
 };
 use layer_rulers::LayerRulerChoice;
-pub use layer_rulers::{LayerRuler, LayerRulerKind, LayerRulerScope, LayerRulerStart};
+pub use layer_rulers::{
+    LayerRuler, LayerRulerKind, LayerRulerScope, LayerRulerStart, MAX_SYMMETRY_LINES,
+};
 pub use prediction::{build_predicted_segments, build_predicted_segments_at, PredictionConfig};
 pub use rulers::{
     ActiveRulerSession, LockedPerspectiveAxis, PerspectiveMode, PerspectiveRulerConfig,

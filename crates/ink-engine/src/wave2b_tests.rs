@@ -412,6 +412,33 @@ fn test_strokes_in_the_running_engine_snap_to_the_rulers_of_their_layer() {
     assert!(held[3] > 50, "the dot is drawn: {held:?}");
     stroke(100.0, 350.0, (25.0, 10.0), 8);
     assert!(read_active_layer_pixel(&handle, 225, 400)[3] > 200, "a hidden ruler is off");
+
+    // The symmetry ruler of the layer comes before the one of the canvas
+    handle.send_command(EngineCommand::SetSymmetryRuler(Some(SymmetryRulerConfig {
+        enabled: true,
+        mode: SymmetryMode::Horizontal,
+        center_y: 256.0,
+        ..Default::default()
+    })));
+    let set_symmetry = |visible: bool| {
+        let docs = handle.documents();
+        let mut mgr = docs.write();
+        let doc = mgr.active_document_mut().unwrap();
+        let id = doc.active_layer_id.clone().unwrap();
+        let ruler = serde_json::json!([{
+            "id": "s", "kind": "symmetry", "visible": visible, "x": 256.0, "y": 0.0, "angle": 90.0
+        }]);
+        doc.layer_mut(&id).unwrap().meta.rulers = serde_json::from_value(ruler).unwrap();
+    };
+    set_symmetry(true);
+    stroke(20.0, 440.0, (3.0, 0.0), 8);
+    assert!(read_active_layer_pixel(&handle, 32, 440)[3] > 200);
+    assert!(read_active_layer_pixel(&handle, 480, 440)[3] > 200, "mirrored by the layer");
+    assert_eq!(read_active_layer_pixel(&handle, 32, 72)[3], 0, "not by the canvas");
+    set_symmetry(false);
+    stroke(20.0, 480.0, (3.0, 0.0), 8);
+    assert_eq!(read_active_layer_pixel(&handle, 480, 480)[3], 0);
+    assert!(read_active_layer_pixel(&handle, 32, 32)[3] > 200, "mirrored by the canvas");
     handle.shutdown();
 }
 

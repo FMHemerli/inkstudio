@@ -197,6 +197,9 @@ export interface RightSidebarProps {
   onSelectLayer: (id: string) => void;
   onToggleLayerSelection?: (id: string, isShift: boolean, isCtrl: boolean) => void;
   onGroupSelectedLayers?: () => void;
+  onMakeCelFromLayers?: () => void;
+  onCopyLayers?: () => void;
+  onPasteLayers?: () => void;
   onDeleteSelectedLayers?: () => void;
   onAddLayer: (type?: 'raster' | 'folder' | 'vector') => void;
   onOpen3DLayer?: () => void;
@@ -397,6 +400,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
   onSelectLayer,
   onToggleLayerSelection,
   onGroupSelectedLayers,
+  onMakeCelFromLayers,
+  onCopyLayers,
+  onPasteLayers,
   onDeleteSelectedLayers,
   onAddLayer,
   onOpen3DLayer,
@@ -3583,6 +3589,30 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                 >
                   {t('Group (Ctrl+G)')}
                 </button>
+              )}
+
+              {(
+                [
+                  ['make-cel', t('Make Cel from Selected Layers'), onMakeCelFromLayers],
+                  ['copy', t('Copy'), onCopyLayers],
+                  ['paste', t('Paste'), onPasteLayers],
+                ] as const
+              ).map(
+                ([id, label, run]) =>
+                  run && (
+                    <button
+                      key={id}
+                      type="button"
+                      data-testid={`layer-context-${id}`}
+                      onClick={() => {
+                        run();
+                        setContextMenu(null);
+                      }}
+                      className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover cursor-pointer"
+                    >
+                      {label}
+                    </button>
+                  )
               )}
 
               <button
