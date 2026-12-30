@@ -1206,6 +1206,7 @@ export function getActiveDecorationPresetId(): string {
 
 export function saveActiveDecorationPresetId(presetId: string): void {
   if (!presetId || isBuiltinEraserPresetId(migrateLegacyPresetId(presetId))) return;
+  if (getCachedCustomBrushes().find((b) => b.id === presetId)?.category === 'eraser') return;
   safeLocalStorageSetItem(
     STORAGE_KEY_ACTIVE_DECORATION_PRESET,
     presetId,

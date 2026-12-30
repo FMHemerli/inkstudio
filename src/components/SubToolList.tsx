@@ -1199,7 +1199,6 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
         if (isBrushPackFileName(file.name)) {
           // A pack always lands in its own group, whichever group the import started from.
           const pack = await importBrushPack(file, together);
-          saveActivePresetId(pack.brushes[0].id);
           uiStoreActions.showToast(describeBrushPackImport(pack));
           return;
         }
@@ -1227,6 +1226,8 @@ export const SubToolList: React.FC<SubToolListProps> = React.memo(
           } else {
             saveActivePresetId(parsedBrush.id);
           }
+        } else if (parsedBrush.category === 'eraser') {
+          // importBrushFile already put it in the Eraser section and selected it
         } else if (isDecorationMode) {
           const targetDecoGroup = isDecorationCategory(effectiveActiveDecorationTab)
             ? effectiveActiveDecorationTab
