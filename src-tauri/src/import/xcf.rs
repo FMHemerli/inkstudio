@@ -284,7 +284,7 @@ impl Xcf<'_> {
                 }
                 Err(_) => self.notes.layer("unreadable-layer", &layer.name),
             }
-            let right = offset.0 + i64::from(width) > self.width.into() || offset.1 + i64::from(height) > self.height.into();
+            let right = offset.0 + i64::from(width) > i64::from(self.width) || offset.1 + i64::from(height) > i64::from(self.height);
             if offset.0 < 0 || offset.1 < 0 || right {
                 self.notes.layer("cropped", &layer.name);
             }

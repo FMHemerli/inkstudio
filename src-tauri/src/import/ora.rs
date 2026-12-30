@@ -65,7 +65,7 @@ impl OraReader<'_> {
                         let mut sink = TileSink::new(self.width, self.height);
                         sink.put(x.into(), y.into(), w as usize, h as usize, &rgba);
                         layer.tiles = sink.finish();
-                        if x < 0 || y < 0 || x as i64 + i64::from(w) > self.width.into() || y as i64 + i64::from(h) > self.height.into() {
+                        if x < 0 || y < 0 || x as i64 + i64::from(w) > i64::from(self.width) || y as i64 + i64::from(h) > i64::from(self.height) {
                             self.notes.layer("cropped", &layer.name);
                         }
                     }
