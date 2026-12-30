@@ -2308,15 +2308,10 @@ export function App() {
 
   const handleGuardedToggleLayerMask = useCallback(
     (layerId: string) => {
-      const lockReason = getEffectiveLockReason(layerMgr.layers, layerId);
-      if (lockReason) {
-        showToast(getLockToastMessage(lockReason));
-        return;
-      }
       if (!checkCollabLayerEdit(layerId)) return;
       layerMgr.toggleLayerMask(layerId);
     },
-    [checkCollabLayerEdit, layerMgr.layers, layerMgr.toggleLayerMask, showToast]
+    [checkCollabLayerEdit, layerMgr.toggleLayerMask]
   );
 
   const handleGuardedToggleMaskLinked = useCallback(

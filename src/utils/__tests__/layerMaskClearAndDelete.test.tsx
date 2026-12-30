@@ -1286,6 +1286,15 @@ describe('Layer Mask Clear & Delete targeting', () => {
   });
 
   it('allows Enable/Disable Mask on locked layers (and locked-folder children) while disabling all other mask actions', () => {
+    const lockedDirect = makeLayer({
+      id: 'r-locked',
+      name: 'Directly Locked',
+      type: 'raster',
+      locked: true,
+      hasMask: true,
+      maskEnabled: true,
+      maskLinked: true,
+    });
     const lockedFolder = makeLayer({ id: 'f-locked', name: 'Locked Folder', type: 'folder', locked: true });
     const childInLocked = makeLayer({
       id: 'c-in-locked',
@@ -1297,6 +1306,7 @@ describe('Layer Mask Clear & Delete targeting', () => {
       maskEnabled: true,
       maskLinked: true,
     });
+    const allLayers = [lockedDirect, lockedFolder, childInLocked];
     const onToggleLayerMask = vi.fn();
     const onToggleMaskLinked = vi.fn();
     const onRemoveLayerMask = vi.fn();
@@ -1309,7 +1319,7 @@ describe('Layer Mask Clear & Delete targeting', () => {
           dockedMode="layers"
           hideColorPanel
           hasOpenDocument
-          layers={[lockedFolder, childInLocked]}
+          layers={allLayers}
           activeLayerId="c-in-locked"
           selectedLayerIds={['c-in-locked']}
           historyList={[]}
@@ -1362,6 +1372,18 @@ describe('Layer Mask Clear & Delete targeting', () => {
       return out;
     };
 
+    // Bottom action-bar mask button stays enabled on effectively locked active layer when mask exists
+    const actionBarMaskBtn = findButtons(dom.container).find(
+      (b) => b.getAttribute('title') === 'Toggle Layer Mask'
+    );
+    expect(actionBarMaskBtn).toBeDefined();
+    expect(actionBarMaskBtn?.disabled).toBe(false);
+    act(() => {
+      actionBarMaskBtn!.click();
+    });
+    expect(onToggleLayerMask).toHaveBeenCalledWith('c-in-locked');
+    onToggleLayerMask.mockClear();
+
     // Inline chain link icon between thumbnail and mask is disabled on effectively locked layer
     const inlineLinkBtn = findByAttr(dom.container, 'data-testid', 'layer-mask-link-c-in-locked');
     expect(inlineLinkBtn).not.toBeNull();
@@ -1407,7 +1429,112 @@ describe('Layer Mask Clear & Delete targeting', () => {
     });
     expect(onToggleLayerMask).toHaveBeenCalledWith('c-in-locked');
 
-    // Hook layer: toggleLayerMask succeeds on locked child, while toggleMaskLinked & removeLayerMask stay blocked
+    // Top menu bar: Layer -> Layer Mask -> Disable/Enable Layer Mask stays enabled for both
+    // directly locked layers and children inside locked folders; all other mask items are disabled
+    const menuToggleLayerMask = vi.fn();
+    let sections!: ReturnType<typeof useAppMenuSections>;
+    function MenuHarness({ active }: { active: LayerItem }) {
+      sections = useAppMenuSections({
+        hasOpenDocument: true,
+        dimensions: { width: 256, height: 256, dpi: 72 },
+        layers: allLayers,
+        selectedLayerIds: [active.id],
+        activeLayer: active,
+        activeLayerId: active.id,
+        selection: null,
+        canUndo: false,
+        canRedo: false,
+        flipX: false,
+        flipY: false,
+        perspectiveRuler: null,
+        softProofSettings: {
+          enabled: false,
+          standard: 'japan-color-2001',
+          gamutWarning: false,
+          gamutWarningColor: '#00ff00',
+        },
+        activeAnimationTimeline: null,
+        clearCanvas: vi.fn(),
+        handleUndo: vi.fn(),
+        redo: vi.fn(),
+        handleTriggerOpenFile: vi.fn(),
+        handleTriggerImport3DFile: vi.fn(),
+        handleSave: vi.fn(),
+        handleSaveAs: vi.fn(),
+        handleExportImage: vi.fn(),
+        handleCutSelection: vi.fn(),
+        handleCopySelection: vi.fn(),
+        handleMoveSelectionToNewLayer: vi.fn(),
+        handleClearSelection: vi.fn(),
+        handleDeleteOutsideSelection: vi.fn(),
+        handleCopySelectedLayer: vi.fn(),
+        handlePasteSelectedLayer: vi.fn(),
+        handleTriggerPasteFromFile: vi.fn(),
+        handleDeleteSelectedLayer: vi.fn(),
+        handleClearActiveLayer: vi.fn(),
+        handleStartTransform: vi.fn(),
+        handleDeselect: vi.fn(),
+        handleFillSelectionColor: vi.fn(),
+        handleOpenTonalModal: vi.fn(),
+        handleApplyReverseGradient: vi.fn(),
+        handleSelectAll: vi.fn(),
+        handleInvertSelection: vi.fn(),
+        handleExpandSelection: vi.fn(),
+        handleContractSelection: vi.fn(),
+        handleFeatherSelection: vi.fn(),
+        handleAddLayer: vi.fn(),
+        handleOpenAdjustmentModal: vi.fn(),
+        addLayerMask: vi.fn(),
+        removeLayerMask: vi.fn(),
+        toggleLayerMask: menuToggleLayerMask,
+        toggleMaskLinked: vi.fn(),
+        duplicateLayer: vi.fn(),
+        handleMergeDown: vi.fn(),
+        handleOpenLayerStylesModal: vi.fn(),
+        toggleLayerColor: vi.fn(),
+        handleConvertLayer: vi.fn(),
+        deleteLayer: vi.fn(),
+        handleOpenFilter: vi.fn(),
+        zoomIn: vi.fn(),
+        zoomOut: vi.fn(),
+        resetZoomAndCenter: vi.fn(),
+        resetZoomTo100: vi.fn(),
+        resetRotation: vi.fn(),
+        toggleFlipHorizontal: vi.fn(),
+        toggleFlipVertical: vi.fn(),
+        resetViewFlip: vi.fn(),
+        handleUpdateAnimationTimeline: vi.fn(),
+        handleAddAnimationCel: vi.fn(),
+        showToast: vi.fn(),
+      });
+      return null;
+    }
+
+    for (const lockedTarget of [lockedDirect, childInLocked]) {
+      menuToggleLayerMask.mockClear();
+      act(() => {
+        root!.render(<MenuHarness active={lockedTarget} />);
+      });
+      const layerMenu = sections.find((s) => s.id === 'layer');
+      const maskSubmenuItem = layerMenu?.items.find((i) => i.id === 'layer-mask-submenu');
+      expect(maskSubmenuItem?.disabled).toBe(false);
+      const maskSub = maskSubmenuItem?.submenu ?? [];
+      const byId = (id: string) => maskSub.find((i) => i.id === id);
+      expect(byId('layer-mask-toggle')?.disabled).toBe(false);
+      expect(byId('layer-mask-add')?.disabled).toBe(true);
+      expect(byId('layer-mask-add-inverted')?.disabled).toBe(true);
+      expect(byId('layer-mask-link')?.disabled).toBe(true);
+      expect(byId('layer-mask-apply')?.disabled).toBe(true);
+      expect(byId('layer-mask-delete')?.disabled).toBe(true);
+
+      act(() => {
+        byId('layer-mask-toggle')?.onClick?.();
+      });
+      expect(menuToggleLayerMask).toHaveBeenCalledWith(lockedTarget.id);
+    }
+
+    // Hook layer: toggleLayerMask succeeds on both directly locked layer and locked-folder child,
+    // while toggleMaskLinked & removeLayerMask stay blocked
     let api!: ReturnType<typeof useLayerManager>;
     function HookHarness() {
       api = useLayerManager({
@@ -1420,17 +1547,24 @@ describe('Layer Mask Clear & Delete targeting', () => {
       root!.render(<HookHarness />);
     });
     act(() => {
-      api.setLayers([lockedFolder, childInLocked]);
-      api.layersRef.current = [lockedFolder, childInLocked];
+      api.setLayers(allLayers);
+      api.layersRef.current = allLayers;
       api.setActiveLayerId('c-in-locked');
     });
     mockNative.updateNativeLayer.mockClear();
     mockNative.removeNativeLayerMask.mockClear();
 
     act(() => {
+      api.toggleLayerMask('r-locked');
       api.toggleLayerMask('c-in-locked');
     });
+    expect(api.layersRef.current.find((l) => l.id === 'r-locked')?.maskEnabled).toBe(false);
     expect(api.layersRef.current.find((l) => l.id === 'c-in-locked')?.maskEnabled).toBe(false);
+    expect(mockNative.updateNativeLayer).toHaveBeenCalledWith(
+      'doc-locked',
+      'r-locked',
+      expect.objectContaining({ maskEnabled: false })
+    );
     expect(mockNative.updateNativeLayer).toHaveBeenCalledWith(
       'doc-locked',
       'c-in-locked',
@@ -1439,10 +1573,12 @@ describe('Layer Mask Clear & Delete targeting', () => {
 
     mockNative.updateNativeLayer.mockClear();
     act(() => {
+      api.toggleMaskLinked('r-locked');
       api.toggleMaskLinked('c-in-locked');
       api.removeLayerMask('c-in-locked', false);
       api.removeLayerMask('c-in-locked', true);
     });
+    expect(api.layersRef.current.find((l) => l.id === 'r-locked')?.maskLinked).toBe(true);
     expect(api.layersRef.current.find((l) => l.id === 'c-in-locked')?.maskLinked).toBe(true);
     expect(mockNative.updateNativeLayer).not.toHaveBeenCalled();
     expect(mockNative.removeNativeLayerMask).not.toHaveBeenCalled();
