@@ -219,6 +219,7 @@ function brushContent(brush: CspBrush): string {
     importSource: _importSource,
     previewTipDataUrl: _preview,
     deferredAssetsId: _deferred,
+    category: _category,
     ...content
   } = sanitizeBrushForIndexedDb(brush);
   return JSON.stringify(content, (_key, value: unknown) =>
