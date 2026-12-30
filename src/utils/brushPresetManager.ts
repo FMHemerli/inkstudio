@@ -37,6 +37,7 @@ import {
   isBuiltinBrushDeleted,
 } from './brushStorage';
 import { safeLocalStorageSetItem } from './safeStorage';
+import { PACK_BRUSHES } from './brushPack';
 
 export const BRUSH_SIZE_PRESETS: number[] = [
   0.5, 0.7, 1, 1.5, 2, 2.5, 3,
@@ -76,7 +77,7 @@ export const STORAGE_KEY_ACTIVE_DECORATION_PRESET = 'ink_studio_active_decoratio
 export const STORAGE_KEY_ACTIVE_ERASER_PRESET = 'ink_studio_active_eraser_preset';
 export const STORAGE_KEY_BOTTOM_TAB = 'ink_studio_left_bottom_tab';
 const STORAGE_KEY_PRESET_SCHEMA = 'ink_studio_brush_preset_schema_v';
-export const BUILTIN_PRESET_SCHEMA_VERSION = 8;
+export const BUILTIN_PRESET_SCHEMA_VERSION = 10;
 const SKETCH_PRESET_IDS = [
   'mechanical-pencil',
   'pencil-hb-2b',
@@ -116,18 +117,13 @@ export const LEGACY_PRESET_ID_MAP: Readonly<Record<string, BrushPresetId>> = {
   'oil-flat-alla-prima': 'alla-prima-portrait-flat',
   'thick-oil-impasto': 'classical-impasto-filbert',
   'dry-bristle-rake-paint': 'splash-speed-rake',
-  'concept-matte-chalk': 'comfy-flat-gouache',
-  'silky-portrait-round': 'lost-and-found-wedge',
-  'canvas-scumble-oil': 'alla-prima-portrait-flat',
   'soft-glaze-airbrush': 'lost-and-found-wedge',
-  'atmospheric-grain-shader': 'toned-chalk-scumble',
   'fine-detail-filbert': 'kolinsky-detail-sable',
   'blend-velvet-soft': 'feathered-soften-mop',
   'blend-oil-bristle': 'blender-oil-smear',
   'blend-matte-chalk': 'chalk-grain-blender',
   'blend-rake-hair': 'hair-fur-rake-smudge',
   'blend-canvas-scumble': 'chalk-grain-blender',
-  'blend-fingertip': 'feathered-soften-mop',
   // Retired v5 IDs redirected cleanly to dedicated pencils
   'silky-sketcher': 'hb-graphite-pencil',
   'blender-textured-pencil': 'sketch-pencil-2b',
@@ -366,6 +362,7 @@ export interface BrushPersistentSettings {
   customTipAngleDynamics?: CspAngleDynamicsMode;
   customTipRotationRandomScale?: number;
   rotateCursor?: boolean;
+  hideCursor?: boolean;
   colorMixing?: boolean;
   perceptualMixing?: boolean;
   amountOfPaint?: number;
@@ -484,6 +481,7 @@ export const NEUTRAL_BRUSH_DEFAULTS: Partial<BrushSettings> = {
   customTipAngleDynamics: 'none',
   customTipRotationRandomScale: 0,
   rotateCursor: undefined,
+  hideCursor: undefined,
   isColorTip: false,
   isDualToneTip: false,
   subTips: undefined,
@@ -569,6 +567,8 @@ export const NEUTRAL_BRUSH_DEFAULTS: Partial<BrushSettings> = {
 
 let _memorySettingsCache: Record<string, BrushPersistentSettings> | null = null;
 let _saveDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+/** Saved settings of built-in brushes from before their first Brush Studio edit of this session. */
+const _settingsBeforeStudioEdit = new Map<string, BrushPersistentSettings | null>();
 
 /**
  * Clears the in-memory settings cache so subsequent reads re-load from localStorage.
@@ -580,6 +580,7 @@ export function resetBrushSettingsCache(): void {
     _saveDebounceTimer = null;
   }
   _memorySettingsCache = null;
+  _settingsBeforeStudioEdit.clear();
 }
 
 const SENSOR_KEYS = [
@@ -751,6 +752,15 @@ export function loadAllSavedBrushSettings(): Record<string, BrushPersistentSetti
             }
           }
         }
+        // Some pack brushes carry the id of a much older brush, whose saved settings would hide them
+        if (storedVer < 10) {
+          for (const { id } of PACK_BRUSHES) {
+            if (parsed[id]) {
+              delete parsed[id];
+              mutated = true;
+            }
+          }
+        }
         if (mutated) {
           safeLocalStorageSetItem(STORAGE_KEY_SETTINGS, JSON.stringify(parsed), 'brush settings');
         }
@@ -806,6 +816,7 @@ const PERSISTENT_KEYS: (keyof BrushPersistentSettings)[] = [
   'customTipAngleDynamics',
   'customTipRotationRandomScale',
   'rotateCursor',
+  'hideCursor',
   'colorMixing',
   'perceptualMixing',
   'amountOfPaint',
@@ -988,8 +999,33 @@ export function flushPendingBrushSettingsSave(): void {
   }
 }
 
+/**
+ * Brush Studio edits are saved into the brush right away. Call this before each edit, so that
+ * `undoStudioEditsOfBuiltinBrush` can give a built-in brush its own look back.
+ */
+export function rememberBuiltinBrushBeforeStudioEdit(presetId: string): void {
+  if (_settingsBeforeStudioEdit.has(presetId) || !getBuiltinBrushConfig(presetId)) return;
+  _settingsBeforeStudioEdit.set(presetId, getSavedBrushSettings(presetId));
+}
+
+/**
+ * Puts a built-in brush back to how it was before it was edited in Brush Studio, once the edits
+ * are saved as a new brush. Returns its settings, or null when there was nothing to undo.
+ */
+export function undoStudioEditsOfBuiltinBrush(presetId: string): Partial<BrushSettings> | null {
+  const before = _settingsBeforeStudioEdit.get(presetId);
+  if (before === undefined) return null;
+  _settingsBeforeStudioEdit.delete(presetId);
+  const all = loadAllSavedBrushSettings();
+  if (before) all[presetId] = before;
+  else delete all[presetId];
+  flushMemoryCacheToStorage();
+  return getEffectiveBrushSettings(presetId);
+}
+
 export function deleteSavedBrushSettings(presetId: string): void {
   if (!presetId) return;
+  _settingsBeforeStudioEdit.delete(presetId);
   const all = loadAllSavedBrushSettings();
   if (all[presetId]) {
     delete all[presetId];
@@ -1002,6 +1038,7 @@ export function resetBrushSettingsToDefault(
   presetId: string,
   customBrushes?: CspBrush[]
 ): Partial<BrushSettings> {
+  _settingsBeforeStudioEdit.delete(presetId);
   const all = loadAllSavedBrushSettings();
   if (all[presetId]) {
     delete all[presetId];

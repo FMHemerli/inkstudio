@@ -15,6 +15,7 @@ import {
   saveActiveDecorationPresetId,
   saveActivePresetId,
 } from './brushPresetManager';
+import type { ToolModeTarget } from './toolModes';
 import { getCachedCustomBrushes, prepareBrushSettingsForCsp } from './brushStorage';
 import {
   ActiveSubToolGroupTab,
@@ -45,6 +46,7 @@ export const TOOL_CYCLE_ORDER: readonly ToolType[] = [
   'pipette',
   'liquify',
   'retouch',
+  'move',
   'select-rect',
   'select-lasso',
   'select-wand',
@@ -65,6 +67,7 @@ export const TOOL_DISPLAY_LABELS: Record<ToolType, string> = {
   decoration: 'Decoration',
   eraser: 'Eraser',
   pipette: 'Eyedropper',
+  move: 'Move',
   transform: 'Transform',
   'select-rect': 'Rectangle Selection',
   'select-lasso': 'Lasso Selection',
@@ -305,7 +308,8 @@ export function activateSubToolGroup(
   customBrushesInput?: readonly CspBrush[]
 ): SubToolGroupActivationResult | null {
   const customBrushes = customBrushesInput ? [...customBrushesInput] : getCachedCustomBrushes();
-  const { groups, brushGroupOverrides, builtinGroupOrders } = useSubToolGroupStore.getState();
+  const { groups, brushGroupOverrides, builtinGroupOrders, builtinGroupLastActive } =
+    useSubToolGroupStore.getState();
 
   const customGroup = groups.find((g) => g.id === groupId);
   if (customGroup) {
@@ -342,10 +346,11 @@ export function activateSubToolGroup(
       builtinGroupOrders
     );
     const { activeEraserPresetId } = useToolStore.getState();
-    const preferred =
-      builtinSection.id === 'eraser' && ids.includes(activeEraserPresetId)
+    const lastUsed =
+      builtinSection.id === 'eraser'
         ? activeEraserPresetId
-        : ids[0];
+        : builtinGroupLastActive[builtinSection.id];
+    const preferred = lastUsed && ids.includes(lastUsed) ? lastUsed : ids[0];
     const activated = preferred ? activateSubToolPreset(preferred, customBrushes) : null;
     return {
       groupId: builtinSection.id,
@@ -384,7 +389,9 @@ export function activateSubToolGroup(
       brushGroupOverrides,
       builtinGroupOrders
     );
-    const activated = ids[0] ? activateSubToolPreset(ids[0], customBrushes) : null;
+    const lastUsed = builtinGroupLastActive.custom;
+    const preferred = lastUsed && ids.includes(lastUsed) ? lastUsed : ids[0];
+    const activated = preferred ? activateSubToolPreset(preferred, customBrushes) : null;
     return {
       groupId: 'custom',
       groupName: 'Imported',
@@ -393,6 +400,28 @@ export function activateSubToolGroup(
   }
 
   return null;
+}
+
+/** Switches to a tool with one of its shapes or modes already chosen. */
+export function activateToolMode(target: ToolModeTarget): void {
+  toolStoreActions.selectTool(target.tool);
+  switch (target.tool) {
+    case 'shape':
+      toolStoreActions.updateShapeSettings(target.settings);
+      break;
+    case 'fill':
+      toolStoreActions.updateFillSettings(target.settings);
+      break;
+    case 'gradient':
+      toolStoreActions.updateGradientSettings(target.settings);
+      break;
+    case 'retouch':
+      toolStoreActions.updateRetouchSettings(target.settings);
+      break;
+    case 'liquify':
+      toolStoreActions.updateLiquifySettings(target.settings);
+      break;
+  }
 }
 
 /**

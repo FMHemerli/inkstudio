@@ -3,6 +3,7 @@ import {
   addUserProjectPreset,
   loadUserProjectPresets,
   parseProjectPresetFile,
+  pixelsToPaperMm,
   PROJECT_PRESETS,
   ProjectPresetSettings,
   saveUserProjectPresets,
@@ -32,6 +33,11 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllGlobals());
 
+it('shows the paper size of a page as it was entered', () => {
+  const sizes = [[6071, 600, 257], [8598, 600, 364], [2250, 300, 190.5], [6072, 600, 257.05]];
+  for (const [px, dpi, mm] of sizes) expect(pixelsToPaperMm(px, dpi)).toBe(mm);
+});
+
 describe('user project presets', () => {
   it('come back from an exported file unchanged', () => {
     expect(parseProjectPresetFile(serializeProjectPresetFile('My Book', settings), 'x.json')).toEqual({
@@ -44,6 +50,16 @@ describe('user project presets', () => {
   it('can be exported from every built-in preset', () => {
     for (const { id: _id, name, ...rest } of PROJECT_PRESETS) {
       expect(parseProjectPresetFile(serializeProjectPresetFile(name, rest), 'x.json'), name).not.toBeNull();
+    }
+  });
+
+  it('keep their safety margins, and margins larger than the trim size are refused', () => {
+    const safety = { topMm: 17.49, bottomMm: 17.49, insideMm: 20.9, outsideMm: 17.23 };
+    const guides = { ...settings.guides, safety };
+    expect(parseProjectPresetFile(fileWith({ guides }), 'x.json')?.settings.guides).toEqual(guides);
+    for (const patch of [{ topMm: 300 }, { insideMm: 170 }, { outsideMm: -1 }, { bottomMm: '5' }]) {
+      const bad = fileWith({ guides: { ...guides, safety: { ...safety, ...patch } } });
+      expect(parseProjectPresetFile(bad, 'x.json'), bad).toBeNull();
     }
   });
 

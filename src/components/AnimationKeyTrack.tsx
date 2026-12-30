@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Diamond } from 'lucide-react';
+import { Diamond } from '../icons';
 import { isImeComposing, useI18n } from '../i18n';
 import type { AnimationEasing } from '../types/editor';
 import {

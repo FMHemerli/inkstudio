@@ -1,5 +1,5 @@
 import React from 'react';
-import { FilePlus, FolderOpen } from 'lucide-react';
+import { FilePlus, FolderOpen } from '../icons';
 import { useI18n } from '../i18n';
 import { useProjectStore } from '../stores/useProjectStore';
 import { PagesPanel } from './PagesPanel';

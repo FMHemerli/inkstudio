@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Plus, Trash2 } from 'lucide-react';
+import { Plus, Trash2 } from '../icons';
 import {
   scene3DBridge,
   selectHasOpenDocument,
@@ -13,11 +13,11 @@ import {
   deleteModel3D,
   getModel3DFile,
   markLibraryFile,
-  MODEL_3D_ACCEPT,
   useModel3DLibrary,
 } from '../services/model3DLibrary';
 import { deletePreset3D, usePreset3DLibrary } from '../services/preset3DLibrary';
 import { PRESET_RIG_FILES, type Preset3DKind } from '../utils/presets3D';
+import { MODEL_3D_ACCEPT } from '../utils/loadModel3D';
 import { BUILTIN_MATERIALS_3D, modelAssetUrl, type Material3DCategory } from '../utils/materials3D';
 import { resolveDropZoneAtPoint } from '../utils/fileDropImport';
 import type { Primitive3DType } from '../utils/primitives3D';
@@ -242,7 +242,7 @@ export const Materials3DPanel: React.FC = () => {
         <span className="w-full aspect-square flex items-center justify-center overflow-hidden">
           <CardImage card={card} />
         </span>
-        <span className="w-full truncate text-center text-[10px] text-ui-secondary">{card.name}</span>
+        <span className="ui-material-name w-full truncate text-center text-[10px] text-ui-secondary">{card.name}</span>
       </button>
       {(category === 'mine' || card.preset) && (
         <button
@@ -288,7 +288,7 @@ export const Materials3DPanel: React.FC = () => {
               type="button"
               disabled={importing}
               onClick={() => fileInputRef.current?.click()}
-              title={t('Import 3D Model (.glb / .obj)')}
+              title={t('Import 3D Model (.glb / .fbx / .obj)')}
               className="flex flex-col items-center justify-center gap-1 min-h-20 rounded-ui-sm border border-dashed border-ui-default text-[10px] text-ui-muted hover:text-ui-primary hover:bg-ui-control-hover disabled:opacity-40 cursor-pointer"
             >
               <Plus className="w-4 h-4" />

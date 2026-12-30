@@ -13,6 +13,11 @@ import {
 import { PerspectiveRuler, StraightRuler, ConstraintAxis } from '../types/perspective';
 import { createDefaultStraightRuler } from '../utils/straightRulerMath';
 import { SavedFileInfo } from '../utils/saveManager';
+import {
+  CompositionGuidePatch,
+  CompositionGuideSettings,
+  DEFAULT_COMPOSITION_GUIDES,
+} from '../utils/compositionGuides';
 import { createStore } from './createStore';
 
 export const INITIAL_CANVAS_DIMENSIONS: CanvasDimensions = {
@@ -36,6 +41,11 @@ export interface DocumentStoreState {
   animationTimeline: AnimationTimeline | null;
   perspectiveRuler: PerspectiveRuler | null;
   straightRuler: StraightRuler | null;
+  /**
+   * Composition guide of each open tab, by document id. An overlay for whoever is looking: it lasts
+   * for the session and is never saved, synced or recorded in the history.
+   */
+  compositionGuides: Record<string, CompositionGuideSettings>;
   activeLockedAxis: ConstraintAxis | null;
 }
 
@@ -54,6 +64,7 @@ const createInitialDocumentState = (): DocumentStoreState => ({
   animationTimeline: null,
   perspectiveRuler: null,
   straightRuler: null,
+  compositionGuides: {},
   activeLockedAxis: null,
 });
 
@@ -420,6 +431,24 @@ export const documentStoreActions = {
     return next;
   },
 
+  /** Changes the guide of the active tab; without an open artwork nothing happens. */
+  updateCompositionGuides(patch: CompositionGuidePatch): CompositionGuideSettings {
+    const state = useDocumentStore.getState();
+    const prev = selectCompositionGuides(state);
+    if (!selectHasOpenDocument(state)) return prev;
+    const next = { ...prev, ...patch, spiral: { ...prev.spiral, ...patch.spiral } };
+    useDocumentStore.setState({
+      compositionGuides: { ...state.compositionGuides, [state.activeDocumentId ?? '']: next },
+    });
+    return next;
+  },
+
+  toggleCompositionGuides(): CompositionGuideSettings {
+    return documentStoreActions.updateCompositionGuides({
+      visible: !selectCompositionGuides(useDocumentStore.getState()).visible,
+    });
+  },
+
   setActiveLockedAxis(newAxis: ConstraintAxis | null): void {
     const prev = useDocumentStore.getState().activeLockedAxis;
     if (prev === newAxis) return;
@@ -437,6 +466,11 @@ export const documentStoreActions = {
     useDocumentStore.setState({ activeLockedAxis: newAxis });
   },
 };
+
+/** Guide of the active tab; a tab that never changed it has the default one, hidden. */
+export function selectCompositionGuides(state: DocumentStoreState): CompositionGuideSettings {
+  return state.compositionGuides[state.activeDocumentId ?? ''] ?? DEFAULT_COMPOSITION_GUIDES;
+}
 
 export function selectHasOpenDocument(state: DocumentStoreState): boolean {
   return Boolean(

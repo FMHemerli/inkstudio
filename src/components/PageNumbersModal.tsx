@@ -1,5 +1,5 @@
 import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
-import { AlertTriangle, Hash, X } from 'lucide-react';
+import { AlertTriangle, Hash, X } from '../icons';
 import { useTextFont } from '../hooks/usePrivateFonts';
 import { isImeComposing, useI18n } from '../i18n';
 import { projectManager } from '../services/projectManager';
@@ -180,7 +180,7 @@ const PageNumbersDialog: React.FC<PageNumbersModalProps & { project: ComicProjec
         onClick={(e) => e.stopPropagation()}
         className="bg-ui-panel rounded-ui-lg shadow-ui-popover border border-ui-default w-full max-w-[440px] max-h-[88vh] flex flex-col overflow-hidden text-xs text-ui-primary"
       >
-        <div className="h-10 px-4 flex items-center justify-between bg-ui-header border-b border-ui-subtle shrink-0">
+        <div data-title-bar="true" className="h-10 px-4 flex items-center justify-between bg-ui-header border-b border-ui-subtle shrink-0">
           <div className="flex items-center gap-2">
             <Hash className="w-3.5 h-3.5 text-ui-accent" />
             <h2 id={titleId} className="text-xs font-medium">

@@ -25,6 +25,7 @@ import type {
 import { extractFilenameFromPath } from '../utils/fileDropImport';
 import { getRememberedSaveDir, rememberSaveDir } from '../utils/fileSaveDialog';
 import { findOpenDocumentBySourcePath, normalizePathForComparison } from '../utils/osFileOpen';
+import { whenNativeVectorRasterIdle } from '../utils/nativeEngineBridge';
 import { createNumberStamps } from '../utils/pageNumbers';
 import { ensureTextFont, isTextFontReady } from '../utils/privateFonts';
 import { saveRecentDocument } from '../utils/recentDocumentsManager';
@@ -550,6 +551,16 @@ export const projectManager = {
       t('Exported {count} page(s) to {path}', { count: ids.length, path: written })
     );
     return true;
+  },
+
+  /**
+   * A page as a JPEG file for the reading mode, cut to the trim size. An open page is drawn with
+   * its unsaved changes.
+   */
+  async readPage(project: ComicProject, id: string, width: number): Promise<ArrayBuffer> {
+    await whenNativeVectorRasterIdle();
+    const docId = findPageDocument(project, id)?.id ?? null;
+    return call<ArrayBuffer>('project_read_page', { path: project.path, id, docId, width });
   },
 
   /** Stops the running export before its next page. Nothing is left behind. */

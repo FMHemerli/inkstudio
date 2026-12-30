@@ -12,7 +12,7 @@ import {
   ChevronUp,
   Check,
   Keyboard,
-} from 'lucide-react';
+} from '../icons';
 import {
   openDockPanelShortcutRecorder,
   useDockPanelShortcutLabel,

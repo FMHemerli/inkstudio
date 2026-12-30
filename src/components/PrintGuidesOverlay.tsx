@@ -8,9 +8,10 @@ import { useTextFont } from '../hooks/usePrivateFonts';
 import { useDocumentStore } from '../stores';
 import { findPageIndexOfDocument, useProjectStore } from '../stores/useProjectStore';
 import { CanvasDimensions } from '../types/editor';
+import type { PageSide, PrintGuides, SafetyMargins } from '../types/project';
 import { getCanvasToViewportMatrix } from '../utils/canvasUtils';
 import { mmToPixels } from '../utils/frameEngine';
-import { getPageMarks, placeNumber, renderNumberImage } from '../utils/pageNumbers';
+import { getPageMarks, getPageSides, placeNumber, renderNumberImage } from '../utils/pageNumbers';
 
 export interface PrintGuidesOverlayProps {
   dimensions: CanvasDimensions;
@@ -23,7 +24,7 @@ export interface PrintGuidesOverlayProps {
 }
 
 /**
- * Trim, bleed, inner frame and page number of the open project page, drawn in document space.
+ * Trim, bleed, inner frame, safety margins and page number of the open project page, drawn in document space.
  * Follows the camera without React re-renders and is never part of the artwork.
  */
 export const PrintGuidesOverlay: React.FC<PrintGuidesOverlayProps> = React.memo(
@@ -90,9 +91,13 @@ export const PrintGuidesOverlay: React.FC<PrintGuidesOverlayProps> = React.memo(
     if (!visible || !project) return null;
 
     // A spread has the guides of both of its pages.
-    const centers = project.pages[pageIndex].spread ? [0.25, 0.75] : [0.5];
+    const { spread } = project.pages[pageIndex];
+    const halves = getPageSides(project.pages, project.layout)[pageIndex].map((side) => ({
+      side,
+      center: !spread ? 0.5 : side === 'left' ? 0.25 : 0.75,
+    }));
+    const dpi = dimensions.dpi ?? 300;
     const rect = (center: number, widthMm: number, heightMm: number) => {
-      const dpi = dimensions.dpi ?? 300;
       const width = mmToPixels(widthMm, dpi);
       const height = mmToPixels(heightMm, dpi);
       return {
@@ -101,6 +106,18 @@ export const PrintGuidesOverlay: React.FC<PrintGuidesOverlayProps> = React.memo(
         width,
         height,
         vectorEffect: 'non-scaling-stroke' as const,
+      };
+    };
+
+    const safetyRect = (center: number, side: PageSide, { trimWidthMm, trimHeightMm }: PrintGuides, safety: SafetyMargins) => {
+      const { topMm, bottomMm, insideMm, outsideMm } = safety;
+      const box = rect(center, trimWidthMm - insideMm - outsideMm, trimHeightMm - topMm - bottomMm);
+      // The binding is on the right of a left page.
+      const shiftMm = (side === 'left' ? outsideMm - insideMm : insideMm - outsideMm) / 2;
+      return {
+        ...box,
+        x: box.x + mmToPixels(shiftMm, dpi),
+        y: box.y + mmToPixels((topMm - bottomMm) / 2, dpi),
       };
     };
 
@@ -122,7 +139,7 @@ export const PrintGuidesOverlay: React.FC<PrintGuidesOverlayProps> = React.memo(
               />
             ))}
           {guides &&
-            centers.map((center) => (
+            halves.map(({ center, side }) => (
               <React.Fragment key={center}>
                 {guides.bleedMm > 0 && (
                   <rect
@@ -143,6 +160,13 @@ export const PrintGuidesOverlay: React.FC<PrintGuidesOverlayProps> = React.memo(
                   {...rect(center, guides.innerWidthMm, guides.innerHeightMm)}
                   stroke="rgba(38, 166, 118, 0.95)"
                 />
+                {guides.safety && (
+                  <rect
+                    {...safetyRect(center, side, guides, guides.safety)}
+                    stroke="rgba(214, 128, 20, 0.95)"
+                    strokeDasharray="3 3"
+                  />
+                )}
               </React.Fragment>
             ))}
         </g>

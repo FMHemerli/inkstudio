@@ -3,10 +3,14 @@ import * as THREE from 'three';
 /** `activeIKHandle` value of a selected joint; limb handles use plain names like `leftHand`. */
 export const JOINT_HANDLE_PREFIX = 'joint:';
 
-const FINGER_JOINT = /^(thumb|index|middle|ring|pinky)_/;
+/** Prefix of joints of an imported model that are not one of the known limbs. */
+export const OTHER_BONE_PREFIX = 'bone:';
+
+/** Fingers, and whatever small joints an imported model has */
+const SMALL_JOINT = /^((thumb|index|middle|ring|pinky)_|bone:)/;
 const DOT_PX = 11;
 const PICK_PX = 12;
-/** Finger joints show up once a finger bone is at least this long on screen, otherwise they pile up. */
+/** Small joints show up once their bone is at least this long on screen, otherwise they pile up. */
 const MIN_FINGER_BONE_PX = 7;
 const IDLE = new THREE.Color(0x38bdf8);
 const ACTIVE = new THREE.Color(0xf59e0b);
@@ -80,8 +84,8 @@ export function createJointHandles(bones: Record<string, THREE.Bone | undefined>
         world.setFromMatrixPosition(bone.matrixWorld);
         ndc.copy(world).project(camera);
         if (ndc.z > 1) continue;
-        const next = bone.children.find((c) => (c as THREE.Bone).isBone) ?? bone.parent;
-        if (FINGER_JOINT.test(key) && next) {
+        const next = bone.children.find((c) => (c as THREE.Bone).isBone && c.position.lengthSq() > 0) ?? bone.parent;
+        if (SMALL_JOINT.test(key) && next) {
           other.setFromMatrixPosition(next.matrixWorld).project(camera);
           const px = Math.hypot(((other.x - ndc.x) * width) / 2, ((other.y - ndc.y) * height) / 2);
           // A bone pointing at the viewer looks short too, so compare its real length as well

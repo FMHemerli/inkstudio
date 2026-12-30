@@ -20,6 +20,7 @@ import {
   solveTwoBoneIK,
   syncIKHandlesToBones,
 } from '../mannequin3D';
+import { DEFAULT_CAMERA_VIEW } from '../camera3D';
 import { DEFAULT_COMMANDS } from '../shortcutManager';
 import { store3DActions, use3DStore } from '../../stores';
 
@@ -39,10 +40,7 @@ function makeSnapshot(overrides: Partial<Scene3DSnapshot> = {}): Scene3DSnapshot
   return {
     objects: [],
     activeObjectId: null,
-    cameraPosition: [0, 1.35, 3.8],
-    cameraTarget: [0, 0.85, 0],
-    cameraFov: 45,
-    perspective: 1.0,
+    camera: DEFAULT_CAMERA_VIEW,
     lighting: {
       keyLight: { ...DEFAULT_3D_LIGHTING.keyLight },
       rimLight: { ...DEFAULT_3D_LIGHTING.rimLight },
@@ -281,9 +279,9 @@ describe('3D Undo / Redo History Stack (Ctrl+Z / Ctrl+Y)', () => {
     expect(stack.undo()?.objects.map((o) => o.id)).toEqual(['a', 'b']);
 
     // Once no step holds a model, its memory can be freed
-    stack.push(makeSnapshot({ objects: [b], cameraFov: 50 }));
-    stack.push(makeSnapshot({ objects: [b], cameraFov: 51 }));
-    stack.push(makeSnapshot({ objects: [b], cameraFov: 52 }));
+    stack.push(makeSnapshot({ objects: [b], camera: { ...DEFAULT_CAMERA_VIEW, fov: 50 } }));
+    stack.push(makeSnapshot({ objects: [b], camera: { ...DEFAULT_CAMERA_VIEW, fov: 51 } }));
+    stack.push(makeSnapshot({ objects: [b], camera: { ...DEFAULT_CAMERA_VIEW, fov: 52 } }));
     expect([...stack.objectIds()]).toEqual(['b']);
   });
 });

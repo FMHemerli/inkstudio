@@ -13,7 +13,7 @@ import {
   Trash2,
   Unlock,
   Upload,
-} from 'lucide-react';
+} from '../icons';
 import {
   BUILT_IN_WORKSPACE_PRESET_IDS,
   BuiltInWorkspacePresetId,
@@ -374,6 +374,7 @@ export const WorkspaceAndBarsTab: React.FC<WorkspaceAndBarsTabProps> = React.mem
                 data-testid="workspace-tab-save-btn"
                 disabled={!newNameDraft.trim()}
                 onClick={handleSaveNewProfile}
+                data-raised="true"
                 className="h-6 px-2 rounded-ui-xs bg-ui-control-active hover:bg-ui-control-hover border border-ui-accent-border text-[10px] font-medium text-ui-primary disabled:opacity-40 flex items-center gap-1 cursor-pointer shrink-0"
               >
                 <BookmarkPlus className="w-3 h-3 text-ui-accent" />

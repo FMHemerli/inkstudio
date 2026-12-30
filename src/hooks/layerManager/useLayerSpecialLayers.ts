@@ -23,6 +23,8 @@ import {
   cloneLayerItemForHistory,
   createLayerTreeSnapshotDelta,
   getFolderDescendantIds,
+  isLayerEffectivelyLocked,
+  resolveUnlockedAncestorEscape,
 } from './layerTreeOps';
 import { LayerManagerContext } from './types';
 import { useLiveLayers } from './useLiveLayers';
@@ -107,7 +109,7 @@ export function useLayerSpecialLayers(
   /** Text edits on their way, by document and layer, with the last text the engine has stored. */
   const pendingTextRef = useRef(new Map<string, { count: number; stored: LayerItem }>());
   const upsertTextLayer = useCallback(
-    (textData: TextLayerData, editingLayerId?: string | null): LayerItem => {
+    (textData: TextLayerData, editingLayerId?: string | null, layerName?: string): LayerItem => {
       const dims = dimensionsRef.current;
       const docId = activeSessionIdRef.current;
       const snippet = textData.text.trim().replace(/\s+/g, ' ').slice(0, 22) || t('Text');
@@ -117,9 +119,12 @@ export function useLayerSpecialLayers(
       if (editingLayerId) {
         const existing = beforeLayers.find((l) => l.id === editingLayerId);
         if (existing && existing.type === 'text') {
+          if (isLayerEffectivelyLocked(beforeLayers, editingLayerId)) {
+            return existing;
+          }
           const updated: LayerItem = {
             ...existing,
-            name: snippet,
+            name: layerName ?? snippet,
             textData: { ...textData },
           };
           const nextLayers = beforeLayers.map((l) => (l.id === editingLayerId ? updated : l));
@@ -213,7 +218,10 @@ export function useLayerSpecialLayers(
       const beforeActiveLayerId = activeLayerIdRef.current;
       const activeIdx = beforeLayers.findIndex((l) => l.id === beforeActiveLayerId);
       const currentActiveLayer = activeIdx >= 0 ? beforeLayers[activeIdx] : undefined;
-      const insertIndex = activeIdx >= 0 ? activeIdx : 0;
+      // The folder goes to the top level, so it must never land between a folder and its layers
+      const insertIndex =
+        resolveUnlockedAncestorEscape(beforeLayers, beforeActiveLayerId)?.insertIndex ??
+        Math.max(activeIdx, 0);
       const insertBeforeLayerId = beforeLayers[insertIndex]?.id ?? null;
 
       const folderId = `frame-folder-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
@@ -342,6 +350,7 @@ export function useLayerSpecialLayers(
       const current = layersRef.current;
       const folderIdx = current.findIndex((l) => l.id === folderId && l.type === 'frame-folder');
       if (folderIdx < 0) return { divided: false };
+      if (isLayerEffectivelyLocked(current, folderId)) return { divided: false };
       const folder = current[folderIdx];
       const frames = folder.comicFrames || [];
       if (frames.length === 0) return { divided: false };
@@ -455,8 +464,10 @@ export function useLayerSpecialLayers(
   // Replaces the panels of one or more frame folders as a single undo step
   const updateFrameFolders = useCallback(
     (updates: FrameFolderUpdate[], options: UpdateFrameFoldersOptions): boolean => {
-      const byId = new Map(updates.map((u) => [u.folderId, u.frames]));
       const current = layersRef.current;
+      const unlockedUpdates = updates.filter((u) => !isLayerEffectivelyLocked(current, u.folderId));
+      if (unlockedUpdates.length === 0) return false;
+      const byId = new Map(unlockedUpdates.map((u) => [u.folderId, u.frames]));
       if (!current.some((l) => l.type === 'frame-folder' && byId.has(l.id))) return false;
       const next = current.map((l) => {
         const frames = l.type === 'frame-folder' ? byId.get(l.id) : undefined;
@@ -467,9 +478,9 @@ export function useLayerSpecialLayers(
 
       const docId = activeSessionIdRef.current;
       if (!docId) return true;
-      if (updates.length === 1) {
-        void updateNativeLayer(docId, updates[0].folderId, {
-          comicFrames: updates[0].frames,
+      if (unlockedUpdates.length === 1) {
+        void updateNativeLayer(docId, unlockedUpdates[0].folderId, {
+          comicFrames: unlockedUpdates[0].frames,
           recordHistory: true,
           historyLabel: options.historyLabel,
           coalesceKey: options.coalesceKey,
@@ -517,7 +528,7 @@ export function useLayerSpecialLayers(
     (id: string): boolean => {
       const beforeLayers = layersRef.current;
       const target = beforeLayers.find((l) => l.id === id);
-      if (!target) return false;
+      if (!target || isLayerEffectivelyLocked(beforeLayers, id)) return false;
       if (target.type !== 'text' && target.type !== 'vector') {
         return false;
       }

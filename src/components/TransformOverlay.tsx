@@ -22,7 +22,7 @@ import {
   GripVertical,
   Maximize2,
   Minimize2,
-} from 'lucide-react';
+} from '../icons';
 import {
   dispatchActionToast,
   isCpuCompatibilityModeError,

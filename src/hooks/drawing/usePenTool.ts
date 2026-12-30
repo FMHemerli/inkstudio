@@ -33,13 +33,14 @@ import {
   useToolStore,
 } from '../../stores';
 import { t } from '../../i18n';
-import type { PushHistoryStepFn } from './types';
-import { guardCollabEdit } from '../../utils/collabEditGuard';
 import {
-  isLayerEffectivelyLocked,
+  getEffectiveLockReason,
+  getLockToastMessage,
   isLayerMaskDisabled,
   isMaskEditTargetActive,
 } from '../layerManager/layerTreeOps';
+import type { PushHistoryStepFn } from './types';
+import { guardCollabEdit } from '../../utils/collabEditGuard';
 
 export interface UsePenToolParams {
   dimensions: CanvasDimensions;
@@ -159,6 +160,14 @@ export function usePenTool({
       return;
     }
 
+    const commitLockReason = getEffectiveLockReason(
+      layers ?? (activeLayer ? [activeLayer] : []),
+      activeLayerId
+    );
+    if (commitLockReason) {
+      showToast?.(getLockToastMessage(commitLockReason));
+      return;
+    }
     const targetMask = isMaskEditTargetActive(
       useDocumentStore.getState().activeEditTarget,
       activeLayer,
@@ -169,11 +178,7 @@ export function usePenTool({
         showToast?.(t('Layer mask is disabled'));
         return;
       }
-      if (!activeLayer || (layers ? isLayerEffectivelyLocked(layers, activeLayer.id) : activeLayer.locked)) {
-        showToast?.(t('Active layer is locked'));
-        return;
-      }
-      if (!isLayerEffectivelyVisible(activeLayer)) {
+      if (!activeLayer || !isLayerEffectivelyVisible(activeLayer)) {
         showToast?.(t('Active layer is hidden'));
         return;
       }
@@ -182,7 +187,6 @@ export function usePenTool({
       !activeLayer ||
       (activeLayer.type !== 'raster' && activeLayer.type !== 'vector') ||
       isPixelOnlyVectorLayer(activeLayer) ||
-      (layers ? isLayerEffectivelyLocked(layers, activeLayer.id) : activeLayer.locked) ||
       !isLayerEffectivelyVisible(activeLayer)
     ) {
       showToast?.(t('Select an unlocked, visible Raster or Vector layer to commit Bézier path'));
@@ -391,6 +395,14 @@ export function usePenTool({
       if (tool !== 'pen') return false;
       e.preventDefault();
 
+      const penLockReason = getEffectiveLockReason(
+        layers ?? (activeLayer ? [activeLayer] : []),
+        activeLayerId
+      );
+      if (penLockReason) {
+        showToast?.(getLockToastMessage(penLockReason));
+        return true;
+      }
       const targetMask = isMaskEditTargetActive(
         useDocumentStore.getState().activeEditTarget,
         activeLayer,
@@ -401,11 +413,7 @@ export function usePenTool({
           showToast?.(t('Layer mask is disabled'));
           return true;
         }
-        if (!activeLayer || (layers ? isLayerEffectivelyLocked(layers, activeLayer.id) : activeLayer.locked)) {
-          showToast?.(t('Active layer is locked'));
-          return true;
-        }
-        if (!isLayerEffectivelyVisible(activeLayer)) {
+        if (!activeLayer || !isLayerEffectivelyVisible(activeLayer)) {
           showToast?.(t('Active layer is hidden'));
           return true;
         }
@@ -414,7 +422,6 @@ export function usePenTool({
         !activeLayer ||
         (activeLayer.type !== 'raster' && activeLayer.type !== 'vector') ||
         isPixelOnlyVectorLayer(activeLayer) ||
-        (layers ? isLayerEffectivelyLocked(layers, activeLayer.id) : activeLayer.locked) ||
         !isLayerEffectivelyVisible(activeLayer)
       ) {
         showToast?.(t('Select an unlocked, visible Raster or Vector layer to use the Pen Tool'));

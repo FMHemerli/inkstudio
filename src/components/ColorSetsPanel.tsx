@@ -13,7 +13,7 @@ import {
   FolderPlus,
   RefreshCw,
   X,
-} from 'lucide-react';
+} from '../icons';
 import { CanvasColorMode } from '../types/editor';
 import { enforceColorMode } from '../utils/colorUtils';
 import {

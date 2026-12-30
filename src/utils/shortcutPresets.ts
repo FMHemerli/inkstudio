@@ -7,7 +7,9 @@ import {
 import { parseShortcutsImportJson, serializeShortcutsExportJson } from './keyboardLayoutData';
 import { safeLocalStorageGetItem, safeLocalStorageSetItem } from './safeStorage';
 import {
+  AUTO_ACTION_COMMAND_PREFIX,
   DEFAULT_COMMANDS,
+  MENU_COMMAND_PREFIX,
   SUBTOOL_COMMAND_PREFIX,
   SUBTOOL_GROUP_COMMAND_PREFIX,
   getSubToolCommandId,
@@ -57,10 +59,12 @@ export const BUILTIN_SHORTCUT_PRESETS: readonly ShortcutPreset[] = [
     name: 'Photoshop',
     builtIn: true,
     shortcuts: {
-      'tool.object': 'V',
       'tool.frame': 'K',
       'tool.3d': '',
       'tool.liquify': 'Ctrl+Shift+X',
+      'view.holdPan': 'H',
+      'view.holdRotate': 'R',
+      'view.holdZoom': 'Z',
       'color.transparent': '',
       'view.straightRuler': '',
       'app.preferences': 'Ctrl+K',
@@ -84,10 +88,13 @@ export const BUILTIN_SHORTCUT_PRESETS: readonly ShortcutPreset[] = [
       [getSubToolCommandId('g-pen')]: 'P',
       'tool.pen': '',
       'tool.object': 'O',
+      'tool.move': 'K',
       'tool.retouch': 'J',
       'tool.liquify': '',
       'tool.3d': '',
       'view.straightRuler': '',
+      'view.holdPan': 'H',
+      'view.holdRotate': 'R',
       'app.preferences': 'Ctrl+K',
       'view.zoomActualSize': 'Ctrl+Alt+0',
       'view.resetRotation': '',
@@ -107,7 +114,7 @@ export const BUILTIN_SHORTCUT_PRESETS: readonly ShortcutPreset[] = [
       'tool.fill': 'F',
       'tool.frame': '',
       'tool.gradient': 'G',
-      'tool.object': 'T',
+      'tool.move': 'T',
       'tool.text': '',
       'tool.selectRect': 'Ctrl+R',
       'tool.selectLasso': '',
@@ -146,8 +153,14 @@ export const BUILTIN_SHORTCUT_PRESETS: readonly ShortcutPreset[] = [
   },
 ];
 
-function isSubToolCommandId(id: string): boolean {
-  return id.startsWith(SUBTOOL_COMMAND_PREFIX) || id.startsWith(SUBTOOL_GROUP_COMMAND_PREFIX);
+/** Sub tools, menu items and Auto Actions: commands that are not in the fixed list. */
+function isDynamicCommandId(id: string): boolean {
+  return [
+    SUBTOOL_COMMAND_PREFIX,
+    SUBTOOL_GROUP_COMMAND_PREFIX,
+    MENU_COMMAND_PREFIX,
+    AUTO_ACTION_COMMAND_PREFIX,
+  ].some((prefix) => id.startsWith(prefix));
 }
 
 function cleanPresetName(raw: unknown): string {
@@ -161,7 +174,7 @@ function effectiveBindings(shortcuts: ShortcutOverrides): Map<string, string> {
   const bound = new Map<string, string>();
   for (const cmd of DEFAULT_COMMANDS) bound.set(cmd.id, resolveCommandShortcut(cmd, shortcuts));
   for (const [id, raw] of Object.entries(shortcuts)) {
-    const key = isSubToolCommandId(id) ? normalizeShortcut(raw) : '';
+    const key = isDynamicCommandId(id) ? normalizeShortcut(raw) : '';
     if (key) bound.set(id, key);
   }
   return bound;
@@ -189,12 +202,12 @@ export function resolvePresetSetup(
     const builtInSubToolKeys = new Set(
       BUILTIN_SHORTCUT_PRESETS.flatMap((p) =>
         Object.entries(p.shortcuts)
-          .filter(([id]) => isSubToolCommandId(id))
+          .filter(([id]) => isDynamicCommandId(id))
           .map(([id, key]) => `${id}=${normalizeShortcut(key)}`)
       )
     );
     for (const [id, raw] of Object.entries(currentShortcuts)) {
-      if (!isSubToolCommandId(id) || id in shortcuts) continue;
+      if (!isDynamicCommandId(id) || id in shortcuts) continue;
       const key = normalizeShortcut(raw);
       // A sub tool key that came from another built-in preset leaves together with that preset
       if (!key || taken.has(key) || builtInSubToolKeys.has(`${id}=${key}`)) continue;

@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Box, Copy, Eye, EyeOff, PersonStanding, Trash2 } from 'lucide-react';
+import { Box, Copy, Eye, EyeOff, PersonStanding, Trash2 } from '../icons';
 import { scene3DBridge, toolStoreActions, use3DStore } from '../stores';
 import { Primitive3DIcon } from './Primitive3DIcon';
 import { isImeComposing, useI18n } from '../i18n';

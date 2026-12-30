@@ -48,6 +48,16 @@ pub enum Side {
     Right,
 }
 
+/// Distances of the safe area from the trim edge. Inside is the side of the binding.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SafetyMargins {
+    pub top_mm: f64,
+    pub bottom_mm: f64,
+    pub inside_mm: f64,
+    pub outside_mm: f64,
+}
+
 /// Print guides, centered on the paper. Drawn as an overlay only.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -57,6 +67,8 @@ pub struct PrintGuides {
     pub bleed_mm: f64,
     pub inner_width_mm: f64,
     pub inner_height_mm: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub safety: Option<SafetyMargins>,
 }
 
 /// Settings every new page is created with.
@@ -206,7 +218,9 @@ impl PageSpec {
         if let Some(g) = &self.guides {
             let values =
                 [g.trim_width_mm, g.trim_height_mm, g.bleed_mm, g.inner_width_mm, g.inner_height_mm];
-            if values.iter().any(|v| !v.is_finite() || *v < 0.0) {
+            let safety =
+                g.safety.map_or([0.0; 4], |s| [s.top_mm, s.bottom_mm, s.inside_mm, s.outside_mm]);
+            if values.iter().chain(&safety).any(|v| !v.is_finite() || *v < 0.0) {
                 return Err("Print guide sizes are invalid".to_string());
             }
         }
@@ -992,6 +1006,7 @@ pub(crate) mod tests {
                 bleed_mm: 3.0,
                 inner_width_mm: 100.0,
                 inner_height_mm: 150.0,
+                safety: None,
             }),
         }
     }
@@ -1032,9 +1047,14 @@ pub(crate) mod tests {
             r##"{"width":6071,"height":8598,"dpi":600,"colorMode":"monochrome",
                 "backgroundColor":"#ffffff","toneFrequency":60,"frameFolder":true,
                 "guides":{"trimWidthMm":220,"trimHeightMm":310,"bleedMm":5,
-                "innerWidthMm":180,"innerHeightMm":270}}"##,
+                "innerWidthMm":180,"innerHeightMm":270,
+                "safety":{"topMm":17.49,"bottomMm":17.49,"insideMm":20.9,"outsideMm":17.23}}}"##,
         )
         .unwrap();
+        page.validate().unwrap();
+        let saved = serde_json::to_value(&page).unwrap();
+        assert_eq!(saved["guides"]["safety"]["insideMm"], 20.9);
+        assert!(serde_json::to_value(spec()).unwrap()["guides"].get("safety").is_none());
         assert_eq!(page.color_mode, CanvasColorMode::Monochrome);
         assert_eq!(page.guides.unwrap().bleed_mm, 5.0);
         let layout: PageLayout =

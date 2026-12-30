@@ -55,8 +55,21 @@ export interface PageMark extends Pick<NumberStamp, 'align' | 'half'> {
 }
 
 /**
- * The numbers of each page, in page order: none, one, or two on a spread. Pages alternate sides in
- * the bound book, also while they are viewed as single pages.
+ * The sides each page takes in the bound book, in reading order: one, or two on a spread. Pages
+ * alternate sides also while they are viewed as single pages.
+ */
+export function getPageSides(pages: readonly ProjectPage[], layout: ProjectLayout): PageSide[][] {
+  const rightPages = new Set(
+    arrangePages(pages, { ...layout, facing: true }).map((row) => row.right?.index)
+  );
+  return pages.map(({ spread }, index) => {
+    if (spread) return layout.binding === 'left' ? ['left', 'right'] : ['right', 'left'];
+    return [rightPages.has(index) ? 'right' : 'left'];
+  });
+}
+
+/**
+ * The numbers of each page, in page order: none, one, or two on a spread.
  */
 export function getPageMarks(
   numbers: PageNumbers | null | undefined,
@@ -64,14 +77,10 @@ export function getPageMarks(
   layout: ProjectLayout
 ): PageMark[][] {
   if (!numbers?.enabled) return pages.map(() => []);
-  const rightPages = new Set(
-    arrangePages(pages, { ...layout, facing: true }).map((row) => row.right?.index)
-  );
-  const spreadSides: PageSide[] = layout.binding === 'left' ? ['left', 'right'] : ['right', 'left'];
+  const pageSides = getPageSides(pages, layout);
   let position = 0;
   return pages.map(({ spread }, index) => {
-    const sides = spread ? spreadSides : [rightPages.has(index) ? 'right' : 'left'] as const;
-    return sides.flatMap((side): PageMark[] => {
+    return pageSides[index].flatMap((side): PageMark[] => {
       const text = String(numbers.start + position);
       if (++position < numbers.firstPage) return [];
       const isOuterLeft = (side === 'left') === (numbers.place === 'outer');

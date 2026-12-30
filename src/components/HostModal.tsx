@@ -27,7 +27,7 @@ import {
   Radio,
   Eye,
   Paintbrush,
-} from 'lucide-react';
+} from '../icons';
 import { localizeCollabMessage, peerIdEquals } from '../utils/collabPermissions';
 import { isImeComposing, t as translateStatic, useI18n } from '../i18n';
 
@@ -298,7 +298,7 @@ export const HostModal: React.FC<HostModalProps> = ({
         className="relative w-full max-w-md rounded-ui-lg border border-ui-default bg-ui-panel shadow-ui-popover text-ui-primary overflow-hidden"
       >
         {/* Header */}
-        <div className="h-11 px-4 flex items-center justify-between border-b border-ui-subtle bg-ui-header">
+        <div data-title-bar="true" className="h-11 px-4 flex items-center justify-between border-b border-ui-subtle bg-ui-header">
           <div className="flex items-center gap-2.5 min-w-0">
             <Users className="w-4 h-4 text-ui-accent shrink-0" />
             <div className="min-w-0">

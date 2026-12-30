@@ -2538,6 +2538,26 @@ mod win_impl {
     static LAST_WINTAB_CONTACT_MS_BITS: AtomicU64 = AtomicU64::new(0);
     static LAST_WIN32_INK_PACKET_MS_BITS: AtomicU64 = AtomicU64::new(0);
     static LAST_STYLUS_ACTIVITY_MS_BITS: AtomicU64 = AtomicU64::new(0);
+    /// Sent while the pen hovers over the tablet through WinTab, at most every
+    /// `PEN_HOVER_NOTIFY_MS`. The page only sees a mouse then, and needs this to tell the side
+    /// buttons of the pen from mouse buttons.
+    const EVENT_PEN_HOVER: &str = "native-engine://pen-hover";
+    const PEN_HOVER_NOTIFY_MS: f64 = 200.0;
+    static PEN_HOVER_APP: Mutex<Option<tauri::AppHandle>> = Mutex::new(None);
+    static LAST_PEN_HOVER_NOTIFY_MS_BITS: AtomicU64 = AtomicU64::new(0);
+
+    fn notify_pen_hover(now_ms: f64) {
+        let last = f64::from_bits(LAST_PEN_HOVER_NOTIFY_MS_BITS.load(Ordering::Relaxed));
+        if now_ms - last < PEN_HOVER_NOTIFY_MS || STYLUS_IN_CONTACT.load(Ordering::Acquire) {
+            return;
+        }
+        LAST_PEN_HOVER_NOTIFY_MS_BITS.store(now_ms.to_bits(), Ordering::Relaxed);
+        let app = PEN_HOVER_APP.try_lock().ok().and_then(|slot| slot.clone());
+        if let Some(app) = app {
+            let _ = tauri::Emitter::emit(&app, EVENT_PEN_HOVER, ());
+        }
+    }
+
     static STYLUS_IN_CONTACT: AtomicBool = AtomicBool::new(false);
     static WINTAB_IN_PROXIMITY: AtomicBool = AtomicBool::new(false);
     static WINTAB_STROKE_ACTIVE: AtomicBool = AtomicBool::new(false);
@@ -5409,6 +5429,7 @@ mod win_impl {
 
                     LAST_WINTAB_PACKET_MS_BITS.store(ts_now.to_bits(), Ordering::Relaxed);
                     LAST_STYLUS_ACTIVITY_MS_BITS.store(ts_now.to_bits(), Ordering::Relaxed);
+                    notify_pen_hover(ts_now);
 
                     // Hoist window client origin, DPI, and modifier key queries ONCE per burst!
                     let coord_xform = WindowCoordTransform::for_hwnd(rt.main_hwnd);
@@ -6297,6 +6318,9 @@ mod win_impl {
             .hwnd()
             .map_err(|e| format!("Failed to acquire window HWND: {}", e))?;
         let main_hwnd_raw = hwnd.0 as isize;
+        if let Ok(mut slot) = PEN_HOVER_APP.lock() {
+            *slot = Some(tauri::Manager::app_handle(window).clone());
+        }
 
         {
             let mut sink = ACTIVE_SINK

@@ -66,6 +66,7 @@ import { useCanvasDrawing } from './hooks/useCanvasDrawing';
 import {
   PushHistoryStepFn,
   useFrameEditTool,
+  useMoveTool,
   useGradientTool,
   usePenTool,
   useRetouchTool,
@@ -76,7 +77,10 @@ import { useCanvasNavigation } from './hooks/useCanvasNavigation';
 import {
   createLayerTreeSnapshotDelta,
   getEffectiveLockReason,
+  getLockToastMessage,
+  isLayerEffectivelyLocked,
   isBackgroundLayerId,
+  resolveUnlockedAncestorEscape,
   useLayerManager,
 } from './hooks/useLayerManager';
 import { useTextLayerFonts } from './hooks/usePrivateFonts';
@@ -567,9 +571,12 @@ export function App() {
       let nextLayers: LayerItem[];
 
       if (isDuplicate && sourceLayer) {
+        // The engine puts a copy from inside a locked group above that group
+        const escape = resolveUnlockedAncestorEscape(beforeLayers, sourceLayer.id);
         const clonedLayer: LayerItem = {
           ...sourceLayer,
           id: newLayerId,
+          parentId: escape ? escape.parentId : sourceLayer.parentId,
           name: t('{name} Copy', { name: sourceLayer.name }),
           vectorStrokes: sourceLayer.vectorStrokes
             ? JSON.parse(JSON.stringify(sourceLayer.vectorStrokes))
@@ -584,7 +591,7 @@ export function App() {
           styles: sourceLayer.styles ? JSON.parse(JSON.stringify(sourceLayer.styles)) : undefined,
         };
         nextLayers = [...beforeLayers];
-        nextLayers.splice(sourceIdx, 0, clonedLayer);
+        nextLayers.splice(escape ? escape.insertIndex : sourceIdx, 0, clonedLayer);
         if (activeDocumentId) {
           const defaultRustCopyName = `${sourceLayer.name} Copy`;
           void duplicateNativeLayer(activeDocumentId, sourceLayer.id, newLayerId, true).then(() => {
@@ -592,7 +599,7 @@ export function App() {
               void updateNativeLayer(activeDocumentId, newLayerId, {
                 name: clonedLayer.name,
                 recordHistory: false,
-              });
+              }).catch(() => {});
             }
             layerMgr.updateLayerThumbnail(newLayerId, true);
           });
@@ -1081,7 +1088,7 @@ export function App() {
     activeLayerId: layerMgr.activeLayerId,
     activeSessionId: activeDocumentId,
     activeLayerLocked:
-      (layerMgr.activeLayer?.locked ?? false) ||
+      isLayerEffectivelyLocked(layerMgr.layers, layerMgr.activeLayerId) ||
       ((collab.isConnected || collab.isReconnecting) && !collab.canEditActiveLayer),
     activeLayerVisible: layerMgr.activeLayer
       ? layerMgr.isLayerEffectivelyVisible(layerMgr.activeLayer)
@@ -1249,6 +1256,21 @@ export function App() {
     showToast,
   });
 
+  // Move tool: drags whole layers or the selected pixels
+  const moveTools = useMoveTool({
+    dimensions,
+    layers: layerMgr.layers,
+    activeLayer: layerMgr.activeLayer,
+    activeLayerId: layerMgr.activeLayerId,
+    selectedLayerIds: layerMgr.selectedLayerIds,
+    selection: selectionTools.selection,
+    setSelection: selectionTools.setSelection,
+    flushPendingHistoryTasks: drawing.flushPendingHistoryTasks,
+    updateLayerThumbnail: layerMgr.updateLayerThumbnail,
+    upsertTextLayer: layerMgr.upsertTextLayer,
+    showToast,
+  });
+
   // Modular Gradient Tool (Linear / Radial / Mesh)
   const gradientTools = useGradientTool({
     dimensions,
@@ -1386,6 +1408,11 @@ export function App() {
 
   const handleToggleReferenceLayer = useCallback(
     (layerId: string) => {
+      const lockReason = getEffectiveLockReason(layerMgr.layersRef.current, layerId);
+      if (lockReason) {
+        showToast(getLockToastMessage(lockReason));
+        return;
+      }
       if (collab.isConnected || collab.isReconnecting) {
         if (collab.myRole === 'viewer') {
           showToast(t('Viewers have read-only access'));
@@ -1702,6 +1729,163 @@ export function App() {
   );
 
   // Auto-Action Recording Wrappers for common layer/filter commands
+
+  /**
+   * Runs an edit of a layer and records it when it changed the active layer. Actions play on the
+   * active layer, so an edit of another one can't be repeated.
+   */
+  const recordLayerEdit = useCallback(
+    <K extends keyof LayerItem>(
+      id: string,
+      prop: K,
+      edit: () => void,
+      record: (value: LayerItem[K]) => void
+    ) => {
+      const read = () => layerMgr.layersRef.current.find((l) => l.id === id)?.[prop];
+      const isActive = id === layerMgr.activeLayerIdRef.current;
+      const before = read();
+      edit();
+      const after = read();
+      if (isActive && after !== before) record(after as LayerItem[K]);
+    },
+    [layerMgr.layersRef, layerMgr.activeLayerIdRef]
+  );
+
+  const recordLayerDeletion = useCallback(
+    (remove: () => void) => {
+      const id = layerMgr.activeLayerIdRef.current;
+      const before = layerMgr.layersRef.current;
+      remove();
+      const isGone =
+        before.some((l) => l.id === id) && !layerMgr.layersRef.current.some((l) => l.id === id);
+      if (isGone) autoActionStoreActions.recordStep('delete-layer', t('Delete Layer'));
+    },
+    [layerMgr.layersRef, layerMgr.activeLayerIdRef]
+  );
+
+  const handleRecordedDeleteLayer = useCallback(
+    (id: string) => recordLayerDeletion(() => collab.handleDeleteLayer(id)),
+    [recordLayerDeletion, collab.handleDeleteLayer]
+  );
+
+  const handleRecordedDeleteSelectedLayers = useCallback(() => {
+    // Several layers at once can't be repeated by an action, it knows only the active layer
+    if (layerMgr.selectedLayerIds.length > 1) collab.handleDeleteSelectedLayers();
+    else recordLayerDeletion(collab.handleDeleteSelectedLayers);
+  }, [layerMgr.selectedLayerIds, recordLayerDeletion, collab.handleDeleteSelectedLayers]);
+
+  const handleRecordedRenameLayer = useCallback(
+    (id: string, name: string) =>
+      recordLayerEdit(
+        id,
+        'name',
+        () => collab.handleRenameLayer(id, name),
+        (value) =>
+          autoActionStoreActions.recordStep('rename-layer', t('Rename Layer: {name}', { name: value }), {
+            name: value,
+          })
+      ),
+    [recordLayerEdit, collab.handleRenameLayer]
+  );
+
+  const handleRecordedToggleVisibility = useCallback(
+    (id: string) =>
+      recordLayerEdit(
+        id,
+        'visible',
+        () => collab.handleToggleVisibility(id),
+        (visible) =>
+          autoActionStoreActions.recordStep(
+            'toggle-visibility',
+            visible ? t('Show Layer') : t('Hide Layer'),
+            { visible }
+          )
+      ),
+    [recordLayerEdit, collab.handleToggleVisibility]
+  );
+
+  const handleRecordedToggleLayerColor = useCallback(
+    (id: string) =>
+      recordLayerEdit(
+        id,
+        'layerColorEnabled',
+        () => {
+          if (checkCollabLayerEdit(id)) layerMgr.toggleLayerColor(id);
+        },
+        (enabled) => {
+          const color = layerMgr.layersRef.current.find((l) => l.id === id)?.layerColor;
+          autoActionStoreActions.recordStep(
+            'toggle-layer-color',
+            enabled ? t('Layer Tint: ON') : t('Layer Tint: OFF'),
+            { enabled: Boolean(enabled), ...(enabled && color ? { color } : {}) }
+          );
+        }
+      ),
+    [recordLayerEdit, checkCollabLayerEdit, layerMgr.layersRef, layerMgr.toggleLayerColor]
+  );
+
+  const handleRecordedToggleTone = useCallback(
+    (id: string) =>
+      recordLayerEdit(
+        id,
+        'toneEnabled',
+        () => handleToggleTone(id),
+        (enabled) =>
+          autoActionStoreActions.recordStep(
+            'toggle-tone',
+            enabled ? t('Screentone: ON') : t('Screentone: OFF'),
+            { enabled: Boolean(enabled) }
+          )
+      ),
+    [recordLayerEdit, handleToggleTone]
+  );
+
+  const canRecordPixelStep = useCallback(() => {
+    const id = layerMgr.activeLayerIdRef.current;
+    return Boolean(id) && !getEffectiveLockReason(layerMgr.layersRef.current, id);
+  }, [layerMgr.activeLayerIdRef, layerMgr.layersRef]);
+
+  const handleRecordedClearActiveLayer = useCallback(() => {
+    collab.handleClearActiveLayer();
+    if (canRecordPixelStep()) autoActionStoreActions.recordStep('clear-layer', t('Clear Layer'));
+  }, [collab.handleClearActiveLayer, canRecordPixelStep]);
+
+  const handleRecordedFillColor = useCallback(() => {
+    selectionTools.handleFillSelectionColor();
+    if (layerMgr.activeLayer?.type !== 'raster' || !canRecordPixelStep()) return;
+    const color = useToolStore.getState().primaryColor || '#000000';
+    autoActionStoreActions.recordStep('fill-layer', t('Fill: {color}', { color }), { color });
+  }, [selectionTools.handleFillSelectionColor, layerMgr.activeLayer, canRecordPixelStep]);
+
+  const recordTonalStep = useCallback(
+    (type: import('./utils/toolConfigs').TonalCorrectionType, params: object = {}) =>
+      autoActionStoreActions.recordStep('apply-tonal-correction', tonalActions.getTonalLabel(type), {
+        ...params,
+        correctionType: type,
+      }),
+    [tonalActions.getTonalLabel]
+  );
+
+  const handleRecordedTonalApply = useCallback(
+    (...args: Parameters<typeof tonalActions.handleTonalApply>) => {
+      tonalActions.handleTonalApply(...args);
+      recordTonalStep(args[0], args[1]);
+    },
+    [tonalActions.handleTonalApply, recordTonalStep]
+  );
+
+  const handleRecordedReverseGradient = useCallback(() => {
+    tonalActions.handleApplyReverseGradient();
+    if (layerMgr.activeLayer?.type === 'raster' && canRecordPixelStep()) {
+      recordTonalStep('reverse-gradient');
+    }
+  }, [
+    tonalActions.handleApplyReverseGradient,
+    layerMgr.activeLayer,
+    canRecordPixelStep,
+    recordTonalStep,
+  ]);
+
   const handleRecordedAddLayer = useCallback(
     (type: 'raster' | 'folder' = 'raster') => {
       collab.handleAddLayer(type);
@@ -1763,12 +1947,33 @@ export function App() {
     [checkCollabLayerEdit, layerMgr.toggleClipping]
   );
 
+  const handleRecordedToggleAlphaLock = useCallback(
+    (id: string) =>
+      recordLayerEdit(
+        id,
+        'alphaLocked',
+        () => layerMgr.toggleAlphaLock(id),
+        (locked) =>
+          autoActionStoreActions.recordStep(
+            'toggle-alpha-lock',
+            locked ? t('Lock Transparent Pixels: ON') : t('Lock Transparent Pixels: OFF'),
+            { locked: Boolean(locked) }
+          )
+      ),
+    [recordLayerEdit, layerMgr.toggleAlphaLock]
+  );
+
   const handleGuardedToggleAlphaLock = useCallback(
     (id: string) => {
+      const lockReason = getEffectiveLockReason(layerMgr.layersRef.current, id);
+      if (lockReason) {
+        showToast(getLockToastMessage(lockReason));
+        return;
+      }
       if (!checkCollabLayerEdit(id)) return;
-      layerMgr.toggleAlphaLock(id);
+      handleRecordedToggleAlphaLock(id);
     },
-    [checkCollabLayerEdit, layerMgr.toggleAlphaLock]
+    [checkCollabLayerEdit, layerMgr.layersRef, handleRecordedToggleAlphaLock, showToast]
   );
 
   const handleGuardedMoveLayer = useCallback(
@@ -1828,14 +2033,24 @@ export function App() {
       if (!layer) return;
       const id = layer.id;
       if (prop === 'clipping') {
+        const lockReason = getEffectiveLockReason(layerMgr.layersRef.current, id);
+        if (lockReason) {
+          showToast(getLockToastMessage(lockReason));
+          return;
+        }
         if (!checkCollabLayerEdit(id)) return;
         layerMgr.toggleClipping(id);
         autoActionStoreActions.recordStep('toggle-clipping', t('Toggle Clipping Mask'));
         showToast(layer.clipped ? t('Clipping: OFF') : t('Clipping: ON'));
       } else if (prop === 'alphaLock') {
         if (isFolderLikeLayer(layer)) return;
+        const lockReason = getEffectiveLockReason(layerMgr.layersRef.current, id);
+        if (lockReason) {
+          showToast(getLockToastMessage(lockReason));
+          return;
+        }
         if (!checkCollabLayerEdit(id)) return;
-        layerMgr.toggleAlphaLock(id);
+        handleRecordedToggleAlphaLock(id);
         showToast(
           layer.alphaLocked ? t('Lock Transparent Pixels: OFF') : t('Lock Transparent Pixels: ON')
         );
@@ -1844,18 +2059,18 @@ export function App() {
         collab.handleToggleLock(id);
         showToast(layer.locked ? t('Layer unlocked') : t('Layer locked'));
       } else {
-        collab.handleToggleVisibility(id);
+        handleRecordedToggleVisibility(id);
       }
     },
     [
       layerMgr.activeLayer,
       layerMgr.toggleClipping,
-      layerMgr.toggleAlphaLock,
+      handleRecordedToggleAlphaLock,
       checkCollabLayerEdit,
       collab.isConnected,
       collab.isReconnecting,
       collab.handleToggleLock,
-      collab.handleToggleVisibility,
+      handleRecordedToggleVisibility,
       showToast,
     ]
   );
@@ -2041,14 +2256,6 @@ export function App() {
     showToast,
   ]);
 
-  const handleGuardedToggleLayerColor = useCallback(
-    (id: string) => {
-      if (!checkCollabLayerEdit(id)) return;
-      layerMgr.toggleLayerColor(id);
-    },
-    [checkCollabLayerEdit, layerMgr.toggleLayerColor]
-  );
-
   const handleGuardedSetLayerColorLabel = useCallback(
     (id: string, colorLabel: LayerColorLabel) => {
       if (!checkCollabLayerEdit(id)) return;
@@ -2075,17 +2282,22 @@ export function App() {
 
   const handleGuardedAddLayerMask = useCallback(
     (...args: Parameters<typeof layerMgr.addLayerMask>) => {
+      const lockReason = getEffectiveLockReason(layerMgr.layers, args[0]);
+      if (lockReason) {
+        showToast(getLockToastMessage(lockReason));
+        return;
+      }
       if (!checkCollabLayerEdit(args[0])) return;
       layerMgr.addLayerMask(...args);
     },
-    [checkCollabLayerEdit, layerMgr.addLayerMask]
+    [checkCollabLayerEdit, layerMgr.layers, layerMgr.addLayerMask, showToast]
   );
 
   const handleGuardedRemoveLayerMask = useCallback(
     (...args: Parameters<typeof layerMgr.removeLayerMask>) => {
       const lockReason = getEffectiveLockReason(layerMgr.layers, args[0]);
       if (lockReason) {
-        showToast(lockReason === 'group' ? t('Group is locked') : t('Layer is locked'));
+        showToast(getLockToastMessage(lockReason));
         return;
       }
       if (!checkCollabLayerEdit(args[0])) return;
@@ -2096,18 +2308,28 @@ export function App() {
 
   const handleGuardedToggleLayerMask = useCallback(
     (layerId: string) => {
+      const lockReason = getEffectiveLockReason(layerMgr.layers, layerId);
+      if (lockReason) {
+        showToast(getLockToastMessage(lockReason));
+        return;
+      }
       if (!checkCollabLayerEdit(layerId)) return;
       layerMgr.toggleLayerMask(layerId);
     },
-    [checkCollabLayerEdit, layerMgr.toggleLayerMask]
+    [checkCollabLayerEdit, layerMgr.layers, layerMgr.toggleLayerMask, showToast]
   );
 
   const handleGuardedToggleMaskLinked = useCallback(
     (layerId: string) => {
+      const lockReason = getEffectiveLockReason(layerMgr.layers, layerId);
+      if (lockReason) {
+        showToast(getLockToastMessage(lockReason));
+        return;
+      }
       if (!checkCollabLayerEdit(layerId)) return;
       layerMgr.toggleMaskLinked(layerId);
     },
-    [checkCollabLayerEdit, layerMgr.toggleMaskLinked]
+    [checkCollabLayerEdit, layerMgr.layers, layerMgr.toggleMaskLinked, showToast]
   );
 
   const handleRecordedApplyFilter = useCallback(
@@ -2185,21 +2407,37 @@ export function App() {
           currentLayerId = folder.id;
           return folder.id;
         },
-        duplicateLayer: (id) => layerMgr.runWithoutLayerHistory(() => layerMgr.duplicateLayer(id)),
-        deleteLayer: (id) => layerMgr.runWithoutLayerHistory(() => collab.handleDeleteLayer(id)),
+        duplicateLayer: (id) => {
+          layerMgr.runWithoutLayerHistory(() => layerMgr.duplicateLayer(id));
+          currentLayerId = layerMgr.activeLayerIdRef.current;
+        },
+        deleteLayer: (id) => {
+          layerMgr.runWithoutLayerHistory(() => collab.handleDeleteLayer(id));
+          currentLayerId = layerMgr.activeLayerIdRef.current;
+        },
         renameLayer: (id, name) => layerMgr.runWithoutLayerHistory(() => layerMgr.renameLayer(id, name)),
         setBlendMode: (id, blendMode) =>
           layerMgr.runWithoutLayerHistory(() => layerMgr.setBlendMode(id, blendMode)),
         setOpacity: (id, opacity) =>
           layerMgr.runWithoutLayerHistory(() => layerMgr.setOpacity(id, opacity)),
-        setVisibility: (id) => layerMgr.runWithoutLayerHistory(() => layerMgr.toggleVisibility(id)),
+        setVisibility: (id, visible) => {
+          const existing = layerMgr.layersRef.current.find((l) => l.id === id);
+          if (visible === undefined || Boolean(existing?.visible) !== visible) {
+            layerMgr.runWithoutLayerHistory(() => layerMgr.toggleVisibility(id));
+          }
+        },
         setClipping: (id, clipped) => {
           const existing = layerMgr.layersRef.current.find((l) => l.id === id);
           if (clipped === undefined || Boolean(existing?.clipped) !== clipped) {
             layerMgr.runWithoutLayerHistory(() => layerMgr.toggleClipping(id));
           }
         },
-        setAlphaLock: (id) => layerMgr.runWithoutLayerHistory(() => layerMgr.toggleAlphaLock(id)),
+        setAlphaLock: (id, locked) => {
+          const existing = layerMgr.layersRef.current.find((l) => l.id === id);
+          if (locked === undefined || Boolean(existing?.alphaLocked) !== locked) {
+            layerMgr.runWithoutLayerHistory(() => layerMgr.toggleAlphaLock(id));
+          }
+        },
         setExpressionColor: (id, mode) =>
           layerMgr.runWithoutLayerHistory(() => layerMgr.setLayerExpressionColor(id, mode)),
         setLayerColor: (id, enabled, color) => {
@@ -2238,7 +2476,9 @@ export function App() {
           if (activeDocumentId) {
             const layer = layerMgr.layersRef.current.find((l) => l.id === id);
             // Rust refuses to clear a locked layer, so its strokes stay
-            const strokes = layer?.locked ? undefined : layer?.vectorStrokes;
+            const strokes = isLayerEffectivelyLocked(layerMgr.layersRef.current, id)
+              ? undefined
+              : layer?.vectorStrokes;
             if (layer && strokes) layer.vectorStrokes = [];
             void clearNativeLayer(activeDocumentId, id, true)
               .then(() => layerMgr.updateLayerThumbnail(id, true))
@@ -2251,9 +2491,11 @@ export function App() {
         },
         mergeDown: () => {
           layerMgr.runWithoutLayerHistory(() => layerMgr.mergeDown());
+          currentLayerId = layerMgr.activeLayerIdRef.current;
         },
         mergeFolder: (folderId) => {
           layerMgr.runWithoutLayerHistory(() => layerMgr.mergeFolder(folderId));
+          currentLayerId = layerMgr.activeLayerIdRef.current;
         },
         rasterizeLayer: (id) => {
           layerMgr.runWithoutLayerHistory(() => layerMgr.rasterizeLayer(id));
@@ -2262,6 +2504,14 @@ export function App() {
           tonalActions.handleApplyFilter(
             type,
             params as unknown as import('./hooks/useTonalAndFilterActions').AnyFilterParams
+          );
+        },
+        applyTonalCorrection: (type, params) => {
+          groupTargetLayerId = currentLayerId;
+          tonalActions.applyTonalToLayer(
+            type,
+            params as Parameters<typeof tonalActions.applyTonalToLayer>[1],
+            currentLayerId
           );
         },
         exportImage: () => {
@@ -2321,6 +2571,7 @@ export function App() {
       layerMgr,
       dimensions,
       tonalActions.handleApplyFilter,
+      tonalActions.applyTonalToLayer,
       docLifecycle.handleExportImage,
       drawing.pushHistoryStep,
       showToast,
@@ -2506,7 +2757,7 @@ export function App() {
           if (
             !activeLayerObj ||
             isHiddenOtherCel ||
-            activeLayerObj.locked ||
+            isLayerEffectivelyLocked(layerMgr.layersRef.current, activeId) ||
             activeLayerObj.type === 'folder' ||
             isBackgroundLayerId(activeId)
           ) {
@@ -2517,6 +2768,12 @@ export function App() {
 
       if (tool === 'brush' || tool === 'decoration' || tool === 'eraser') {
         const curLayer = layerMgr.activeLayer;
+        const brushLockReason = getEffectiveLockReason(layerMgr.layersRef.current, curLayer?.id);
+        if (brushLockReason) {
+          activePointerToolRef.current = null;
+          showToast(getLockToastMessage(brushLockReason));
+          return;
+        }
         if (!effectiveIsMaskMode && curLayer?.type === 'text') {
           activePointerToolRef.current = null;
           showToast(t('Use Text/Object tool to edit, or Rasterize Layer to paint directly'));
@@ -2542,6 +2799,11 @@ export function App() {
       // Compute canvas coords only for non-brush tools (avoids redundant getBoundingClientRect reflow on every brush touchdown!)
       const pt = getCanvasCoords(e);
 
+      if (tool === 'move') {
+        moveTools.handleMovePointerDown(e, pt);
+        return;
+      }
+
       if (tool === 'gradient') {
         gradientTools.handleGradientPointerDown(e, pt);
         return;
@@ -2566,6 +2828,7 @@ export function App() {
       getCanvasCoords,
       selectionTools,
       drawing,
+      moveTools,
       gradientTools,
       retouchTools,
       penTools,
@@ -2600,6 +2863,10 @@ export function App() {
         drawing.handlePointerMove(e, coalescedEvents, predictedEvents);
         return;
       }
+      if (tool === 'move') {
+        moveTools.handleMovePointerMove(e, getCanvasCoords(e));
+        return;
+      }
       if (tool === 'gradient') {
         gradientTools.handleGradientPointerMove(e);
         return;
@@ -2621,6 +2888,7 @@ export function App() {
     },
     [
       drawing,
+      moveTools,
       gradientTools,
       retouchTools,
       penTools,
@@ -2646,6 +2914,10 @@ export function App() {
         drawing.handlePointerUp(e);
         return;
       }
+      if (tool === 'move') {
+        moveTools.handleMovePointerUp();
+        return;
+      }
       const pt = getCanvasCoords(e);
       if (tool === 'gradient') {
         gradientTools.handleGradientPointerUp(e, pt);
@@ -2665,6 +2937,7 @@ export function App() {
     },
     [
       drawing,
+      moveTools,
       gradientTools,
       retouchTools,
       penTools,
@@ -2717,12 +2990,12 @@ export function App() {
     handlePasteSelectedLayer: docLifecycle.handlePasteSelectedLayer,
     handleTriggerPasteFromFile: docLifecycle.handleTriggerPasteFromFile,
     handleDeleteSelectedLayer: docLifecycle.handleDeleteSelectedLayer,
-    handleClearActiveLayer: collab.handleClearActiveLayer,
+    handleClearActiveLayer: handleRecordedClearActiveLayer,
     handleStartTransform: selectionTools.handleStartTransform,
     handleDeselect: selectionTools.handleDeselect,
-    handleFillSelectionColor: selectionTools.handleFillSelectionColor,
+    handleFillSelectionColor: handleRecordedFillColor,
     handleOpenTonalModal: tonalActions.handleOpenTonalModal,
-    handleApplyReverseGradient: tonalActions.handleApplyReverseGradient,
+    handleApplyReverseGradient: handleRecordedReverseGradient,
     handleSelectAll: selectionTools.handleSelectAll,
     handleInvertSelection: selectionTools.handleInvertSelection,
     handleExpandSelection: selectionTools.handleExpandSelection,
@@ -2737,22 +3010,24 @@ export function App() {
     handleMoveActiveLayer,
     handleToggleActiveLayerProperty,
     rotateViewBy: nav.rotateBy,
+    soloLayerId: layerMgr.soloLayerId,
+    handleSoloLayer: handleGuardedSoloLayer,
     handleAddLayer: handleRecordedAddLayer,
     handleFillScreentone: tonalActions.handleFillScreentone,
-    toggleTone: handleToggleTone,
+    toggleTone: handleRecordedToggleTone,
     handleOpenAdjustmentModal: tonalActions.handleOpenAdjustmentModal,
-    addLayerMask: layerMgr.addLayerMask,
+    addLayerMask: handleGuardedAddLayerMask,
     removeLayerMask: handleGuardedRemoveLayerMask,
-    toggleLayerMask: layerMgr.toggleLayerMask,
-    toggleMaskLinked: layerMgr.toggleMaskLinked,
+    toggleLayerMask: handleGuardedToggleLayerMask,
+    toggleMaskLinked: handleGuardedToggleMaskLinked,
     duplicateLayer: handleRecordedDuplicateLayer,
     handleMergeDown,
     handleMergeFolder,
     handleOpenLayerStylesModal: tonalActions.handleOpenLayerStylesModal,
-    toggleLayerColor: layerMgr.toggleLayerColor,
+    toggleLayerColor: handleRecordedToggleLayerColor,
     handleConvertLayer: tonalActions.handleConvertLayer,
-    deleteLayer: collab.handleDeleteLayer,
-    handleDeleteSelectedLayers: collab.handleDeleteSelectedLayers,
+    deleteLayer: handleRecordedDeleteLayer,
+    handleDeleteSelectedLayers: handleRecordedDeleteSelectedLayers,
     handleOpenFilter: tonalActions.handleOpenFilter,
     zoomIn: nav.zoomIn,
     zoomOut: nav.zoomOut,
@@ -2876,7 +3151,7 @@ export function App() {
       onDeselect: selectionTools.handleDeselect,
       onTransformSelection: () => selectionTools.handleStartTransform('affine'),
       onFillScreentone: tonalActions.handleFillScreentone,
-      onFillColor: selectionTools.handleFillSelectionColor,
+      onFillColor: handleRecordedFillColor,
       onClearSelection: selectionTools.handleClearSelection,
       onDeleteOutsideSelection: selectionTools.handleDeleteOutsideSelection,
       onCutSelection: selectionTools.handleCutSelection,
@@ -3043,7 +3318,7 @@ export function App() {
       handleSave={docLifecycle.handleSave}
       handleSaveIncremental={docLifecycle.handleSaveIncremental}
       handleSaveAs={docLifecycle.handleSaveAs}
-      handleClearActiveLayer={collab.handleClearActiveLayer}
+      handleClearActiveLayer={handleRecordedClearActiveLayer}
       handleMergeDown={handleMergeDown}
       isCollabConnected={collab.isConnected}
       isCollabReconnecting={collab.isReconnecting}
@@ -3064,11 +3339,11 @@ export function App() {
       setActiveLayerId={layerMgr.setActiveLayerId}
       toggleLayerSelection={layerMgr.toggleLayerSelection}
       handleGroupSelectedLayers={collab.handleGroupSelectedLayers}
-      handleDeleteSelectedLayers={collab.handleDeleteSelectedLayers}
+      handleDeleteSelectedLayers={handleRecordedDeleteSelectedLayers}
       handleAddLayer={handleRecordedAddLayer}
       duplicateLayer={handleRecordedDuplicateLayer}
-      handleDeleteLayer={collab.handleDeleteLayer}
-      handleToggleVisibility={collab.handleToggleVisibility}
+      handleDeleteLayer={handleRecordedDeleteLayer}
+      handleToggleVisibility={handleRecordedToggleVisibility}
       soloLayerId={layerMgr.soloLayerId}
       handleSoloLayer={handleGuardedSoloLayer}
       handleExitSoloLayer={layerMgr.exitSoloLayer}
@@ -3081,14 +3356,14 @@ export function App() {
       toggleAlphaLock={handleGuardedToggleAlphaLock}
       toggleClipping={handleRecordedToggleClipping}
       toggleCollapse={layerMgr.toggleCollapse}
-      handleRenameLayer={collab.handleRenameLayer}
+      handleRenameLayer={handleRecordedRenameLayer}
       moveLayer={handleGuardedMoveLayer}
       moveLayerToFolder={handleGuardedMoveLayerToFolder}
       reorderLayers={handleGuardedReorderLayers}
       handleToggleReferenceLayer={handleToggleReferenceLayer}
-      toggleTone={handleToggleTone}
+      toggleTone={handleRecordedToggleTone}
       setToneSettings={layerMgr.setToneSettings}
-      toggleLayerColor={handleGuardedToggleLayerColor}
+      toggleLayerColor={handleRecordedToggleLayerColor}
       setLayerColor={layerMgr.setLayerColor}
       setLayerSubColor={layerMgr.setLayerSubColor}
       setLayerExpressionColor={handleRecordedSetExpressionColor}
@@ -3150,9 +3425,12 @@ export function App() {
         handleSelectLayerPixels={selectionTools.handleSelectLayerPixels}
         removeLayerMask={handleGuardedRemoveLayerMask}
         handleQuickTransformLayer={selectionTools.handleQuickTransformLayer}
-        handleFillSelectionColor={selectionTools.handleFillSelectionColor}
+        handleFillSelectionColor={handleRecordedFillColor}
         handleCropToSelection={handleCropToSelection}
         rotateViewBy={nav.rotateBy}
+        handleSoloLayer={handleGuardedSoloLayer}
+        menuSections={menuSections}
+        handlePlayAutoAction={handlePlayAutoAction}
         handleCutSelection={selectionTools.handleCutSelection}
         handleCopySelection={selectionTools.handleCopySelection}
         handleCopySelectedLayer={docLifecycle.handleCopySelectedLayer}
@@ -3165,7 +3443,7 @@ export function App() {
         handleSelectAll={selectionTools.handleSelectAll}
         handleDeselect={selectionTools.handleDeselect}
         handleInvertSelection={selectionTools.handleInvertSelection}
-        handleApplyReverseGradient={tonalActions.handleApplyReverseGradient}
+        handleApplyReverseGradient={handleRecordedReverseGradient}
         handleOpenTonalModal={tonalActions.handleOpenTonalModal}
         handleUpdateAnimationTimeline={handleUpdateAnimationTimeline}
         handleAddAnimationCel={handleAddAnimationCel}
@@ -3177,9 +3455,9 @@ export function App() {
         toggleFlipHorizontal={nav.toggleFlipHorizontal}
         toggleFlipVertical={nav.toggleFlipVertical}
         handleClearSelection={selectionTools.handleClearSelection}
-        handleClearActiveLayer={collab.handleClearActiveLayer}
+        handleClearActiveLayer={handleRecordedClearActiveLayer}
         handleDeleteSelectedLayer={docLifecycle.handleDeleteSelectedLayer}
-        handleDeleteSelectedLayers={collab.handleDeleteSelectedLayers}
+        handleDeleteSelectedLayers={handleRecordedDeleteSelectedLayers}
         handleCancelTransform={selectionTools.handleCancelTransform}
         handleCancelText={shapeFillTools.handleCancelText}
         handleApplyTransform={selectionTools.handleApplyTransform}
@@ -3202,7 +3480,7 @@ export function App() {
         handleDiscardCrashedSession={docLifecycle.handleDiscardCrashedSession}
         handleDiscardAllCrashedSessions={docLifecycle.handleDiscardAllCrashedSessions}
         handleTonalCancel={tonalActions.handleTonalCancel}
-        handleTonalApply={tonalActions.handleTonalApply}
+        handleTonalApply={handleRecordedTonalApply}
         handleTonalPreviewChange={tonalActions.handleTonalPreviewChange}
         handleApplyFilter={handleRecordedApplyFilter}
         handleFilterPreviewChange={tonalActions.handleFilterPreviewChange}

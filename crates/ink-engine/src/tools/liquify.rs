@@ -1602,7 +1602,10 @@ impl GpuLiquifyEngine {
             };
             for id in seed_ids {
                 if let Some(l) = doc.layer(&id) {
-                    if l.grid.has_mask && !l.is_mask_disabled() && !l.meta.locked {
+                    if l.grid.has_mask
+                        && !l.is_mask_disabled()
+                        && !doc.is_layer_effectively_locked(&l.meta.id)
+                    {
                         let linked = l.meta.mask_linked.unwrap_or(true);
                         let warp_raster = linked && l.meta.layer_type.has_tiles();
                         let warp_mask = !l.grid.mask_tiles.is_empty();
@@ -1618,7 +1621,9 @@ impl GpuLiquifyEngine {
         } else if let Some(ids) = explicit_layer_ids {
             for id in ids {
                 if let Some(l) = doc.layer(id) {
-                    if l.meta.layer_type.has_tiles() && !l.meta.locked {
+                    if l.meta.layer_type.has_tiles()
+                        && !doc.is_layer_effectively_locked(&l.meta.id)
+                    {
                         let warp_mask = l.grid.has_mask
                             && l.meta.mask_linked.unwrap_or(true)
                             && !l.grid.mask_tiles.is_empty();
@@ -1634,7 +1639,7 @@ impl GpuLiquifyEngine {
         } else if multi_layer {
             for l in &doc.layers {
                 if l.meta.layer_type.has_tiles()
-                    && !l.meta.locked
+                    && !doc.is_layer_effectively_locked(&l.meta.id)
                     && doc.is_layer_effectively_visible(&l.meta.id)
                     && !Document::is_background_layer_id(&l.meta.id)
                 {
@@ -1651,7 +1656,7 @@ impl GpuLiquifyEngine {
             }
         } else if let Some(active_id) = doc.active_layer_id.as_deref() {
             if let Some(l) = doc.layer(active_id) {
-                if l.meta.layer_type.has_tiles() && !l.meta.locked {
+                if l.meta.layer_type.has_tiles() && !doc.is_layer_effectively_locked(&l.meta.id) {
                     let warp_mask = l.grid.has_mask
                         && l.meta.mask_linked.unwrap_or(true)
                         && !l.grid.mask_tiles.is_empty();

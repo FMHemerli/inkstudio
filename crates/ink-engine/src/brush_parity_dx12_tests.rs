@@ -1601,6 +1601,7 @@ fn test_navigation_interrupts_active_stroke_cleanly_without_spurious_resume() {
             gesture,
             phys_x: 200.0,
             phys_y: y,
+            zoom_out_on_click: false,
             timestamp_ms: ts + 20.0,
         }));
         assert!(producers.nav.push(NativeNavEvent::GestureMove {

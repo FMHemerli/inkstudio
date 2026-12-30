@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Save } from 'lucide-react';
+import { Save } from '../icons';
 import { addPreset3D } from '../services/preset3DLibrary';
 import { scene3DBridge, uiStoreActions, use3DStore } from '../stores';
 import { presetChoices, type Preset3DChoice } from '../utils/presets3D';

@@ -3,6 +3,7 @@ import {
   X,
   Box,
   Boxes,
+  Camera,
   Sun,
   Magnet,
   HelpCircle,
@@ -21,13 +22,14 @@ import {
   PersonStanding,
   Smile,
   Library,
-} from 'lucide-react';
+} from '../icons';
 import {
   Gizmo3DMode,
   TOOL_3D_BEHAVIOR_RULES,
   Tool3DMode,
 } from '../utils/tool3DRules';
 import { PRIMITIVE_3D_ITEMS, Primitive3DType } from '../utils/primitives3D';
+import { Camera3DControls } from './Camera3DControls';
 import { LightSourceWidget } from './LightSourceWidget';
 import { FigureControls } from './MannequinControls';
 import { Primitive3DIcon } from './Primitive3DIcon';
@@ -128,7 +130,7 @@ export const Csp3DToolbar: React.FC<Csp3DToolbarProps> = ({
   const isReferenceVisible = use3DStore((s) => s.isReferenceVisible);
   const lighting = use3DStore((s) => s.lighting);
 
-  const [openPopover, setOpenPopover] = useState<'primitives' | 'mannequin' | 'light' | 'help' | null>(null);
+  const [openPopover, setOpenPopover] = useState<'primitives' | 'mannequin' | 'camera' | 'light' | 'help' | null>(null);
   const [barPos, setBarPos] = useState<{ x: number; y: number } | null>(null);
   const barRef = useRef<HTMLDivElement | null>(null);
   const barDragCleanupRef = useRef<(() => void) | null>(null);
@@ -375,7 +377,7 @@ export const Csp3DToolbar: React.FC<Csp3DToolbarProps> = ({
       <button
         type="button"
         onClick={onTriggerImport}
-        title={t('Import 3D Model (.glb, .gltf, .obj) — or drag & drop onto canvas')}
+        title={t('Import 3D Model (.glb, .gltf, .obj, .fbx) — or drag & drop onto canvas')}
         className={`flex items-center gap-1 px-2 py-1 rounded-ui-sm text-[11px] border border-ui-subtle transition-colors cursor-pointer max-w-[110px] truncate ${
           loadedModelName
             ? 'bg-ui-control-active text-ui-primary font-medium'
@@ -512,7 +514,34 @@ export const Csp3DToolbar: React.FC<Csp3DToolbarProps> = ({
 
       {/* 3. Camera Modes (Click or Scrub-Drag) */}
       <div className="flex items-center bg-ui-input rounded-ui-sm p-0.5 border border-ui-subtle">
-        <span className="px-1 text-[10px] text-ui-muted font-medium">{t('Cam')}</span>
+        <div className="relative">
+          <button
+            type="button"
+            data-testid="toolbar-3d-camera-btn"
+            aria-expanded={openPopover === 'camera'}
+            onClick={() => setOpenPopover((p) => (p === 'camera' ? null : 'camera'))}
+            title={t('Camera angle, perspective, and saved cameras')}
+            className={`flex items-center gap-1 px-1.5 py-0.5 rounded-ui-xs text-[11px] transition-colors cursor-pointer ${
+              openPopover === 'camera'
+                ? 'bg-ui-accent-subtle text-ui-accent font-medium'
+                : 'text-ui-secondary hover:text-ui-primary hover:bg-ui-control-hover'
+            }`}
+          >
+            <Camera className="w-3 h-3 shrink-0" />
+            <span>{t('Camera')}</span>
+          </button>
+
+          {openPopover === 'camera' && (
+            // Opens to the right, so it leaves the middle of the page free
+            <div
+              data-testid="toolbar-3d-camera-popover"
+              data-native-occluder="true"
+              className={`absolute ${popoverVerticalClass} left-0 w-72 max-h-[60vh] overflow-y-auto bg-ui-elevated border border-ui-default rounded-ui-md p-2 shadow-ui-popover z-50 space-y-3`}
+            >
+              <Camera3DControls />
+            </div>
+          )}
+        </div>
         {CAMERA_MODES.map((item) => (
           <button
             key={item.mode}

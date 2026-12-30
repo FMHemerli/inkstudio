@@ -12,7 +12,7 @@ import {
   Info,
   RotateCcw,
   Stamp,
-} from 'lucide-react';
+} from '../icons';
 import type { BrushCategory, BrushSettings, CspBrush } from '../types/editor';
 import {
   selectActiveSubToolPresetId,
@@ -27,8 +27,10 @@ import {
   DEFAULT_BRUSH_PRESET_ID,
   NEUTRAL_BRUSH_DEFAULTS,
   getFactoryBrushDefaults,
+  rememberBuiltinBrushBeforeStudioEdit,
   resetBrushSettingsToDefault,
   saveActivePresetId,
+  undoStudioEditsOfBuiltinBrush,
 } from '../utils/brushPresetManager';
 import { hasCustomPenPressure } from '../utils/pressureCurve';
 import { PenPressurePanel } from './PenPressurePanel';
@@ -170,6 +172,7 @@ export const BrushStudioModal: React.FC<BrushStudioModalProps> = ({
 
   const handlePatchSettings = useCallback(
     (patch: Partial<BrushSettings>) => {
+      rememberBuiltinBrushBeforeStudioEdit(activePreset);
       toolStoreActions.updateBrushSettings(patch);
       const custom = getCachedCustomBrushes().find((b) => b.id === activePreset);
       if (custom) {
@@ -204,6 +207,15 @@ export const BrushStudioModal: React.FC<BrushStudioModalProps> = ({
       importedAt: Date.now(),
     };
     await saveCustomBrush(newBrush);
+    // The edits now belong to the new brush. A duplicate leaves the original as it is.
+    const original = suffix ? null : undoStudioEditsOfBuiltinBrush(activePreset);
+    if (original && useToolStore.getState().brushSettings.preset === activePreset) {
+      toolStoreActions.updateBrushSettings({
+        ...NEUTRAL_BRUSH_DEFAULTS,
+        ...original,
+        preset: activePreset,
+      });
+    }
     if (isEraser) {
       subToolGroupStoreActions.moveBrushToGroup(newBrush.id, 'eraser');
       toolStoreActions.selectEraserPreset(newBrush.id);
@@ -338,7 +350,7 @@ export const BrushStudioModal: React.FC<BrushStudioModalProps> = ({
     >
       <div className="w-full max-w-[1080px] h-[min(86vh,740px)] bg-ui-panel border border-ui-default rounded-ui-lg shadow-ui-popover flex flex-col overflow-hidden text-ui-primary">
         {/* Instrument Header */}
-        <div className="h-11 px-4 bg-ui-header border-b border-ui-subtle flex items-center justify-between gap-3 shrink-0">
+        <div data-title-bar="true" className="h-11 px-4 bg-ui-header border-b border-ui-subtle flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-6 h-6 rounded-ui-xs bg-ui-panel border border-ui-subtle flex items-center justify-center text-ui-accent shrink-0">
               <Paintbrush className="w-3.5 h-3.5" />

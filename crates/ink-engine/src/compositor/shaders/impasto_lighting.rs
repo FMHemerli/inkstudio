@@ -226,6 +226,14 @@ fn sample_smooth_h(uv: vec2<f32>, doc_step: vec2<f32>, min_uv: vec2<f32>, max_uv
     return (a + b + c + d) * 0.25;
 }
 
+// Only paint casts a shadow: where it was erased, height can still be left behind.
+fn paint_cover(uv: vec2<f32>) -> f32 {
+    let dims = vec2<i32>(textureDimensions(color_tex));
+    let px = vec2<i32>(floor(uv * vec2<f32>(textureDimensions(height_tex))));
+    let a = textureLoad(color_tex, clamp(px, vec2<i32>(0), dims - vec2<i32>(1)), 0).a;
+    return clamp(a * 8.0, 0.0, 1.0);
+}
+
 // Soft heightfield shadow: marches toward the light and measures how far nearby paint rises above
 // the light ray (in document px of paint thickness). Returns occlusion in [0, 1].
 fn eval_shadow(
@@ -241,7 +249,8 @@ fn eval_shadow(
     var occ = 0.0;
     var d = 1.0;
     for (var i: i32 = 0; i < 7; i = i + 1) {
-        let h_s = sample_smooth_h(uv + dl_uv * d, doc_step, min_uv, max_uv) * depth_px;
+        let at = clamp(uv + dl_uv * d, min_uv, max_uv);
+        let h_s = sample_smooth_h(at, doc_step, min_uv, max_uv) * depth_px * paint_cover(at);
         let above = h_s - (h0_px + d * tan_elev);
         // Penumbra widens with distance -> soft, physically plausible contact shadows
         let pen = 0.22 + d * 0.11;

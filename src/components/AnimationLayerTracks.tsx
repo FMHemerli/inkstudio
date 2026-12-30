@@ -1,5 +1,5 @@
 import React from 'react';
-import { Move, Pencil, Shapes, Trash2 } from 'lucide-react';
+import { Move, Pencil, Shapes, Trash2 } from '../icons';
 import { useI18n } from '../i18n';
 import type { LayerItem, LayerMotion, LayerMotionPose, LayerSymbol } from '../types/editor';
 import { useLayerMotionStore } from '../stores/useLayerMotionStore';

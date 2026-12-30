@@ -4,6 +4,10 @@ import {
   BUILTIN_BRUSH_SECTIONS,
   getBuiltinBrushConfig,
 } from '../presetBrushes';
+import { PACK_BRUSHES } from '../brushPack';
+import { PACK_DECORATION_BRUSHES } from '../decorationPack';
+import { ES_DICTIONARY as es } from '../../i18n/es';
+import { JA_DICTIONARY as ja } from '../../i18n/ja';
 import {
   getBrushTipCursorShape,
   getBrushTipOutline,
@@ -420,11 +424,11 @@ describe('Pro v6 Brush Catalog, Tip Cursor Silhouettes, Surfaces & v5->v6 Migrat
     resetBrushSettingsCache();
   });
 
-  it('defines 65 unique built-in brushes populating all 6 categories with zero duplicates', () => {
-    expect(BUILTIN_BRUSHES).toHaveLength(65);
+  it('defines 107 unique built-in brushes populating all 8 categories with zero duplicates', () => {
+    expect(BUILTIN_BRUSHES).toHaveLength(107);
 
     const ids = BUILTIN_BRUSHES.map((b) => b.id);
-    expect(new Set(ids).size).toBe(65);
+    expect(new Set(ids).size).toBe(107);
 
     const countsByCategory = new Map<string, number>();
     for (const section of BUILTIN_BRUSH_SECTIONS) {
@@ -439,13 +443,17 @@ describe('Pro v6 Brush Catalog, Tip Cursor Silhouettes, Surfaces & v5->v6 Migrat
       'sketch',
       'brush',
       'blend',
+      'watercolor',
       'natural-paint',
+      'texture',
       'eraser',
     ]);
     expect(countsByCategory.get('pen')).toBe(13);
-    expect(countsByCategory.get('sketch')).toBe(12);
-    expect(countsByCategory.get('brush')).toBe(12);
-    expect(countsByCategory.get('blend')).toBe(7);
+    expect(countsByCategory.get('sketch')).toBe(17);
+    expect(countsByCategory.get('brush')).toBe(33);
+    expect(countsByCategory.get('blend')).toBe(8);
+    expect(countsByCategory.get('watercolor')).toBe(6);
+    expect(countsByCategory.get('texture')).toBe(9);
     expect(countsByCategory.get('natural-paint')).toBe(18);
     expect(countsByCategory.get('eraser')).toBe(3);
     expect(countsByCategory.has('texture-fx')).toBe(false);
@@ -554,6 +562,28 @@ describe('Pro v6 Brush Catalog, Tip Cursor Silhouettes, Surfaces & v5->v6 Migrat
       }
     }
   }, 20_000);
+
+  it.each([
+    ['painting', PACK_BRUSHES],
+    ['decoration', PACK_DECORATION_BRUSHES],
+  ])('every %s brush of the pack draws its own tips and textures, has a visible cursor and is translated', (_, brushes) => {
+    for (const def of brushes) {
+      const cfg = getBuiltinBrushConfig(def.id);
+      expect(cfg, def.id).not.toBeNull();
+      if (def.tipGenerator || def.subTipGenerators?.length) {
+        const tip = resolveBrushTipImage(cfg!);
+        expect(tip?.complete, `${def.id} tip`).toBe(true);
+        expect(getBrushTipCursorShape(tip!), `${def.id} cursor`).not.toBeNull();
+      }
+      if (def.paperTextureGenerator) {
+        expect(cfg!.paperTexture, `${def.id} paper`).toMatch(/^data:image/);
+      }
+      for (const [language, words] of [['es', es], ['ja', ja]] as const) {
+        expect(words[def.name], `${def.name} in ${language}`).toBeTruthy();
+        expect(words[def.desc], `${def.id} description in ${language}`).toBeTruthy();
+      }
+    }
+  }, 30_000);
 
   it('verifies all procedural tip families (v5 + 14 new v6 families) and all 11 built-in 1024px surfaces', () => {
     const allGenerators: Array<{ name: string; fn: () => string }> = [
@@ -708,8 +738,8 @@ describe('Pro v6 Brush Catalog, Tip Cursor Silhouettes, Surfaces & v5->v6 Migrat
     }
   }, 20_000);
 
-  it('migrates schema v5/v6 -> v7 cleanly while preserving custom brushes and unmodified core pens', () => {
-    expect(BUILTIN_PRESET_SCHEMA_VERSION).toBe(8);
+  it('migrates schema v6 -> v10 cleanly while preserving custom brushes and unmodified core pens', () => {
+    expect(BUILTIN_PRESET_SCHEMA_VERSION).toBe(10);
 
     // Every legacy redirect target must point to a real current built-in preset
     const builtinIdSet = new Set<string>(BUILTIN_BRUSHES.map((b) => b.id));
@@ -745,6 +775,7 @@ describe('Pro v6 Brush Catalog, Tip Cursor Silhouettes, Surfaces & v5->v6 Migrat
         'g-pen': { size: 22, stabilization: 15 },
         'clean-lineart-inker': { size: 14, stabilization: 20 },
         'alla-prima-portrait-flat': { size: 42 },
+        'concept-matte-chalk': { size: 43 },
         'linen-dry-scumble': { size: 60 },
         'old-master-sfumato-glaze': { size: 95 },
         'blender-paint-soft': { size: 68 },
@@ -759,8 +790,8 @@ describe('Pro v6 Brush Catalog, Tip Cursor Silhouettes, Surfaces & v5->v6 Migrat
 
     const loaded = loadAllSavedBrushSettings();
 
-    // Schema bumped to v7
-    expect(localStorage.getItem('ink_studio_brush_preset_schema_v')).toBe('8');
+    // Schema bumped to v10
+    expect(localStorage.getItem('ink_studio_brush_preset_schema_v')).toBe('10');
 
     // User custom brushes and surviving built-in tweaks are 100% preserved!
     expect(loaded['csp-user-favorite-brush']).toEqual({ size: 77, opacity: 0.85 });
@@ -768,6 +799,10 @@ describe('Pro v6 Brush Catalog, Tip Cursor Silhouettes, Surfaces & v5->v6 Migrat
     expect(loaded['g-pen']).toEqual({ size: 22, stabilization: 15 });
     expect(loaded['clean-lineart-inker']).toEqual({ size: 14, stabilization: 20 });
     expect(loaded['alla-prima-portrait-flat']).toEqual({ size: 42 });
+
+    // A brush that came back under its old id starts with its new settings
+    expect(loaded['concept-matte-chalk']).toBeUndefined();
+    expect(migrateLegacyPresetId('concept-matte-chalk')).toBe('concept-matte-chalk');
 
     // Removed v6 presets are cleanly purged
     expect(loaded['linen-dry-scumble']).toBeUndefined();
@@ -779,5 +814,11 @@ describe('Pro v6 Brush Catalog, Tip Cursor Silhouettes, Surfaces & v5->v6 Migrat
     expect(loaded['ember-dust-spatter']).toBeUndefined();
     expect(loaded['raw-canvas-scumble']).toBeUndefined();
     expect(loaded['dry-chalk-dust-veil']).toBeUndefined();
+  });
+
+  it('paints with exactly the picked color', () => {
+    for (const { id, settings } of PACK_BRUSHES) {
+      expect(settings.dynamics?.colorJitterEnabled ?? false, id).toBe(false);
+    }
   });
 });

@@ -512,12 +512,12 @@ fn test_apply_layer_mask_rejects_non_raster_and_locked_layers() {
     // Locked folder prevents applying mask on child raster layer
     let mut folder = LayerNodeMeta::new_raster("locked-folder", "Locked Folder");
     folder.layer_type = LayerType::Folder;
-    folder.locked = true;
     doc.add_layer(folder, Some(0), false, false);
     let mut child = LayerNodeMeta::new_raster("child-raster", "Child");
     child.parent_id = Some("locked-folder".to_string());
     doc.add_layer(child, Some(1), false, false);
     doc.add_layer_mask("child-raster", 255, false).unwrap();
+    doc.layer_mut("locked-folder").unwrap().meta.locked = true;
     assert!(doc.remove_layer_mask("child-raster", true, true, None).is_err());
     assert!(doc.layer("child-raster").unwrap().grid.has_mask);
 }

@@ -14,7 +14,7 @@ import {
   Trash2,
   Unlock,
   X,
-} from 'lucide-react';
+} from '../icons';
 import { BrushPresetId, CspBrush, isBrushLikeTool } from '../types/editor';
 import { QuickBrushTileSize } from '../types/workspace';
 import { migrateLegacyPresetId } from '../utils/brushPresetManager';
@@ -116,7 +116,7 @@ const GripDotsIcon: React.FC<{ orientation: 'vertical' | 'horizontal'; locked: b
 };
 
 /** Crisp theme-adaptive brush tip dab thumbnail matching the quick-brush aesthetic */
-const BrushTipThumbnail: React.FC<{
+export const BrushTipThumbnail: React.FC<{
   brush: ResolvedQuickBrush;
   size: number;
   isLightScheme: boolean;

@@ -654,7 +654,10 @@ export const HEADER_BUTTONS: ReadonlyArray<{ id: HeaderButtonId; label: string }
   { id: 'appearance', label: 'Live Appearance Studio' },
 ];
 
-export const DEFAULT_HEADER_BUTTON_IDS: HeaderButtonId[] = ['flip-h'];
+export const DEFAULT_HEADER_BUTTON_IDS: HeaderButtonId[] = ['flip-h', 'collab'];
+
+/** The default while the collab button was hidden. Untouched buttons get it back once. */
+const LEGACY_DEFAULT_HEADER_BUTTON_IDS: HeaderButtonId[] = ['flip-h'];
 
 function sanitizeHeaderButtonIds(raw: unknown): HeaderButtonId[] {
   if (!Array.isArray(raw)) return [...DEFAULT_HEADER_BUTTON_IDS];
@@ -3031,6 +3034,7 @@ export function createDefaultPersistedWorkspace(): PersistedWorkspaceState {
     migratedQuickBrushDefaults: true,
     migratedCommandBarSaveIncremental: true,
     migratedCommandBarFrequentDefaults: true,
+    migratedHeaderCollabButton: true,
   };
 }
 
@@ -3127,6 +3131,13 @@ export function loadWorkspaceState(): PersistedWorkspaceState {
       }
       shouldPersistMigration = true;
     }
+    let headerButtonIds = sanitizeHeaderButtonIds(parsed.headerButtonIds);
+    if (parsed.migratedHeaderCollabButton !== true) {
+      if (headerButtonIds.join() === LEGACY_DEFAULT_HEADER_BUTTON_IDS.join()) {
+        headerButtonIds = [...DEFAULT_HEADER_BUTTON_IDS];
+      }
+      shouldPersistMigration = true;
+    }
     const navigatorPreviewMode: NavigatorPreviewMode =
       parsed.navigatorPreviewMode === 'bw' || parsed.navigatorPreviewMode === 'split'
         ? parsed.navigatorPreviewMode
@@ -3151,7 +3162,7 @@ export function loadWorkspaceState(): PersistedWorkspaceState {
       quickBrushPanel,
       focusHud,
       commandBarIds,
-      headerButtonIds: sanitizeHeaderButtonIds(parsed.headerButtonIds),
+      headerButtonIds,
       showStatusBar: typeof parsed.showStatusBar === 'boolean' ? parsed.showStatusBar : true,
       showDocumentTabs: typeof parsed.showDocumentTabs === 'boolean' ? parsed.showDocumentTabs : true,
       showCommandBar: typeof parsed.showCommandBar === 'boolean' ? parsed.showCommandBar : true,
@@ -3165,6 +3176,7 @@ export function loadWorkspaceState(): PersistedWorkspaceState {
       migratedQuickBrushDefaults: true,
       migratedCommandBarSaveIncremental: true,
       migratedCommandBarFrequentDefaults: true,
+      migratedHeaderCollabButton: true,
     };
 
     if (shouldPersistMigration) {

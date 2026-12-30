@@ -82,6 +82,18 @@ export function getCategoryAccentStyle(category: QuickBrushCategory): CategoryAc
         cardTint: 'rgba(90, 180, 168, 0.15)',
         label: 'Natural Paint',
       };
+    case 'watercolor':
+      return {
+        barColor: '#4fb3d9',
+        cardTint: 'rgba(79, 179, 217, 0.12)',
+        label: 'Watercolor',
+      };
+    case 'texture':
+      return {
+        barColor: '#b08968',
+        cardTint: 'rgba(176, 137, 104, 0.13)',
+        label: 'Texture',
+      };
     case 'deco-background':
       return {
         barColor: '#34d399',

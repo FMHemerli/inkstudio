@@ -1,10 +1,10 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
-import { AlertTriangle, BookOpen, Check, Trash2, X } from 'lucide-react';
+import { AlertTriangle, BookOpen, Check, Trash2, X } from '../icons';
 import { isImeComposing, useI18n } from '../i18n';
 import { projectManager } from '../services/projectManager';
 import { uiStoreActions } from '../stores';
 import type { CanvasColorMode } from '../types/editor';
-import type { ComicProject, PageSide, PrintGuides } from '../types/project';
+import type { ComicProject, PageSide, PrintGuides, SafetyMargins } from '../types/project';
 import { MAX_CANVAS_DIM } from '../utils/canvasResizeCrop';
 import { saveFileWithDialog } from '../utils/fileSaveDialog';
 import {
@@ -14,9 +14,11 @@ import {
   MAX_PROJECT_PRESET_NAME_LENGTH,
   mmToWholePixels,
   parseProjectPresetFile,
+  pixelsToPaperMm,
   PROJECT_PRESETS,
   ProjectPreset,
   ProjectPresetSettings,
+  safetyFitsTrim,
   saveUserProjectPresets,
   serializeProjectPresetFile,
 } from '../utils/projectPresets';
@@ -30,6 +32,7 @@ export interface NewProjectModalProps {
 const MAX_PAGES = 500;
 const DEFAULT_PAGE_COUNT = 24;
 const DEFAULT_GUIDES: PrintGuides = PROJECT_PRESETS[0].guides!;
+const DEFAULT_SAFETY: SafetyMargins = { topMm: 5, bottomMm: 5, insideMm: 5, outsideMm: 5 };
 const DPI_CHOICES = [150, 300, 350, 600, 1200];
 const COLOR_MODES: Array<{ id: CanvasColorMode; label: string }> = [
   { id: 'monochrome', label: 'Monochrome' },
@@ -44,13 +47,15 @@ const PRESET_BUTTON =
 const ICON_BUTTON =
   'shrink-0 px-1.5 rounded-ui-sm bg-ui-control hover:bg-ui-control-hover border border-ui-subtle transition-colors cursor-pointer disabled:opacity-40 disabled:pointer-events-none';
 
-type NumberKey = 'paperWidth' | 'paperHeight' | 'pageCount' | 'tone' | keyof PrintGuides;
+type GuideKey = Exclude<keyof PrintGuides, 'safety'>;
+type NumberKey = 'paperWidth' | 'paperHeight' | 'pageCount' | 'tone' | GuideKey | keyof SafetyMargins;
 type Drafts = Record<NumberKey, string>;
 
-const formatMm = (mm: number) => String(Number(mm.toFixed(1)));
+const formatMm = (mm: number) => String(Number(mm.toFixed(2)));
 
 function draftsOf(preset: ProjectPreset, pageCount: string): Drafts {
   const guides = preset.guides ?? DEFAULT_GUIDES;
+  const safety = guides.safety ?? DEFAULT_SAFETY;
   return {
     paperWidth: formatMm(preset.paperWidthMm),
     paperHeight: formatMm(preset.paperHeightMm),
@@ -61,17 +66,20 @@ function draftsOf(preset: ProjectPreset, pageCount: string): Drafts {
     bleedMm: formatMm(guides.bleedMm),
     innerWidthMm: formatMm(guides.innerWidthMm),
     innerHeightMm: formatMm(guides.innerHeightMm),
+    topMm: formatMm(safety.topMm),
+    bottomMm: formatMm(safety.bottomMm),
+    insideMm: formatMm(safety.insideMm),
+    outsideMm: formatMm(safety.outsideMm),
   };
 }
 
 /** The settings of an open project in the form of a preset. */
 function settingsOf({ page, layout }: ComicProject): ProjectPreset {
-  const mm = (px: number) => (px / page.dpi) * 25.4;
   return {
     id: 'project',
     name: '',
-    paperWidthMm: mm(page.width),
-    paperHeightMm: mm(page.height),
+    paperWidthMm: pixelsToPaperMm(page.width, page.dpi),
+    paperHeightMm: pixelsToPaperMm(page.height, page.dpi),
     dpi: page.dpi,
     colorMode: page.colorMode,
     toneFrequency: page.toneFrequency,
@@ -94,6 +102,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({ project, onClo
   const [colorMode, setColorMode] = useState(initial.colorMode);
   const [layout, setLayout] = useState(initial.layout);
   const [hasGuides, setHasGuides] = useState(initial.guides !== null);
+  const [hasSafety, setHasSafety] = useState(Boolean(initial.guides?.safety));
   const [frameFolder, setFrameFolder] = useState(initial.frameFolder ?? true);
   const [isCreating, setIsCreating] = useState(false);
   const [userPresets, setUserPresets] = useState(loadUserProjectPresets);
@@ -112,6 +121,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({ project, onClo
     }
     setLayout(preset.layout);
     setHasGuides(preset.guides !== null);
+    setHasSafety(Boolean(preset.guides?.safety));
     setFrameFolder(preset.frameFolder ?? preset.guides !== null);
   };
 
@@ -122,11 +132,14 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({ project, onClo
 
   // Values used for creation, all derived from the text fields
   const num = (key: NumberKey) => Number(drafts[key].trim().replace(',', '.') || NaN);
-  // The fields show rounded sizes. One that still shows the size of the open project keeps it exactly.
-  const guideMm = (key: keyof PrintGuides) => {
-    const current = project?.page.guides?.[key];
-    return current !== undefined && drafts[key] === formatMm(current) ? current : num(key);
-  };
+  // The preset keeps its exact size: the fields show it rounded.
+  const preset = [initial, ...PROJECT_PRESETS, ...userPresets].find((p) => p.id === presetId);
+  // A field that still shows the size of the preset or the open project keeps it exactly.
+  const exactGuides = preset?.guides ?? project?.page.guides;
+  const exactMm = (key: GuideKey | keyof SafetyMargins, exact: number | undefined) =>
+    exact !== undefined && drafts[key] === formatMm(exact) ? exact : num(key);
+  const guideMm = (key: GuideKey) => exactMm(key, exactGuides?.[key]);
+  const safetyMm = (key: keyof SafetyMargins) => exactMm(key, exactGuides?.safety?.[key]);
   const guides: PrintGuides = {
     trimWidthMm: guideMm('trimWidthMm'),
     trimHeightMm: guideMm('trimHeightMm'),
@@ -134,8 +147,15 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({ project, onClo
     innerWidthMm: guideMm('innerWidthMm'),
     innerHeightMm: guideMm('innerHeightMm'),
   };
-  // The preset keeps its exact size: the fields show it rounded.
-  const preset = [initial, ...PROJECT_PRESETS, ...userPresets].find((p) => p.id === presetId);
+  if (hasSafety) {
+    guides.safety = {
+      topMm: safetyMm('topMm'),
+      bottomMm: safetyMm('bottomMm'),
+      insideMm: safetyMm('insideMm'),
+      outsideMm: safetyMm('outsideMm'),
+    };
+  }
+  const { safety, ...guideSizes } = guides;
   const width =
     project && drafts.paperWidth === formatMm(initial.paperWidthMm)
       ? project.page.width
@@ -154,11 +174,13 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({ project, onClo
       ? t('The page is larger than {max} px.', { max: MAX_CANVAS_DIM })
       : !(tone >= 20 && tone <= 85)
         ? t('Enter a tone frequency from 20 to 85.')
-        : hasGuides && !Object.values(guides).every((v) => v >= 0)
+        : hasGuides && ![...Object.values(guideSizes), ...Object.values(safety ?? {})].every((v) => v >= 0)
           ? t('Enter all print guide sizes.')
           : hasGuides && !guidesFitPaper(guides, num('paperWidth'), num('paperHeight'))
             ? t('The inner frame has to fit into the trim size, and trim plus bleed onto the paper.')
-            : null;
+            : hasGuides && !safetyFitsTrim(guides)
+              ? t('The safety margins have to fit into the trim size.')
+              : null;
   const problem = !name.trim()
     ? t('Enter a project name.')
     : !(Number.isInteger(pageCount) && pageCount >= 1 && pageCount <= MAX_PAGES)
@@ -251,7 +273,9 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({ project, onClo
       width !== page.width ||
       height !== page.height ||
       (nextGuides === null) !== (page.guides === null) ||
-      Object.entries(nextGuides ?? {}).some(([key, mm]) => mm !== page.guides?.[key as keyof PrintGuides]);
+      // Safety margins are only drawn over the pages and change nothing in them.
+      (nextGuides !== null &&
+        Object.entries(guideSizes).some(([key, mm]) => mm !== page.guides?.[key as GuideKey]));
     if (isRefitted) {
       const confirmed = await uiStoreActions.confirmDialog({
         variant: isCropped ? 'danger' : 'confirm',
@@ -428,7 +452,7 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({ project, onClo
         onClick={(e) => e.stopPropagation()}
         className="bg-ui-panel rounded-ui-lg shadow-ui-popover border border-ui-default w-full max-w-[780px] max-h-[88vh] flex flex-col overflow-hidden text-xs text-ui-primary"
       >
-        <div className="h-10 px-4 flex items-center justify-between bg-ui-header border-b border-ui-subtle shrink-0">
+        <div data-title-bar="true" className="h-10 px-4 flex items-center justify-between bg-ui-header border-b border-ui-subtle shrink-0">
           <div className="flex items-center gap-2">
             <BookOpen className="w-3.5 h-3.5 text-ui-accent" />
             <h2 id={titleId} className="text-xs font-medium">
@@ -607,6 +631,18 @@ export const NewProjectModal: React.FC<NewProjectModalProps> = ({ project, onClo
                     {numberField('innerWidthMm', t('Inner Frame Width (mm)'))}
                     {numberField('innerHeightMm', t('Inner Frame Height (mm)'))}
                   </div>
+                  {checkbox(t('Safety Margin'), hasSafety, (next) => {
+                    setHasSafety(next);
+                    setPresetId('custom');
+                  })}
+                  {hasSafety && (
+                    <div className="flex gap-2">
+                      {numberField('topMm', t('Top (mm)'))}
+                      {numberField('bottomMm', t('Bottom (mm)'))}
+                      {numberField('insideMm', t('Inside (mm)'))}
+                      {numberField('outsideMm', t('Outside (mm)'))}
+                    </div>
+                  )}
                 </>
               )}
               {checkbox(project ? t('Add a frame border folder to new pages') : t('Add a frame border folder to every page'), frameFolder, setFrameFolder)}

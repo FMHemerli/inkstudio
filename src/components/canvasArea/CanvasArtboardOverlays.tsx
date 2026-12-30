@@ -12,6 +12,7 @@ import { LayerMotionOverlay } from '../LayerMotionOverlay';
 import { FillAreaOverlay } from './FillAreaOverlay';
 import { RemotePeerCursorsOverlay } from './RemotePeerCursorsOverlay';
 import { CanvasAreaProps, formatArtboardTransform } from './types';
+import { useHeldCanvasAction } from '../../utils/heldCanvasAction';
 
 const LazyTransformOverlay = React.lazy(() =>
   import('../TransformOverlay').then((m) => ({ default: m.TransformOverlay }))
@@ -107,6 +108,7 @@ export const CanvasArtboardOverlays: React.FC<CanvasArtboardOverlaysProps> = ({
     perspectiveRuler = null,
     onUpdatePerspectiveRuler,
   } = canvasProps;
+  const isCanvasKeyHeld = useHeldCanvasAction() !== 'none';
 
   return (
     <div
@@ -705,7 +707,7 @@ export const CanvasArtboardOverlays: React.FC<CanvasArtboardOverlaysProps> = ({
             flipX={liveFlipX}
             flipY={liveFlipY}
             activeTool={tool}
-            isSpaceDown={canvasProps.isSpaceDown}
+            isSpaceDown={canvasProps.isSpaceDown || isCanvasKeyHeld}
             isOpen={is3DLayerOpen}
             initialFile={initial3DFile}
             onClose={onClose3DLayer}

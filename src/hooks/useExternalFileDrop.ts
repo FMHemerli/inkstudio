@@ -139,7 +139,7 @@ export function useExternalFileDrop({
 
       if (dropZone === '3d-stage') {
         if (fileList.length > 0) {
-          showToast(t('Unsupported file type. Drop a .glb, .gltf, or .obj 3D model.'));
+          showToast(t('Unsupported file type. Drop a .glb, .gltf, .obj, or .fbx 3D model.'));
         }
         return 0;
       }
@@ -154,7 +154,7 @@ export function useExternalFileDrop({
           showToast(
             is3DModeActiveRef.current
               ? t(
-                  'Unsupported file type. Drop .glb, .gltf, .obj 3D models or PNG, JPG, WebP, GIF, BMP, SVG images.'
+                  'Unsupported file type. Drop .glb, .gltf, .obj, .fbx 3D models or PNG, JPG, WebP, GIF, BMP, SVG images.'
                 )
               : t('Unsupported file type. Drop PNG, JPG, WebP, GIF, BMP, or SVG images.')
           );
@@ -229,7 +229,7 @@ export function useExternalFileDrop({
 
       if (dropZone === '3d-stage') {
         if (paths.length > 0) {
-          showToast(t('Unsupported file type. Drop a .glb, .gltf, or .obj 3D model.'));
+          showToast(t('Unsupported file type. Drop a .glb, .gltf, .obj, or .fbx 3D model.'));
         }
         return 0;
       }
@@ -240,7 +240,7 @@ export function useExternalFileDrop({
           showToast(
             is3DModeActiveRef.current
               ? t(
-                  'Unsupported file type. Drop .glb, .gltf, .obj 3D models or PNG, JPG, WebP, GIF, BMP, SVG images.'
+                  'Unsupported file type. Drop .glb, .gltf, .obj, .fbx 3D models or PNG, JPG, WebP, GIF, BMP, SVG images.'
                 )
               : t('Unsupported file type. Drop PNG, JPG, WebP, GIF, BMP, or SVG images.')
           );

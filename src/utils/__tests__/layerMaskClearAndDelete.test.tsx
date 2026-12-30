@@ -20,6 +20,7 @@ import { multiplayerService } from '../../services/multiplayerService';
 const mockNative = vi.hoisted(() => ({
   clearNativeLayer: vi.fn(async () => ({ history: { entries: [], currentIndex: -1 } })),
   removeNativeLayerMask: vi.fn(async () => ({ history: { entries: [], currentIndex: -1 } })),
+  updateNativeLayer: vi.fn(async () => null),
   requestNativeThumbnails: vi.fn(async () => {}),
   setNativeActiveLayer: vi.fn(async () => {}),
   deleteNativeLayer: vi.fn(async () => null),
@@ -32,6 +33,7 @@ vi.mock('../../utils/nativeEngineBridge', async (importOriginal) => {
     ...actual,
     clearNativeLayer: mockNative.clearNativeLayer,
     removeNativeLayerMask: mockNative.removeNativeLayerMask,
+    updateNativeLayer: mockNative.updateNativeLayer,
     requestNativeThumbnails: mockNative.requestNativeThumbnails,
     setNativeActiveLayer: mockNative.setNativeActiveLayer,
     deleteNativeLayer: mockNative.deleteNativeLayer,
@@ -1279,5 +1281,168 @@ describe('Layer Mask Clear & Delete targeting', () => {
     // Navigation & eyedropper modifiers still take precedence
     expect(getCursorStyle({ ...base, isSpaceDown: true })).toEqual({ cursor: 'grab' });
     expect(getCursorStyle({ ...base, heldModifierAction: 'eyedropper' }).cursor).not.toBe('not-allowed');
+  });
+
+  it('allows Enable/Disable Mask on locked layers (and locked-folder children) while disabling all other mask actions', () => {
+    const lockedFolder = makeLayer({ id: 'f-locked', name: 'Locked Folder', type: 'folder', locked: true });
+    const childInLocked = makeLayer({
+      id: 'c-in-locked',
+      name: 'Child In Locked',
+      type: 'raster',
+      parentId: 'f-locked',
+      locked: false,
+      hasMask: true,
+      maskEnabled: true,
+      maskLinked: true,
+    });
+    const onToggleLayerMask = vi.fn();
+    const onToggleMaskLinked = vi.fn();
+    const onRemoveLayerMask = vi.fn();
+    const onAddLayerMask = vi.fn();
+
+    root = createRoot(dom.container as unknown as Element);
+    act(() => {
+      root!.render(
+        <RightSidebar
+          dockedMode="layers"
+          hideColorPanel
+          hasOpenDocument
+          layers={[lockedFolder, childInLocked]}
+          activeLayerId="c-in-locked"
+          selectedLayerIds={['c-in-locked']}
+          historyList={[]}
+          historyIndex={-1}
+          onJumpToHistory={vi.fn()}
+          canUndo={false}
+          canRedo={false}
+          onUndo={vi.fn()}
+          onRedo={vi.fn()}
+          onSelectLayer={vi.fn()}
+          onAddLayer={vi.fn()}
+          onDuplicateLayer={vi.fn()}
+          onDeleteLayer={vi.fn()}
+          onToggleVisibility={vi.fn()}
+          onSetOpacity={vi.fn()}
+          onSetBlendMode={vi.fn()}
+          onReorderLayers={vi.fn()}
+          onRenameLayer={vi.fn()}
+          onToggleLock={vi.fn()}
+          onToggleAlphaLock={vi.fn()}
+          onToggleClipping={vi.fn()}
+          onToggleCollapse={vi.fn()}
+          onMoveLayerToFolder={vi.fn()}
+          onAddLayerMask={onAddLayerMask}
+          onRemoveLayerMask={onRemoveLayerMask}
+          onToggleLayerMask={onToggleLayerMask}
+          onToggleMaskLinked={onToggleMaskLinked}
+          onSelectEditTarget={vi.fn()}
+          activeEditTarget="mask"
+        />
+      );
+    });
+
+    const findByAttr = (node: MiniEl, attr: string, val: string): MiniEl | null => {
+      if (node.getAttribute(attr) === val) return node;
+      for (const c of node.childNodes) {
+        if (c instanceof MiniEl) {
+          const hit = findByAttr(c, attr, val);
+          if (hit) return hit;
+        }
+      }
+      return null;
+    };
+    const findButtons = (node: MiniEl): MiniEl[] => {
+      const out: MiniEl[] = [];
+      if (node.tagName === 'BUTTON') out.push(node);
+      for (const c of node.childNodes) {
+        if (c instanceof MiniEl) out.push(...findButtons(c));
+      }
+      return out;
+    };
+
+    // Inline chain link icon between thumbnail and mask is disabled on effectively locked layer
+    const inlineLinkBtn = findByAttr(dom.container, 'data-testid', 'layer-mask-link-c-in-locked');
+    expect(inlineLinkBtn).not.toBeNull();
+    expect(inlineLinkBtn?.disabled).toBe(true);
+    act(() => {
+      inlineLinkBtn!.click();
+    });
+    expect(onToggleMaskLinked).not.toHaveBeenCalled();
+
+    // Right-click mask thumbnail: Disable Mask is enabled; Unlink, Apply, Delete are all disabled
+    const maskThumb = findByAttr(dom.container, 'data-testid', 'layer-mask-thumb-c-in-locked');
+    expect(maskThumb).not.toBeNull();
+    act(() => {
+      const propsKey = Object.keys(maskThumb!).find((k) => k.startsWith('__reactProps$'));
+      const onContextMenu = propsKey
+        ? (maskThumb as unknown as Record<string, { onContextMenu?: (e: unknown) => void }>)[
+            propsKey
+          ]?.onContextMenu
+        : undefined;
+      onContextMenu!({
+        preventDefault: () => {},
+        stopPropagation: () => {},
+        clientX: 40,
+        clientY: 40,
+      });
+    });
+
+    const menuEl = findByAttr(dom.doc.body, 'role', 'menu');
+    expect(menuEl).not.toBeNull();
+    const btns = findButtons(menuEl!);
+    const toggleBtn = btns.find((b) => b.textContent === 'Disable Mask');
+    const linkBtn = btns.find((b) => b.textContent === 'Unlink Mask');
+    const applyBtn = btns.find((b) => b.textContent === 'Apply Mask');
+    const deleteBtn = btns.find((b) => b.textContent === 'Delete Mask');
+
+    expect(toggleBtn?.disabled).toBe(false);
+    expect(linkBtn?.disabled).toBe(true);
+    expect(applyBtn?.disabled).toBe(true);
+    expect(deleteBtn?.disabled).toBe(true);
+
+    act(() => {
+      toggleBtn!.click();
+    });
+    expect(onToggleLayerMask).toHaveBeenCalledWith('c-in-locked');
+
+    // Hook layer: toggleLayerMask succeeds on locked child, while toggleMaskLinked & removeLayerMask stay blocked
+    let api!: ReturnType<typeof useLayerManager>;
+    function HookHarness() {
+      api = useLayerManager({
+        dimensions: { width: 256, height: 256, dpi: 72 },
+        activeSessionId: 'doc-locked',
+      });
+      return null;
+    }
+    act(() => {
+      root!.render(<HookHarness />);
+    });
+    act(() => {
+      api.setLayers([lockedFolder, childInLocked]);
+      api.layersRef.current = [lockedFolder, childInLocked];
+      api.setActiveLayerId('c-in-locked');
+    });
+    mockNative.updateNativeLayer.mockClear();
+    mockNative.removeNativeLayerMask.mockClear();
+
+    act(() => {
+      api.toggleLayerMask('c-in-locked');
+    });
+    expect(api.layersRef.current.find((l) => l.id === 'c-in-locked')?.maskEnabled).toBe(false);
+    expect(mockNative.updateNativeLayer).toHaveBeenCalledWith(
+      'doc-locked',
+      'c-in-locked',
+      expect.objectContaining({ maskEnabled: false })
+    );
+
+    mockNative.updateNativeLayer.mockClear();
+    act(() => {
+      api.toggleMaskLinked('c-in-locked');
+      api.removeLayerMask('c-in-locked', false);
+      api.removeLayerMask('c-in-locked', true);
+    });
+    expect(api.layersRef.current.find((l) => l.id === 'c-in-locked')?.maskLinked).toBe(true);
+    expect(mockNative.updateNativeLayer).not.toHaveBeenCalled();
+    expect(mockNative.removeNativeLayerMask).not.toHaveBeenCalled();
   });
 });

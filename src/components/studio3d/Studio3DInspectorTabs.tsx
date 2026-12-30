@@ -23,7 +23,7 @@ import {
   Unlock,
   Upload,
   X,
-} from 'lucide-react';
+} from '../../icons';
 import {
   ScrubSlider,
   SectionDisclosure,

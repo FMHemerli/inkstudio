@@ -218,6 +218,8 @@ pub struct NativeStrokePipeline {
     last_timestamp_ms: f64,
     tips: TipShaping,
     pen_trace: Option<String>,
+    /// The points are a finished path (see [`Self::replace_with_path`]).
+    fixed_path: bool,
 }
 
 impl Default for NativeStrokePipeline {
@@ -240,6 +242,7 @@ impl NativeStrokePipeline {
             last_timestamp_ms: 0.0,
             pen_trace: None,
             tips: TipShaping::default(),
+            fixed_path: false,
         }
     }
 
@@ -277,7 +280,41 @@ impl NativeStrokePipeline {
         &self.committed_points
     }
 
+    #[inline]
+    pub fn is_ruler_active(&self) -> bool {
+        self.ruler.is_active()
+    }
+
+    /// Replaces the stroke just begun with a finished path that has the pressure, width and tilt
+    /// of its first point everywhere. Nothing is stabilized or tapered, and `end` adds nothing.
+    pub fn replace_with_path(&mut self, path: &[[f64; 2]], corners: &[bool]) -> PipelineStepOutput {
+        let Some(&style) = self.committed_points.first() else {
+            return PipelineStepOutput::default();
+        };
+        self.fixed_path = true;
+        self.committed_points.clear();
+        self.spline = SplineGenerator::new(if self.config.smoothing { 0.0 } else { 1.0 });
+        let mut sealed_segments = Vec::new();
+        for (i, p) in path.iter().enumerate() {
+            let pt = StrokePoint {
+                x: p[0],
+                y: p[1],
+                is_corner: corners.get(i).copied().unwrap_or(false),
+                ..style
+            };
+            self.committed_points.push(pt);
+            sealed_segments.extend(self.spline.push_knot(pt));
+        }
+        sealed_segments.extend(self.spline.finish());
+        PipelineStepOutput {
+            sealed_segments,
+            initial_point: self.committed_points.first().copied(),
+            finalized_points: None,
+        }
+    }
+
     pub fn reset(&mut self) {
+        self.fixed_path = false;
         self.active = false;
         self.stabilizer.reset();
         self.spline.reset();
@@ -397,6 +434,7 @@ impl NativeStrokePipeline {
         config: StrokePipelineConfig,
     ) -> PipelineStepOutput {
         self.config = config;
+        self.fixed_path = false;
         self.active = true;
         self.committed_points.clear();
         self.tips = TipShaping::default();
@@ -636,7 +674,7 @@ impl NativeStrokePipeline {
     /// Generates ephemeral predicted head segments at wall-clock `now_ms` with dwell decay &
     /// curvature damping.
     pub fn build_predicted_head_at(&self, now_ms: f64) -> Vec<CubicBezierSegment> {
-        if !self.active || self.committed_points.is_empty() {
+        if !self.active || self.fixed_path || self.committed_points.is_empty() {
             return Vec::new();
         }
         build_predicted_segments_at(
@@ -657,6 +695,13 @@ impl NativeStrokePipeline {
     pub fn end(&mut self, lift_timestamp_ms: f64) -> PipelineStepOutput {
         if !self.active {
             return PipelineStepOutput::default();
+        }
+        if self.fixed_path {
+            self.active = false;
+            return PipelineStepOutput {
+                finalized_points: Some(self.committed_points.clone()),
+                ..Default::default()
+            };
         }
         let mut sealed_segments = Vec::new();
 

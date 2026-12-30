@@ -125,7 +125,7 @@ describe('Semantic OKLCH theme presets & contrast guardrails', () => {
   it('keeps Sumi Sepia renderable for saved themes while Ink Noir takes its picker slot', () => {
     expect(PICKER_LOOK_PRESET_IDS).toContain('ink-noir');
     expect(PICKER_LOOK_PRESET_IDS).not.toContain('sumi-sepia');
-    expect(PICKER_LOOK_PRESET_IDS).toHaveLength(7);
+    expect(PICKER_LOOK_PRESET_IDS).toHaveLength(12);
     const sumi = sanitizeAppearanceConfig({ ...DEFAULT_APPEARANCE_CONFIG, lookPreset: 'sumi-sepia' });
     expect(sumi.lookPreset).toBe('sumi-sepia');
   });
@@ -162,6 +162,11 @@ describe('Semantic OKLCH theme presets & contrast guardrails', () => {
       'warm-paper-light': 'light',
       'daylight-crisp': 'light',
       'sumi-sepia': 'dark',
+      'old-beige': 'light',
+      'old-silver': 'light',
+      'simple-dark': 'dark',
+      'simple-gray': 'dark',
+      'simple-light': 'light',
     };
 
     for (const presetId of BUILT_IN_LOOK_PRESET_IDS) {

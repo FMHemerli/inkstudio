@@ -1193,6 +1193,66 @@ fn test_p5_gpu_impasto_r16f_cow_undo_ink_roundtrip_and_live_relief_lighting() {
     );
 }
 
+/// Files from older versions keep the height of erased paint: it must not cast shadows.
+#[test]
+fn test_p5_relief_left_under_erased_paint_is_invisible() {
+    let _dx12_guard = crate::lock_dx12_test();
+    let Some(mut renderer) = make_headless_renderer(256, 256, 256, 256) else {
+        return;
+    };
+    let full = RectI32::new(0, 0, 256, 256);
+    // A ridge down the middle, and paint under its lower half or nowhere
+    let heights: Vec<f32> =
+        (0..256 * 256).map(|i| if (100..140).contains(&(i % 256)) { 1.0 } else { 0.0 }).collect();
+    let mut render = |painted: bool, relief: bool| {
+        let mut doc = Document::new_blank(
+            format!("p5-ghost-{painted}-{relief}"),
+            "Ghost",
+            CanvasDimensions { width: 256, height: 256, dpi: 300 },
+            CanvasColorMode::Color,
+            "#ffffff",
+            60.0,
+            10,
+        );
+        let layer = doc.layers.iter_mut().rfind(|l| l.meta.layer_type.has_tiles()).unwrap();
+        layer.meta.impasto_light = Some(ImpastoLayerLight {
+            enabled: true,
+            light_azimuth: 180.0,
+            light_elevation: 32.0,
+            gloss: 0.75,
+            relief_contrast: 1.8,
+            depth: 1.2,
+        });
+        let mut rgba = vec![0u8; 256 * 256 * 4];
+        // A speck in the corner, so the layer is drawn at all
+        rgba[..4].copy_from_slice(&[255, 0, 0, 255]);
+        if painted {
+            for i in (128 * 256..256 * 256).filter(|i| (100..140).contains(&(i % 256))) {
+                rgba[i * 4..i * 4 + 4].copy_from_slice(&[200, 80, 40, 255]);
+            }
+        }
+        layer.grid.write_rgba8_rect(&rgba, full, 128, None).unwrap();
+        if relief {
+            layer.grid.write_impasto_f32_rect(&heights, full, None).unwrap();
+        }
+        let _ = renderer.sync_document(&mut doc, None);
+        renderer
+            .render_document_flattened(&doc, None, &FlattenOptions::default())
+            .expect("flatten")
+            .2
+    };
+    let changed = |a: &[u8], b: &[u8], rows: std::ops::Range<usize>| {
+        (rows.start * 256 * 4..rows.end * 256 * 4).filter(|&i| a[i].abs_diff(b[i]) > 1).count()
+    };
+    let bare = render(false, false);
+    let ghost = render(false, true);
+    assert_eq!(changed(&bare, &ghost, 4..256), 0, "leftover relief must not be visible");
+    let flat = render(true, false);
+    let lit = render(true, true);
+    assert_eq!(changed(&flat, &lit, 4..108), 0, "relief shows only next to paint");
+    assert!(changed(&flat, &lit, 150..240) > 500, "relief of real paint must stay visible");
+}
+
 // ============================================================================
 // 7. Native Mask-Mode Stroke Painting & Native DX12 GPU Brush Previews
 // ============================================================================
@@ -1636,6 +1696,193 @@ fn test_p5_native_mask_mode_text_vector_and_adjustment_layers() {
             vec_layer.grid.get_mask_alpha(128, 128, None) < 40,
             "rasterize_vector_layer must preserve painted mask_tiles"
         );
+    }
+
+    handle.shutdown();
+}
+
+#[test]
+fn test_p5_native_pixel_only_vector_and_inherited_lock_mask_strokes() {
+    let _dx12_guard = crate::lock_dx12_test();
+    let (handle, mut producers) = match EngineHandle::spawn(
+        SurfaceTarget::Headless {
+            width: 256,
+            height: 256,
+        },
+        EngineConfig {
+            doc_width: 256,
+            doc_height: 256,
+            ..EngineConfig::default()
+        },
+    ) {
+        Ok(v) => v,
+        Err(err) => {
+            eprintln!("Skipping DX12 pixel-only vector / inherited-lock test: {err}");
+            return;
+        }
+    };
+
+    let doc_id = "p5-pixel-vec-and-lock".to_string();
+    let docs_lock = handle.documents();
+    let (pixel_vec_id, locked_child_id) = {
+        let mut mgr = docs_lock.write();
+        mgr.create_document(
+            &doc_id,
+            "Pixel Vector & Lock Doc",
+            CanvasDimensions {
+                width: 256,
+                height: 256,
+                dpi: 300,
+            },
+            CanvasColorMode::Color,
+            "transparent",
+            60.0,
+        );
+        let doc = mgr.get_document_mut(&doc_id).unwrap();
+
+        // Legacy pixel-only vector layer: LayerType::Vector with vector_strokes == None
+        let mut pixel_vec =
+            LayerNodeMeta::new_raster("layer-pixel-vec".to_string(), "Pixel Vector".to_string());
+        pixel_vec.layer_type = crate::document::LayerType::Vector;
+        pixel_vec.vector_strokes = None;
+        doc.add_layer(pixel_vec, None, false, false);
+        fill_layer_rect(doc, "layer-pixel-vec", 0, 0, 256, 256, [30, 140, 220, 255]);
+        let _ = doc.add_layer_mask("layer-pixel-vec", 255, false);
+
+        // Unlocked raster child inside a locked folder (effectively locked via ancestor)
+        let mut folder =
+            LayerNodeMeta::new_raster("folder-locked".to_string(), "Locked Folder".to_string());
+        folder.layer_type = crate::document::LayerType::Folder;
+        doc.add_layer(folder, None, false, false);
+
+        let mut child =
+            LayerNodeMeta::new_raster("layer-locked-child".to_string(), "Child".to_string());
+        child.parent_id = Some("folder-locked".to_string());
+        doc.add_layer(child, None, false, false);
+        fill_layer_rect(doc, "layer-locked-child", 0, 0, 256, 256, [80, 190, 90, 255]);
+        let _ = doc.add_layer_mask("layer-locked-child", 255, false);
+        doc.layer_mut("folder-locked").unwrap().meta.locked = true;
+
+        (
+            "layer-pixel-vec".to_string(),
+            "layer-locked-child".to_string(),
+        )
+    };
+
+    handle.send_command(EngineCommand::SetVisible(true));
+    handle.send_command(EngineCommand::SetViewport(ViewportRect {
+        x_px: 0,
+        y_px: 0,
+        width_px: 256,
+        height_px: 256,
+        dpr: 1.0,
+    }));
+    handle.send_command(EngineCommand::SetCamera(CameraState {
+        pan_x: 128.0,
+        pan_y: 128.0,
+        zoom: 1.0,
+        rotation: 0.0,
+        flip_x: false,
+        flip_y: false,
+    }));
+    handle.send_command(EngineCommand::SetFullBrushConfig(Box::new(NativeBrushConfig {
+        fg_color: [0.0, 0.0, 0.0],
+        size: 36.0,
+        min_size_factor: 0.8,
+        opacity: 1.0,
+        flow: 1.0,
+        hardness: 1.0,
+        spacing: 0.08,
+        ..NativeBrushConfig::default()
+    })));
+
+    let make_stroke = |y: f32, t0: f64| -> Vec<NativeInputSample> {
+        (0..=14usize)
+            .map(|i| {
+                let t = i as f64 / 14.0;
+                let phase = if i == 0 {
+                    1
+                } else if i == 14 {
+                    3
+                } else {
+                    2
+                };
+                NativeInputSample {
+                    phys_x: (48.0 + t * 160.0) as f32,
+                    phys_y: y,
+                    pressure: if phase == 3 { 0.0 } else { 1.0 },
+                    tilt_x: 0.0,
+                    tilt_y: 0.0,
+                    twist: 0.0,
+                    timestamp_ms: t0 + i as f64 * 4.0,
+                    buttons: if phase == 3 { 0 } else { 1 },
+                    phase,
+                    backend: 1,
+                }
+            })
+            .collect()
+    };
+
+    // 1. Legacy pixel-only vector layer allows non-mask native brush strokes in engine.rs.
+    {
+        let mut mgr = docs_lock.write();
+        let doc = mgr.get_document_mut(&doc_id).unwrap();
+        assert!(doc.set_active_layer(Some(pixel_vec_id.clone())));
+    }
+    handle.send_command(EngineCommand::SyncActiveDocument);
+    handle.send_command(EngineCommand::SetMaskMode(false));
+    producers.wintab.push_batch(&make_stroke(128.0, clock::now_ms() + 100.0));
+    let mut committed = false;
+    let deadline = Instant::now() + crate::COLD_SHADER_TIMEOUT;
+    while Instant::now() < deadline && !committed {
+        for ev in handle.events().try_iter() {
+            if let EngineEvent::StrokeCommitted { layer_id, is_mask, .. } = ev {
+                if layer_id == pixel_vec_id {
+                    assert!(!is_mask, "Pixel stroke on pixel-only vector layer must have is_mask=false");
+                    committed = true;
+                    break;
+                }
+            }
+        }
+        if !committed {
+            std::thread::sleep(Duration::from_millis(8));
+        }
+    }
+    assert!(committed, "Native stroke must commit on legacy pixel-only vector layer");
+    {
+        let mgr = docs_lock.read();
+        let layer = mgr.get_document(&doc_id).unwrap().layer(&pixel_vec_id).unwrap();
+        let px = layer.grid.get_pixel_rgba8(128, 128, None);
+        assert!(px[0] < 20 && px[1] < 20 && px[2] < 20, "Black stroke must paint onto pixel-only vector layer: {px:?}");
+    }
+
+    // 2. Effectively locked child (inside locked folder) blocks both non-mask and mask-mode strokes.
+    {
+        let mut mgr = docs_lock.write();
+        let doc = mgr.get_document_mut(&doc_id).unwrap();
+        assert!(doc.set_active_layer(Some(locked_child_id.clone())));
+    }
+    handle.send_command(EngineCommand::SyncActiveDocument);
+    for (idx, mask_mode) in [false, true].into_iter().enumerate() {
+        handle.send_command(EngineCommand::SetMaskMode(mask_mode));
+        producers
+            .wintab
+            .push_batch(&make_stroke(128.0, clock::now_ms() + 300.0 + idx as f64 * 120.0));
+        std::thread::sleep(Duration::from_millis(120));
+        for ev in handle.events().try_iter() {
+            if let EngineEvent::StrokeCommitted { layer_id, .. } = ev {
+                assert_ne!(
+                    layer_id, locked_child_id,
+                    "Effectively locked child must reject stroke (mask_mode={mask_mode})"
+                );
+            }
+        }
+    }
+    {
+        let mgr = docs_lock.read();
+        let layer = mgr.get_document(&doc_id).unwrap().layer(&locked_child_id).unwrap();
+        assert_eq!(layer.grid.get_pixel_rgba8(128, 128, None), [80, 190, 90, 255]);
+        assert_eq!(layer.grid.get_mask_alpha(128, 128, None), 255);
     }
 
     handle.shutdown();

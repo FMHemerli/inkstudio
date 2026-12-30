@@ -351,6 +351,7 @@ export interface PersistedWorkspaceState {
   migratedQuickBrushDefaults?: boolean;
   migratedCommandBarSaveIncremental?: boolean;
   migratedCommandBarFrequentDefaults?: boolean;
+  migratedHeaderCollabButton?: boolean;
 }
 
 export interface DockPanelMeta {

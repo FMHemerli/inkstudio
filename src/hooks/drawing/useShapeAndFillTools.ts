@@ -18,6 +18,8 @@ import {
   usesFillBrush,
 } from '../../types/editor';
 import {
+  getEffectiveLockReason,
+  getLockToastMessage,
   isBackgroundLayerId,
   isLayerEffectivelyLocked,
   isLayerMaskDisabled,
@@ -776,7 +778,10 @@ export function useShapeAndFillTools({
     }
     // A text that is still open is replaced now, not when the font is there
     setTextSession(null);
-    const textOf = () => layersRef.current.find((l) => l.id === session.editingLayerId && !l.locked)?.textData;
+    const textOf = () =>
+      layersRef.current.find(
+        (l) => l.id === session.editingLayerId && !isLayerEffectivelyLocked(layersRef.current, l.id)
+      )?.textData;
     const { tool } = useToolStore.getState();
     const { activeDocumentId } = useDocumentStore.getState();
     const text = textOf();
@@ -811,8 +816,9 @@ export function useShapeAndFillTools({
 
   const openLayerForEditing = useCallback(
     (layer: LayerItem): boolean => {
-      if (layer.locked) {
-        showToast?.(t('Layer is locked'));
+      const lockReason = getEffectiveLockReason(layersRef.current, layer.id);
+      if (lockReason) {
+        showToast?.(getLockToastMessage(lockReason));
         return false;
       }
       if (layer.type === 'text' && layer.textData) {
@@ -1245,23 +1251,23 @@ export function useShapeAndFillTools({
           activeLayer,
           selectedLayerIds
         );
+        const lockReason = getEffectiveLockReason(layers, activeLayerId);
+        if (lockReason) {
+          showToast?.(getLockToastMessage(lockReason));
+          return true;
+        }
         if (targetMask) {
           if (isLayerMaskDisabled(activeLayer)) {
             showToast?.(t('Layer mask is disabled'));
             return true;
           }
-          if (!activeLayer || isLayerEffectivelyLocked(layers, activeLayerId)) {
-            showToast?.(t('Active layer is locked'));
-            return true;
-          }
-          if (!isLayerEffectivelyVisible(activeLayer)) {
+          if (!activeLayer || !isLayerEffectivelyVisible(activeLayer)) {
             showToast?.(t('Active layer is hidden'));
             return true;
           }
         } else if (
           !activeLayer ||
           activeLayer.type !== 'raster' ||
-          isLayerEffectivelyLocked(layers, activeLayerId) ||
           !isLayerEffectivelyVisible(activeLayer)
         ) {
           showToast?.(t('Select an unlocked, visible raster layer to draw shapes'));
@@ -1300,11 +1306,16 @@ export function useShapeAndFillTools({
         let targetIds: string[] | null = null;
 
         if (targetMask) {
+          const liquifyLockReason = getEffectiveLockReason(layers, activeLayerId);
+          if (liquifyLockReason) {
+            showToast?.(getLockToastMessage(liquifyLockReason));
+            return true;
+          }
           if (isLayerMaskDisabled(activeLayer)) {
             showToast?.(t('Layer mask is disabled'));
             return true;
           }
-          if (!activeLayer || activeLayer.locked || !isLayerEffectivelyVisible(activeLayer)) {
+          if (!activeLayer || !isLayerEffectivelyVisible(activeLayer)) {
             showToast?.(t('Select an unlocked, visible layer mask to use Liquify'));
             return true;
           }
@@ -1330,7 +1341,7 @@ export function useShapeAndFillTools({
             const hasAnyEditableVisible = layers.some(
               (l) =>
                 l.type === 'raster' &&
-                !l.locked &&
+                !isLayerEffectivelyLocked(layers, l.id) &&
                 !isBackgroundLayerId(l.id) &&
                 isLayerEffectivelyVisible(l)
             );
@@ -1350,7 +1361,7 @@ export function useShapeAndFillTools({
                 .filter(
                   (l) =>
                     hasTileBackedLayer(l) &&
-                    !l.locked &&
+                    !isLayerEffectivelyLocked(layers, l.id) &&
                     !isBackgroundLayerId(l.id) &&
                     isLayerEffectivelyVisible(l)
                 )
@@ -1434,8 +1445,9 @@ export function useShapeAndFillTools({
           showToast?.(t('Layer mask is disabled'));
           return true;
         }
-        if (isLayerEffectivelyLocked(layers, activeLayerId)) {
-          showToast?.(t('Active layer is locked'));
+        const fillLockReason = getEffectiveLockReason(layers, activeLayerId);
+        if (fillLockReason) {
+          showToast?.(getLockToastMessage(fillLockReason));
           return true;
         }
         if (!isLayerEffectivelyVisible(activeLayer)) {

@@ -17,7 +17,7 @@ import {
   Underline,
   Undo2,
   X,
-} from 'lucide-react';
+} from '../icons';
 import { FontFamilySelect } from './FontFamilySelect';
 import { useTextFont } from '../hooks/usePrivateFonts';
 import { interactiveToolBridge } from '../stores/useToolStore';

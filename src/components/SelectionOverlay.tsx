@@ -16,7 +16,7 @@ import {
   GripVertical,
   Eye,
   EyeOff,
-} from 'lucide-react';
+} from '../icons';
 import { notifyOccludersDirty } from './focus/focusHudUtils';
 import { useI18n } from '../i18n';
 import { uiStoreActions, useUiStore } from '../stores';

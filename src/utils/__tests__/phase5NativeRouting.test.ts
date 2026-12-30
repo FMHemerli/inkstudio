@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { BUILTIN_BRUSHES, getBuiltinBrushConfig } from '../presetBrushes';
+import { PACK_BRUSHES } from '../brushPack';
 import {
   buildNativeBrushConfigPayload,
   canNativeEngineHandleBrush,
@@ -95,6 +96,8 @@ describe('Phase 5: 100% Native Rust + wgpu Brush Routing & Serialization', () =>
       'tool-eraser',
       'soft-eraser',
       'kneaded-eraser',
+      // Brush pack: listed in brushPack.ts
+      ...PACK_BRUSHES.map((b) => b.id),
     ]);
     for (const preset of BUILTIN_BRUSHES) {
       const cfg = getBuiltinBrushConfig(preset.id);

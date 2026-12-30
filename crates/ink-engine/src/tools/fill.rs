@@ -425,7 +425,7 @@ pub(crate) fn composite_document_rect_rgba(
     let eff_filter = if filter == CompositeLayerFilter::ReferenceOnly {
         let any_ref = doc.layers.iter().any(|l| {
             (l.meta.layer_type.has_tiles() || l.meta.layer_type == LayerType::Adjustment)
-                && doc.is_layer_effectively_visible(&l.meta.id)
+                && doc.is_layer_shown(&l.meta.id)
                 && is_layer_or_ancestor_reference(doc, l)
         });
         if any_ref {
@@ -461,7 +461,7 @@ pub(crate) fn composite_document_rect_rgba(
             if let Some(unit) = pending_unit.take() {
                 compositor_cpu::blend_rgba8_over(&mut out, &unit.rgba, unit.opacity, unit.blend_mode);
             }
-            if !in_filter || !doc.is_layer_effectively_visible(&layer.meta.id) {
+            if !in_filter || !doc.is_layer_shown(&layer.meta.id) {
                 continue;
             }
             let eff_op = doc.effective_opacity(&layer.meta.id);
@@ -504,7 +504,7 @@ pub(crate) fn composite_document_rect_rgba(
             if unit.parent_id != layer.meta.parent_id {
                 continue;
             }
-            if !in_filter || !doc.is_layer_effectively_visible(&layer.meta.id) {
+            if !in_filter || !doc.is_layer_shown(&layer.meta.id) {
                 continue;
             }
             // Enclosing folder opacity is already included in `unit.opacity`, so apply the
@@ -1937,13 +1937,13 @@ fn infer_doc_background_rgb(
     let bg_layer = doc.layers.iter().rev().find(|l| {
         Document::is_background_layer_id(&l.meta.id)
             && l.meta.layer_type.has_tiles()
-            && doc.is_layer_effectively_visible(&l.meta.id)
+            && doc.is_layer_shown(&l.meta.id)
             && doc.effective_opacity(&l.meta.id) > 0.95
     })?;
     if refer_mode == FillReferMode::ReferReference {
         let any_ref = doc.layers.iter().any(|l| {
             l.meta.layer_type.has_tiles()
-                && doc.is_layer_effectively_visible(&l.meta.id)
+                && doc.is_layer_shown(&l.meta.id)
                 && is_layer_or_ancestor_reference(doc, l)
         });
         if any_ref && !is_layer_or_ancestor_reference(doc, bg_layer) {
@@ -2800,7 +2800,7 @@ fn sample_document_pixel_composited(
                     compositor_cpu::blend_rgba8_over(&mut acc, &unit_px, unit_op, unit_bm);
                 }
             }
-            if !doc.is_layer_effectively_visible(&layer.meta.id) {
+            if !doc.is_layer_shown(&layer.meta.id) {
                 continue;
             }
             let eff_op = doc.effective_opacity(&layer.meta.id);
@@ -2843,7 +2843,7 @@ fn sample_document_pixel_composited(
             if unit_parent != layer.meta.parent_id.as_deref() || unit_px[3] == 0 {
                 continue;
             }
-            if !doc.is_layer_effectively_visible(&layer.meta.id) {
+            if !doc.is_layer_shown(&layer.meta.id) {
                 continue;
             }
             let rel_op = layer.meta.opacity.clamp(0.0, 1.0);

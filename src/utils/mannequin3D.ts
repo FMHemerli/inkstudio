@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { OTHER_BONE_PREFIX } from './jointHandles3D';
 import * as BufferGeometryUtils from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 export interface HumanoidBones {
@@ -302,53 +303,107 @@ export function createProceduralMannequin(): {
   };
 }
 
+/** Splits a bone name into its side and the rest: `mixamorigLeftForeArm` gives left and `forearm`. */
+function readBoneName(name: string): { side: 'left' | 'right' | null; part: string; words: string[] } {
+  const words = name
+    .replace(/^.*[:|]/, '')
+    .replace(/^mixamorig\d*_?/i, '')
+    .replace(/([a-z])([A-Z])/g, '$1 $2')
+    .replace(/([A-Z])([A-Z][a-z])/g, '$1 $2')
+    .replace(/(\d+)/g, ' $1 ')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter(Boolean);
+  let side: 'left' | 'right' | null = null;
+  const rest: string[] = [];
+  for (const word of words) {
+    const m: RegExpExecArray | null = side ? null : /^(?:(left|right)(.*)|(l|r)|(.+)(left|right))$/.exec(word);
+    if (!m) {
+      rest.push(word);
+      continue;
+    }
+    side = (m[1] ?? m[3] ?? m[5])[0] === 'l' ? 'left' : 'right';
+    if (m[2] || m[4]) rest.push(m[2] || m[4]);
+  }
+  return { side, part: rest.join(''), words: rest };
+}
+
+/** Bones of a hand, a foot, or a helper that carry the name of a limb without being it */
+const NOT_A_LIMB = /thumb|index|middle|ring|pinky|little|finger|toe|twist|roll|metacarpal|target|pole|ctrl|helper/;
+
+function limbOf(part: string): string | null {
+  if (/hand|wrist/.test(part)) return 'Hand';
+  if (/forearm|lowerarm|armlower|elbow/.test(part)) return 'LowerArm';
+  if (/shoulder|clavicle|collar/.test(part)) return 'Shoulder';
+  if (/arm|shldr/.test(part)) return 'UpperArm';
+  if (/foot|ankle/.test(part)) return 'Foot';
+  if (/upleg|upperleg|legupper|thigh|hip/.test(part)) return 'UpperLeg';
+  if (/leg|shin|calf|knee/.test(part)) return 'LowerLeg';
+  return null;
+}
+
 /**
- * Discovers and maps humanoid bones from any loaded 3D GLTF/FBX model
- * based on standard naming conventions (Mixamo, Blender, Three.js, etc.).
+ * Finds the main bones of a person in a model by their names (Mixamo, Blender, 3ds Max, Unreal,
+ * VRM, Daz, and the like).
  */
 export function findHumanoidBones(root: THREE.Object3D): HumanoidBones {
   const bones: HumanoidBones = {};
-
-  const nameMatchPatterns: Array<[keyof HumanoidBones, RegExp]> = [
-    ['head', /head|kubi_atama/i],
-    ['neck', /neck|kubi/i],
-    ['chest', /chest|upper_chest|spine1|spine01/i],
-    ['spine', /spine|spine00/i],
-    ['hips', /hip|hips|pelvis|waist/i],
-
-    ['leftHand', /left.*hand|hand.*l|l_hand|wrist.*l|leftwrist/i],
-    ['leftLowerArm', /left.*fore.*arm|forearm.*l|l_forearm|elbow.*l|leftlowerarm/i],
-    ['leftUpperArm', /left.*arm|arm.*l|l_arm|leftupperarm/i],
-    ['leftShoulder', /left.*shoulder|shoulder.*l|l_shoulder|clavicle.*l/i],
-
-    ['rightHand', /right.*hand|hand.*r|r_hand|wrist.*r|rightwrist/i],
-    ['rightLowerArm', /right.*fore.*arm|forearm.*r|r_forearm|elbow.*r|rightlowerarm/i],
-    ['rightUpperArm', /right.*arm|arm.*r|r_arm|rightupperarm/i],
-    ['rightShoulder', /right.*shoulder|shoulder.*r|r_shoulder|clavicle.*r/i],
-
-    ['leftFoot', /left.*foot|foot.*l|l_foot|ankle.*l|leftankle/i],
-    ['leftLowerLeg', /left.*leg|leg.*l|l_leg|shin.*l|knee.*l|leftlowerleg/i],
-    ['leftUpperLeg', /left.*up.*leg|upleg.*l|l_upleg|thigh.*l|leftupperleg/i],
-
-    ['rightFoot', /right.*foot|foot.*r|r_foot|ankle.*r|rightankle/i],
-    ['rightLowerLeg', /right.*leg|leg.*r|r_leg|shin.*r|knee.*r|rightlowerleg/i],
-    ['rightUpperLeg', /right.*up.*leg|upleg.*r|r_upleg|thigh.*r|rightupperleg/i],
-  ];
+  const torso: THREE.Bone[] = [];
 
   root.traverse((obj) => {
-    if ((obj as THREE.Bone).isBone) {
-      const bone = obj as THREE.Bone;
-      const lower = bone.name.toLowerCase();
+    if (!(obj as THREE.Bone).isBone) return;
+    const bone = obj as THREE.Bone;
+    const { side, part, words } = readBoneName(bone.name);
+    if (words.some((w) => w === 'ik' || w === 'end' || w === 'nub')) return;
+    if (side) {
+      const limb = NOT_A_LIMB.test(part) ? null : limbOf(part);
+      if (limb) bones[side + limb] ??= bone;
+    } else if (/head$|atama$/.test(part)) bones.head ??= bone;
+    else if (/neck|kubi/.test(part)) bones.neck ??= bone;
+    else if (/hips?$|pelvis/.test(part)) bones.hips ??= bone;
+    else if (/spine|chest|torso|abdomen|waist/.test(part) && !torso.some((b) => b.name === bone.name)) torso.push(bone);
+  });
 
-      for (const [key, pattern] of nameMatchPatterns) {
-        if (!bones[key] && pattern.test(lower)) {
-          bones[key] = bone;
-        }
-      }
+  // Some rigs name joints instead of bones, there the shoulder is where the arm starts
+  for (const side of ['left', 'right']) {
+    if (bones[side + 'UpperArm'] || !bones[side + 'LowerArm']) continue;
+    bones[side + 'UpperArm'] = bones[side + 'Shoulder'];
+    delete bones[side + 'Shoulder'];
+  }
+  const chest = torso.find((b) => /chest/i.test(b.name)) ?? torso[1];
+  const spine = torso.find((b) => b !== chest);
+  if (spine) bones.spine = spine;
+  if (chest) bones.chest = chest;
+  return bones;
+}
+
+/** Every other bone that moves some part of the model: fingers, tails, wings, or a whole animal. */
+export function findOtherBones(root: THREE.Object3D, known: HumanoidBones): HumanoidBones {
+  const moving = new Set<THREE.Object3D>();
+  root.traverse((obj) => {
+    const mesh = obj as THREE.SkinnedMesh;
+    if (!mesh.isSkinnedMesh) return;
+    const { skinIndex, skinWeight } = mesh.geometry.attributes;
+    if (!skinIndex || !skinWeight) return;
+    const used = new Set<number>();
+    for (let i = 0; i < skinIndex.count; i++) {
+      for (let c = 0; c < 4; c++) if (skinWeight.getComponent(i, c) > 0) used.add(skinIndex.getComponent(i, c));
+    }
+    for (const i of used) {
+      for (let b: THREE.Object3D | null = mesh.skeleton.bones[i] ?? null; b && !moving.has(b); b = b.parent) moving.add(b);
     }
   });
 
-  return bones;
+  const others: HumanoidBones = {};
+  // A bone shared by several meshes can come in as nested copies, the outer one moves them all
+  const names = new Set(Object.values(known).map((b) => b?.name));
+  root.traverse((obj) => {
+    if (!(obj as THREE.Bone).isBone || !moving.has(obj) || names.has(obj.name)) return;
+    if (/twist|roll/i.test(obj.name)) return;
+    names.add(obj.name);
+    others[OTHER_BONE_PREFIX + obj.name] = obj as THREE.Bone;
+  });
+  return others;
 }
 
 /**
@@ -368,6 +423,19 @@ function applyWorldRotationDeltaToBone(
   const localDelta = invParent.multiply(worldRotDelta).multiply(parentWorldQuat);
   bone.quaternion.premultiply(localDelta).normalize();
   bone.updateMatrixWorld(true);
+}
+
+/** Turns a bone so that `end`, somewhere down its chain, points at a target. */
+export function aimBoneAt(bone: THREE.Bone, end: THREE.Object3D, target: THREE.Vector3): void {
+  bone.updateMatrixWorld(true);
+  const from = bone.getWorldPosition(new THREE.Vector3());
+  const now = end.getWorldPosition(new THREE.Vector3()).sub(from);
+  const wanted = target.clone().sub(from);
+  if (now.lengthSq() < 1e-10 || wanted.lengthSq() < 1e-10) return;
+  applyWorldRotationDeltaToBone(
+    bone,
+    new THREE.Quaternion().setFromUnitVectors(now.normalize(), wanted.normalize())
+  );
 }
 
 /**

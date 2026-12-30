@@ -863,6 +863,20 @@ pub fn add_layer(
     Ok(snap)
 }
 
+/// Runs a layer edit. One without an undo step is no edit of the user: it brings in what a
+/// collaborator did or what the app has decided already, so locks do not stop it.
+pub(crate) fn edit_layer<R>(
+    doc: &mut ink_engine::document::Document,
+    record_history: bool,
+    op: impl FnOnce(&mut ink_engine::document::Document) -> R,
+) -> R {
+    if record_history {
+        op(doc)
+    } else {
+        doc.ignoring_locks(op)
+    }
+}
+
 pub fn delete_layer(
     doc_id: &str,
     layer_id: &str,
@@ -875,7 +889,7 @@ pub fn delete_layer(
         let doc = mgr
             .get_document_mut(doc_id)
             .ok_or_else(|| format!("Document not found: {doc_id}"))?;
-        doc.delete_layer(layer_id, record_history)?;
+        edit_layer(doc, record_history, |doc| doc.delete_layer(layer_id, record_history))?;
         doc.snapshot_meta()
     };
     native_engine::sync_active_document();
@@ -1091,27 +1105,31 @@ pub fn clear_layer(
             .get_document_mut(doc_id)
             .ok_or_else(|| format!("Document not found: {doc_id}"))?;
         let collab = if target_mask {
-            if doc.is_layer_effectively_locked(layer_id) {
-                return Err("Target layer is locked".to_string());
-            }
-            let only = [layer_id.to_string()];
-            let probe = crate::native_tools::collab_probe(doc, Some(&only));
-            if doc.selection.is_some() {
-                let _ = ink_engine::selection::fill_selection_mask(
-                    doc,
-                    layer_id,
-                    0,
-                    1.0,
-                    ink_engine::selection::MaskFillRegion::Inside,
-                    "Clear Selection",
-                    Some(scratch.as_ref()),
-                )?;
-            } else {
-                let _ = doc.clear_layer_mask(layer_id, record_history)?;
-            }
-            crate::native_tools::collab_finish(doc_id, doc, probe, None)
+            edit_layer(doc, record_history, |doc| -> Result<CollabLocalPixels, String> {
+                if doc.is_layer_effectively_locked(layer_id) {
+                    return Err("Target layer is locked".to_string());
+                }
+                let only = [layer_id.to_string()];
+                let probe = crate::native_tools::collab_probe(doc, Some(&only));
+                if doc.selection.is_some() {
+                    let _ = ink_engine::selection::fill_selection_mask(
+                        doc,
+                        layer_id,
+                        0,
+                        1.0,
+                        ink_engine::selection::MaskFillRegion::Inside,
+                        "Clear Selection",
+                        Some(scratch.as_ref()),
+                    )?;
+                } else {
+                    let _ = doc.clear_layer_mask(layer_id, record_history)?;
+                }
+                Ok(crate::native_tools::collab_finish(doc_id, doc, probe, None))
+            })?
         } else {
-            doc.clear_layer(layer_id, record_history)?;
+            edit_layer(doc, record_history, |doc| {
+                doc.clear_layer(layer_id, record_history)
+            })?;
             None
         };
         (doc.snapshot_meta(), collab)
@@ -1341,7 +1359,9 @@ pub fn add_mask(
             )?;
             crate::native_tools::collab_finish(doc_id, doc, probe, None)
         } else {
-            doc.add_layer_mask(layer_id, default_value, record_history)?;
+            edit_layer(doc, record_history, |doc| {
+                doc.add_layer_mask(layer_id, default_value, record_history)
+            })?;
             None
         };
         (doc.snapshot_meta(), collab)
@@ -1372,7 +1392,9 @@ pub fn remove_mask(
         } else {
             None
         };
-        doc.remove_layer_mask(layer_id, apply_to_raster, record_history, Some(scratch.as_ref()))?;
+        edit_layer(doc, record_history, |doc| {
+            doc.remove_layer_mask(layer_id, apply_to_raster, record_history, Some(scratch.as_ref()))
+        })?;
         ink_engine::collab::with_shadow(|s| {
             if let Some(s) = s {
                 s.forget_mask(doc_id, layer_id);

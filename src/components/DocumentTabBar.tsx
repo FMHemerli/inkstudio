@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { X, Plus, File } from 'lucide-react';
+import { X, Plus, File } from '../icons';
 import { DocumentTab } from '../types/editor';
 import { ThemePreset } from '../types/settings';
 import { isImeComposing, useI18n } from '../i18n';
@@ -64,6 +64,7 @@ export const DocumentTabBar: React.FC<DocumentTabBarProps> = React.memo(({
           return (
             <div
               key={doc.id}
+              data-document-tab={isActive ? 'open' : 'closed'}
               onClick={() => onSelectDocument(doc.id)}
               onDoubleClick={(e) => handleStartRename(e, doc)}
               title={`${displayName}${isDirty ? ' *' : ''} (${doc.dimensions.width}×${doc.dimensions.height}px)`}

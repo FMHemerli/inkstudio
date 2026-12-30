@@ -8,6 +8,7 @@ use crate::compositor::layer_tree::{
     layer_has_active_mask, LayerTreeNode,
 };
 use crate::document::{BlendMode, Document, LayerNode, LayerType};
+use std::collections::HashSet;
 
 /// How a layer or finished picture goes onto the current picture.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -58,8 +59,25 @@ pub(crate) fn layer_steps(
     has_content: &dyn Fn(&LayerNode) -> bool,
     with_frames: bool,
 ) -> Vec<LayerStep> {
+    build_steps(doc, has_content, with_frames, &HashSet::new())
+}
+
+/// Like [`layer_steps`], without the cels of other animation frames and without comic frames.
+pub(crate) fn shown_layer_steps(
+    doc: &Document,
+    has_content: &dyn Fn(&LayerNode) -> bool,
+) -> Vec<LayerStep> {
+    build_steps(doc, has_content, false, &doc.hidden_on_canvas)
+}
+
+fn build_steps(
+    doc: &Document,
+    has_content: &dyn Fn(&LayerNode) -> bool,
+    with_frames: bool,
+    hidden: &HashSet<String>,
+) -> Vec<LayerStep> {
     let mut steps = Vec::new();
-    let builder = Builder { layers: &doc.layers, has_content, with_frames };
+    let builder = Builder { layers: &doc.layers, has_content, with_frames, hidden };
     builder.siblings(&build_layer_tree(&doc.layers), &mut steps);
     steps
 }
@@ -68,6 +86,7 @@ struct Builder<'a> {
     layers: &'a [LayerNode],
     has_content: &'a dyn Fn(&LayerNode) -> bool,
     with_frames: bool,
+    hidden: &'a HashSet<String>,
 }
 
 impl Builder<'_> {
@@ -104,7 +123,7 @@ impl Builder<'_> {
 
     fn is_drawn(&self, node: &LayerTreeNode) -> bool {
         let meta = &self.layers[node.layer_index].meta;
-        meta.visible && meta.opacity > 0.001
+        meta.visible && meta.opacity > 0.001 && !self.hidden.contains(&meta.id)
     }
 
     fn node(&self, node: &LayerTreeNode, atop: bool, isolated: bool, steps: &mut Vec<LayerStep>) {

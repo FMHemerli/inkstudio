@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, ImagePlus, Move, Pencil, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight, ImagePlus, Move, Pencil, Trash2 } from '../../icons';
 import {
   isDedicatedToneLayer,
   resolveToneDensityType,

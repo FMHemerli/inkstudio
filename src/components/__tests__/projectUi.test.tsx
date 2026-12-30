@@ -1,4 +1,4 @@
-import { act } from 'react';
+import { act, cloneElement } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, MockInstance, vi } from 'vitest';
 import { useAppMenuSections, UseAppMenuSectionsParams } from '../../hooks/useAppMenuSections';
@@ -14,6 +14,7 @@ import { ModalHost, ModalHostProps } from '../ModalHost';
 import { PageNumbersModal } from '../PageNumbersModal';
 import { NewProjectModal } from '../NewProjectModal';
 import { PagesPanel } from '../PagesPanel';
+import { CompositionGuidesOverlay } from '../CompositionGuidesOverlay';
 import { PrintGuidesOverlay } from '../PrintGuidesOverlay';
 
 // Minimal DOM shim matching the repo's node-environment React test setup
@@ -588,6 +589,29 @@ describe('NewProjectModal', () => {
     }
     expect(create).not.toHaveBeenCalled();
   });
+
+  it('keeps decimals and changes safety margins without touching the pages', async () => {
+    const save = vi.spyOn(projectManager, 'setSettings').mockResolvedValue(true);
+    const confirm = vi.spyOn(uiStoreActions, 'confirmDialog');
+    const open = project(2);
+    open.page.guides = { ...guides, trimWidthMm: 121.81, innerWidthMm: 98.987 };
+    await render(<NewProjectModal project={open} onClose={() => {}} />);
+    expect(input('Trim Width (mm)').value).toBe('121.81');
+    const labels = container.all((el) => el.nodeName === 'LABEL' && el.textContent === 'Safety Margin');
+    const box = labels[0].childNodes[0] as El & { checked?: boolean };
+    box.checked = true;
+    await toggle(box);
+    await type(input('Inside (mm)'), '200');
+    expect(container.textContent).toContain('The safety margins have to fit');
+    await type(input('Inside (mm)'), '20.95');
+    await type(input('Top (mm)'), '17,49');
+    await click('Apply');
+    expect(confirm).not.toHaveBeenCalled();
+    expect(save).toHaveBeenCalledWith(open.layout, {
+      ...open.page,
+      guides: { ...open.page.guides, safety: { topMm: 17.49, bottomMm: 5, insideMm: 20.95, outsideMm: 5 } },
+    });
+  });
 });
 
 describe('PagesPanel', () => {
@@ -771,6 +795,27 @@ describe('PrintGuidesOverlay', () => {
     expect(boxes()).toEqual([]);
   });
 
+  it('draws the safety margins with the inside at the binding', async () => {
+    const safety = { topMm: 25.4, bottomMm: 12.7, insideMm: 50.8, outsideMm: 25.4 };
+    const base = project(3);
+    base.page.guides = { ...guides, safety };
+    base.pages[2].spread = true;
+    useProjectStore.setState({ project: base });
+    const show = async (pageId: string, node = overlay) => {
+      documentStoreActions.commitDocumentState({ documents: [tab(pageId)], activeDocumentId: `tab-${pageId}` });
+      await render(node);
+      return boxes().filter((_, i) => i % 4 === 3);
+    };
+    // Trim size 500 x 1000 px at (50, 100). Page 1 is a right page, bound on its left.
+    expect(await show('p1')).toEqual([[250, 200, 200, 850]]);
+    expect(await show('p2')).toEqual([[150, 200, 200, 850]]);
+    const spread = cloneElement(overlay, { dimensions: { width: 1200, height: 1200, dpi: 100 } });
+    expect(await show('p3', spread)).toEqual([
+      [850, 200, 200, 850],
+      [150, 200, 200, 850],
+    ]);
+  });
+
   it('shows the page number at the outer trim edge, also without the guides', async () => {
     const pageNumbers = { ...DEFAULT_PAGE_NUMBERS, sizeMm: 17.78, outline: false, marginXMm: 25.4, marginYMm: 12.7 };
     useProjectStore.setState({ project: project(3, { pageNumbers }), showPrintGuides: false });
@@ -828,5 +873,70 @@ describe('PrintGuidesOverlay', () => {
     documentStoreActions.commitDocumentState({ documents: [tab('other')], activeDocumentId: 'tab-other' });
     await render(overlay);
     expect(boxes()).toEqual([]);
+  });
+});
+
+describe('CompositionGuidesOverlay', () => {
+  const overlay = (
+    <CompositionGuidesOverlay
+      dimensions={{ width: 900, height: 600, dpi: 100 }}
+      livePan={{ x: 0, y: 0 }}
+      liveZoom={1}
+      liveRotation={0}
+      liveFlipX={false}
+      liveFlipY={false}
+    />
+  );
+  const guides = () =>
+    container
+      .all((el) => (el.getAttribute('data-testid') ?? '').startsWith('composition-guides-'))
+      .map((el) => el.getAttribute('data-testid'));
+  const path = (testId: string) =>
+    container
+      .all((el) => el.getAttribute('data-testid') === testId)[0]
+      .all((el) => el.nodeName === 'PATH')[0]
+      .getAttribute('d');
+
+  it('draws the guide of the active tab only', async () => {
+    documentStoreActions.commitDocumentState({
+      documents: [tab('g1'), tab('g2')],
+      activeDocumentId: 'tab-g1',
+    });
+    useDocumentStore.setState({ compositionGuides: {} });
+    await render(overlay);
+    expect(guides()).toEqual([]);
+
+    await act(async () => void documentStoreActions.toggleCompositionGuides());
+    expect(guides()).toEqual(['composition-guides-overlay', 'composition-guides-thirds']);
+    expect(path('composition-guides-thirds')).toBe('M300 0V600M600 0V600M0 200H900M0 400H900');
+
+    await act(async () => void documentStoreActions.updateCompositionGuides({ type: 'golden' }));
+    expect(guides()).toEqual(['composition-guides-overlay', 'composition-guides-golden']);
+
+    await act(async () => void documentStoreActions.updateCompositionGuides({ type: 'spiral' }));
+    expect(guides()).toEqual([
+      'composition-guides-overlay',
+      'composition-guides-squares',
+      'composition-guides-spiral',
+    ]);
+    expect(path('composition-guides-spiral')).toMatch(/^M0 0A/);
+
+    // Each tab has a guide of its own.
+    const switchTo = (id: string) =>
+      act(async () => documentStoreActions.commitDocumentState({ activeDocumentId: id }));
+    await switchTo('tab-g2');
+    expect(guides()).toEqual([]);
+    await switchTo('tab-g1');
+    expect(guides()).toHaveLength(3);
+
+    // The canvas resize tool has guides of its own on the crop box: the tab's guide steps aside.
+    await act(async () => uiStoreActions.setResizeCanvasModalOpen(true));
+    expect(guides()).toEqual([]);
+    await act(async () => uiStoreActions.setResizeCanvasModalOpen(false));
+    expect(guides()).toHaveLength(3);
+    // Back on screen, the guide is placed on the canvas again without waiting for a camera move.
+    expect(
+      container.all((el) => (el.getAttribute('transform') ?? '').startsWith('matrix('))
+    ).toHaveLength(1);
   });
 });

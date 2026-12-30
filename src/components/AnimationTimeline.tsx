@@ -18,7 +18,7 @@ import {
   Music,
   Video,
   X,
-} from 'lucide-react';
+} from '../icons';
 import {
   AnimationAudioClip,
   AnimationCamera,
@@ -1787,7 +1787,10 @@ export const AnimationTimeline: React.FC<AnimationTimelineProps> = ({
       )}
 
       {/* 1. Header & Transport Controls Dock */}
-      <div className="flex items-center justify-between px-3 py-1.5 border-b border-ui-subtle bg-ui-header">
+      <div
+        data-timeline-bar
+        className="flex items-center justify-between px-3 py-1.5 border-b border-ui-subtle bg-ui-header"
+      >
         {/* Playback Transport */}
         <div className="flex items-center space-x-1.5">
           <button

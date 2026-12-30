@@ -180,6 +180,7 @@ function persistCurrentWorkspace(): void {
     migratedPanels: s.migratedPanels,
     migratedQuickBrushDefaults: s.migratedQuickBrushDefaults ?? true,
     migratedCommandBarSaveIncremental: s.migratedCommandBarSaveIncremental ?? true,
+    migratedHeaderCollabButton: true,
   };
   saveWorkspaceState(payload);
 }

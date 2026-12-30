@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Crop, FlipVertical2, FolderOpen, Loader2, Pencil, Trash2 } from 'lucide-react';
+import { Crop, FlipVertical2, FolderOpen, Loader2, Pencil, Trash2 } from '../../icons';
 import type { BrushSettings } from '../../types/editor';
 import { DEFAULT_BRISTLE_SETTINGS } from '../../types/editor';
 import { getPreloadedBuiltinTipImage } from '../../utils/presetBrushes';

@@ -468,6 +468,8 @@ export interface CursorStyleParams {
   tool: ToolType;
   fillMethod?: FillMethod;
   selectionCombineMode?: SelectionCombineCursorMode;
+  activeLayerLocked?: boolean;
+  liquifyTarget?: 'current' | 'selected' | 'visible';
 }
 
 /**
@@ -635,6 +637,8 @@ export function getCursorStyle({
   tool,
   fillMethod,
   selectionCombineMode = 'replace',
+  activeLayerLocked = false,
+  liquifyTarget,
 }: CursorStyleParams): React.CSSProperties {
   if (isResizingBrush || heldModifierAction === 'brush-size') {
     return { cursor: 'ew-resize' };
@@ -658,6 +662,25 @@ export function getCursorStyle({
     return { cursor: PIPETTE_CURSOR_CSS };
   }
   if (isToolDisabled) {
+    return { cursor: 'not-allowed' };
+  }
+  if (
+    isOverCanvas &&
+    activeLayerLocked &&
+    (tool === 'brush' ||
+      tool === 'decoration' ||
+      tool === 'eraser' ||
+      tool === 'fill' ||
+      tool === 'easy-fill' ||
+      tool === 'gradient' ||
+      tool === 'shape' ||
+      tool === 'pen' ||
+      tool === 'retouch' ||
+      tool === 'text' ||
+      tool === 'frame' ||
+      tool === 'move' ||
+      (tool === 'liquify' && liquifyTarget !== 'visible'))
+  ) {
     return { cursor: 'not-allowed' };
   }
   if (tool === 'text') {
@@ -698,6 +721,9 @@ export function getCursorStyle({
   }
   if (tool === 'liquify' || tool === 'retouch') {
     return { cursor: isOverCanvas ? 'none' : 'default' };
+  }
+  if (tool === 'move') {
+    return { cursor: 'move' };
   }
   if (tool === 'transform' || tool === '3d') {
     return { cursor: 'default' };

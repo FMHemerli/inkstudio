@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Music, Trash2, Volume2, VolumeX } from 'lucide-react';
+import { Music, Trash2, Volume2, VolumeX } from '../icons';
 import { useI18n } from '../i18n';
 import type { AnimationAudioClip } from '../types/editor';
 import { AudioSourceState, getPeak } from '../services/animationAudio';

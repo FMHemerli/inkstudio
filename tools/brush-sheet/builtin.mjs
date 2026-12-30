@@ -1,10 +1,13 @@
 // Paints the built-in brushes with the real engine, without a window, and saves one picture per brush.
 //
 //   node tools/brush-sheet/builtin.mjs --out <folder> [--only id,id] [--category natural-paint,blend]
+//     [--sub 255,244,214] for the sub color of two-color tips
+//     [--colors colors.json] {"deco-grass":{"main":"20,70,40","sub":"190,220,90","back":"255,255,255"}}
 //     [--set '{"size":80,"bristle":{"hairDetail":0.5}}'] to try settings on top of the presets
 //
 // Every picture has the same strokes: a wave that gets lighter, hatching, loops and, for the brushes
-// that blend, two wet colors to work into each other. sheet.png shows all of them side by side.
+// that blend, two wet colors to work into each other. Decoration brushes get three long strokes.
+// sheet.png shows all of them side by side.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -24,6 +27,8 @@ const { values: opt } = parseArgs({
     base: { type: 'string', default: 'wet-mixing-filbert' },
     columns: { type: 'string', default: '3' },
     set: { type: 'string' },
+    sub: { type: 'string', default: '255,244,214' },
+    colors: { type: 'string' },
   },
 });
 if (!opt.out) {
@@ -32,6 +37,9 @@ if (!opt.out) {
 }
 const out = resolve(opt.out);
 mkdirSync(out, { recursive: true });
+
+const colors = opt.colors ? JSON.parse(readFileSync(resolve(opt.colors), 'utf8')) : {};
+const rgb = (text) => text.split(',').map(Number);
 
 const textures = [];
 installBrowserShim(async (command, payload, options) => {
@@ -66,7 +74,7 @@ let brushes;
 let base;
 try {
   const load = (path) => vite.ssrLoadModule(path);
-  const { BUILTIN_BRUSHES, getBuiltinBrushConfig } = await load('/src/utils/presetBrushes.ts');
+  const { ALL_BUILTIN_BRUSHES, getBuiltinBrushConfig } = await load('/src/utils/presetBrushes.ts');
   const { NEUTRAL_BRUSH_DEFAULTS } = await load('/src/utils/brushPresetManager.ts');
   const bridge = await load('/src/utils/nativeEngineBridge.ts');
   if (!(await bridge.initNativeEngineBridge())) throw new Error('the engine bridge stayed off');
@@ -76,15 +84,16 @@ try {
     for (const [key, value] of Object.entries(changes)) {
       settings[key] = typeof value === 'object' ? { ...settings[key], ...value } : value;
     }
-    return bridge.buildNativeBrushConfigPayload('brush', settings, 'rgb(30, 90, 230)', 'rgb(255, 255, 255)');
+    return bridge.buildNativeBrushConfigPayload('brush', settings, 'rgb(30, 90, 230)', `rgb(${colors[id]?.sub ?? opt.sub})`);
   };
   const only = opt.only?.split(',');
   const categories = opt.category.split(',');
   brushes = [];
-  for (const b of BUILTIN_BRUSHES) {
+  for (const b of ALL_BUILTIN_BRUSHES) {
     if (only ? !only.includes(b.id) : !categories.includes(b.category)) continue;
     const blends = b.settings.colorMixing && (b.settings.amountOfPaint ?? 1) < 0.05;
-    brushes.push({ id: b.id, name: b.name, blends, config: await config(b.id) });
+    const decorates = b.category.startsWith('deco-');
+    brushes.push({ id: b.id, name: b.name, blends, decorates, config: await config(b.id) });
   }
   base = await config(opt.base, 70);
 } finally {
@@ -142,14 +151,25 @@ const BLENDING = [
   { path: loops(130, 560, 570, 50, 5), pressure: [0.9, 0.8, 0.6, 0.4], smooth, color: BLUE },
 ];
 
+// Stamps and bands: a long curve, a straight line and one stroke from light to firm pressure.
+const DECORATING = [
+  { path: [[60, 170], [200, 70], [340, 170], [480, 250], [620, 130]], pressure: [0.8, 0.8], smooth, color: TEAL },
+  { path: [[70, 370], [610, 370]], pressure: [0.8, 0.8], color: RED },
+  { path: [[70, 580], [340, 540], [610, 580]], pressure: [0.15, 0.5, 1], smooth, color: BLUE },
+];
+
 // Three jobs at once: the engine paints every job on its own thread.
 const JOBS = Math.min(3, brushes.length);
 const files = Array.from({ length: JOBS }, (_, j) => {
   const pictures = brushes.flatMap((b, i) => {
     if (i % JOBS !== j) return [];
-    const strokes = b.blends ? BLENDING : PAINTING;
+    const main = colors[b.id]?.main && rgb(colors[b.id].main).map((v) => v / 255);
+    const strokes = (b.blends ? BLENDING : b.decorates ? DECORATING : PAINTING)
+      .map((s) => (main && !s.base ? { ...s, color: main } : s));
+    const used = JSON.stringify([base, b.config]);
     return {
       out: `${b.id}.rgba`,
+      textures: textures.flatMap((t, k) => (used.includes(t.hash) ? k : [])),
       config: b.config,
       strokes: strokes.map((s, k) => toStrokeInput(s, 1, s.color, 1009 * (i + 1) + k)),
       stroke_brushes: strokes.map((s) => (s.base ? 0 : i + 1)),
@@ -173,12 +193,13 @@ const sheet = { width: SIZE * columns, height: SIZE * rows };
 sheet.data = new Uint8ClampedArray(sheet.width * sheet.height * 4).fill(255);
 brushes.forEach((b, i) => {
   const src = readFileSync(join(out, `${b.id}.rgba`));
+  const back = colors[b.id]?.back ? rgb(colors[b.id].back) : [255, 255, 255];
   const one = new Uint8ClampedArray(SIZE * SIZE * 4).fill(255);
   for (let p = 0; p < SIZE * SIZE; p++) {
     const a = src[p * 4 + 3] / 255;
     const d = ((((i / columns) | 0) * SIZE + ((p / SIZE) | 0)) * sheet.width + (i % columns) * SIZE + (p % SIZE)) * 4;
     for (let c = 0; c < 3; c++) {
-      one[p * 4 + c] = src[p * 4 + c] * a + 255 * (1 - a);
+      one[p * 4 + c] = src[p * 4 + c] * a + back[c] * (1 - a);
       sheet.data[d + c] = one[p * 4 + c];
     }
   }

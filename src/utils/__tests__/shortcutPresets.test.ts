@@ -49,7 +49,10 @@ describe('built-in shortcut presets', () => {
 
   it.each([
     ['photoshop', 'Ctrl+K', 'app.preferences'],
+    ['photoshop', 'V', 'tool.move'],
     ['clip-studio', 'O', 'tool.object'],
+    ['clip-studio', 'K', 'tool.move'],
+    ['krita', 'T', 'tool.move'],
     ['krita', 'Insert', 'layer.newRaster'],
     ['krita', 'Ctrl+PageUp', 'layer.moveUp'],
   ])('%s: %s runs %s', (id, keys, commandId) => {

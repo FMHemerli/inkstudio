@@ -1166,7 +1166,7 @@ fn scene_key(doc: &Document, params: &EasyFillParams, layer_id: &str) -> u64 {
     let only_reference = params.refer_mode == FillReferMode::ReferReference
         && doc.layers.iter().any(|l| {
             (l.meta.layer_type.has_tiles() || l.meta.layer_type == LayerType::Adjustment)
-                && doc.is_layer_effectively_visible(&l.meta.id)
+                && doc.is_layer_shown(&l.meta.id)
                 && is_layer_or_ancestor_reference(doc, l)
         });
     for layer in &doc.layers {
@@ -1175,6 +1175,7 @@ fn scene_key(doc: &Document, params: &EasyFillParams, layer_id: &str) -> u64 {
             _ => !only_reference || is_layer_or_ancestor_reference(doc, layer),
         };
         pixels.hash(&mut hasher);
+        doc.hidden_on_canvas.contains(&layer.meta.id).hash(&mut hasher);
         hash_layer(layer, pixels, &mut hasher);
     }
     hasher.finish()

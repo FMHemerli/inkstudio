@@ -1093,6 +1093,11 @@ impl EngineThreadState {
                 for set in layer.grid.dirty_lods.iter_mut() {
                     set.clear();
                 }
+                layer.grid.remove_relief_of_erased_paint(
+                    &active.layer_id,
+                    &mut d,
+                    Some(scratch.as_ref()),
+                );
                 (d, cleared)
             };
             if deltas.is_empty() {

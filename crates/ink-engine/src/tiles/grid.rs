@@ -589,6 +589,95 @@ impl SparseLayerGrid {
         (deltas, cleared_coords)
     }
 
+    /// Oil relief goes away together with the paint it belongs to. Lowers the heights where `deltas`
+    /// took paint off, and adds the changed height tiles to `deltas` so undo brings them back.
+    /// Tiles whose heights the same step already recorded are left as they are.
+    ///
+    /// Does not bump `layer_version`: the raster change behind `deltas` already did.
+    pub fn remove_relief_of_erased_paint(
+        &mut self,
+        layer_id: &str,
+        deltas: &mut Vec<CowTileDelta>,
+        scratch: Option<&dyn ScratchBackend>,
+    ) {
+        if self.impasto_tiles.is_empty() {
+            return;
+        }
+        let recorded: HashSet<TileCoord> = deltas
+            .iter()
+            .filter(|d| d.kind == TileKind::ImpastoHeight && d.layer_id == layer_id)
+            .map(|d| d.coord)
+            .collect();
+        let mut added = Vec::new();
+        for delta in deltas.iter() {
+            if delta.kind != TileKind::Raster
+                || delta.layer_id != layer_id
+                || recorded.contains(&delta.coord)
+            {
+                continue;
+            }
+            let Some(before) = self.impasto_tiles.get(&delta.coord).cloned() else {
+                continue;
+            };
+            let after = if let Some(painted) = &delta.after {
+                let Ok(new_rgba) = painted.to_rgba8(scratch, false) else {
+                    continue;
+                };
+                let old_rgba = match &delta.before {
+                    Some(tile) => match tile.to_rgba8(scratch, false) {
+                        Ok(rgba) => Some(rgba),
+                        Err(_) => continue,
+                    },
+                    None => None,
+                };
+                let Ok(mut heights) = before.to_r16f(scratch) else {
+                    continue;
+                };
+                let mut changed = false;
+                for (i, h) in heights.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+                    let old_a = old_rgba.as_ref().map_or(0, |rgba| rgba[i * 4 + 3]);
+                    let new_a = new_rgba[i * 4 + 3];
+                    if *h == [0, 0] || (old_a > 0 && new_a >= old_a) {
+                        continue;
+                    }
+                    // Height without paint under it is a leftover, new paint must not show it.
+                    let kept = if old_a == 0 {
+                        0.0
+                    } else {
+                        half::f16::from_le_bytes(*h).to_f32() * f32::from(new_a) / f32::from(old_a)
+                    };
+                    *h = half::f16::from_f32(kept).to_le_bytes();
+                    changed = true;
+                }
+                if !changed {
+                    continue;
+                }
+                (!is_raw_empty(TileFormat::Height16Float, &heights)).then(|| {
+                    Arc::new(TileData::from_raw_auto_compact(
+                        TileFormat::Height16Float,
+                        TileKind::ImpastoHeight,
+                        heights,
+                    ))
+                })
+            } else {
+                None
+            };
+            match &after {
+                Some(tile) => self.impasto_tiles.insert(delta.coord, Arc::clone(tile)),
+                None => self.impasto_tiles.remove(&delta.coord),
+            };
+            added.push(CowTileDelta {
+                layer_id: layer_id.to_string(),
+                kind: TileKind::ImpastoHeight,
+                coord: delta.coord,
+                before: Some(before),
+                after,
+                remote_epoch: delta.remote_epoch,
+            });
+        }
+        deltas.extend(added);
+    }
+
     /// Commits a batch of GPU-composited `256×256` RGBA8 mask-mode stroke tiles directly into
     /// `self.mask_tiles` (`Grayscale8Bit`, `TileKind::Mask`), producing CoW [`CowTileDelta`]s.
     pub fn apply_gpu_committed_mask_tiles(
@@ -2116,6 +2205,36 @@ mod tests {
             "Scaled impasto height at (24,24) should be ~0.75, got {}",
             scaled[24 * 96 + 24]
         );
+    }
+
+    #[test]
+    fn relief_goes_away_with_the_paint_and_comes_back_on_undo() {
+        let rect = RectI32::new(0, 0, 4, 1);
+        let mut grid = SparseLayerGrid::new(TileFormat::Color32Bit);
+        let paint = |alphas: [u8; 4]| alphas.map(|a| [90, 60, 30, a]).concat();
+        grid.write_rgba8_rect(&paint([200, 200, 200, 0]), rect, 128, None).unwrap();
+        grid.write_impasto_f32_rect(&[1.0; 4], rect, None).unwrap();
+        let step = |grid: &mut SparseLayerGrid, alphas| {
+            let before = grid.snapshot_all_cow(TileKind::Raster);
+            grid.write_rgba8_rect(&paint(alphas), rect, 128, None).unwrap();
+            let mut deltas = grid.diff_from_full_snapshot("l", TileKind::Raster, &before);
+            grid.remove_relief_of_erased_paint("l", &mut deltas, None);
+            (deltas, grid.read_impasto_f32_rect(rect, None).unwrap())
+        };
+
+        // Erased, half erased, untouched, and new paint over a leftover height
+        let (deltas, heights) = step(&mut grid, [0, 100, 200, 255]);
+        assert_eq!(heights, [0.0, 0.5, 1.0, 0.0]);
+        assert_eq!(deltas.len(), 2);
+
+        let (_, heights) = step(&mut grid, [0, 0, 0, 0]);
+        assert_eq!(heights, [0.0; 4]);
+        assert!(!grid.has_impasto(), "a cleared layer must not keep relief tiles");
+
+        for delta in &deltas {
+            grid.apply_delta(delta, true);
+        }
+        assert_eq!(grid.read_impasto_f32_rect(rect, None).unwrap(), [1.0; 4]);
     }
 
     #[test]

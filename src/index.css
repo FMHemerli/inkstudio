@@ -426,6 +426,11 @@ input[type="checkbox"] {
   background-size: 20px 20px;
 }
 
+/* zoom and not transform, so that the interface makes room for bigger icons */
+:root[data-icon-scale] svg:is(.lucide, .ui-old-icon, .ui-solid-icon, .ui-icon) {
+  zoom: var(--ui-icon-scale);
+}
+
 .ui-icon-stroke svg[stroke] {
   stroke-width: var(--ui-icon-stroke, 1.5);
 }
@@ -868,5 +873,64 @@ input[type="checkbox"] {
   .search-commands-backdrop-enter,
   .search-commands-enter {
     animation: none !important;
+  }
+}
+
+/* Reading mode of a comic project */
+@keyframes reader-in {
+  from {
+    opacity: 0;
+  }
+}
+
+.reader-root {
+  animation: reader-in 260ms ease-out;
+  transition: opacity 200ms ease-in;
+}
+
+.reader-closing {
+  opacity: 0;
+}
+
+.reader-desk {
+  background: radial-gradient(ellipse at 50% 42%, #3a3633 0%, #211f1d 55%, #131211 100%);
+}
+
+.reader-scroll {
+  scrollbar-width: none;
+}
+
+.reader-gutter-left {
+  background: linear-gradient(to left, rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.05) 3.5%, transparent 9%);
+}
+
+.reader-gutter-right {
+  background: linear-gradient(to right, rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.05) 3.5%, transparent 9%);
+}
+
+/* Shadow of a turning page on the page below it */
+.reader-cast-left {
+  background: linear-gradient(to left, rgb(0 0 0 / 0.6), rgb(0 0 0 / 0.12));
+}
+
+.reader-cast-right {
+  background: linear-gradient(to right, rgb(0 0 0 / 0.6), rgb(0 0 0 / 0.12));
+}
+
+.reader-paper-edge {
+  background: repeating-linear-gradient(to right, #e9e4da 0 1px, #b9b2a5 1px 2px);
+  box-shadow: 0 18px 50px rgb(0 0 0 / 0.55);
+}
+
+::view-transition-group(reader-page),
+::view-transition-group(reader-bar) {
+  animation-duration: 420ms;
+  animation-timing-function: cubic-bezier(0.3, 0, 0.1, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reader-root {
+    animation: none;
+    transition: none;
   }
 }

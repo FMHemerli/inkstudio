@@ -58,11 +58,18 @@ import {
 import { documentStoreActions, toolStoreActions, useDocumentStore, useToolStore } from '../../stores';
 import { resolveSelectionCombineMode } from '../../utils/toolParams';
 import { multiplayerService } from '../../services/multiplayerService';
+import { whenLayerMoveIsDone } from '../../utils/layerMoveDrag';
 import { t } from '../../i18n';
 import { meshWarpNeedsGpuMessage } from '../../utils/nativeGpuApi';
 import { PushHistoryStepFn } from './types';
 import { guardCollabEdit } from '../../utils/collabEditGuard';
-import { getEffectiveLockReason, isLayerMaskDisabled, isMaskEditTargetActive } from '../layerManager/layerTreeOps';
+import {
+  getEffectiveLockReason,
+  getLockToastMessage,
+  isLayerEffectivelyLocked,
+  isLayerMaskDisabled,
+  isMaskEditTargetActive,
+} from '../layerManager/layerTreeOps';
 
 /** True when edits go to the layer's mask instead of its pixels. */
 function isEditingLayerMask(
@@ -323,6 +330,13 @@ function getCombineMode(
 const whenTextIsStored = (before: Promise<unknown> | null) =>
   Promise.all([before, whenNativeVectorRasterIdle()]);
 
+/** What a transform has to wait for before it reads the layer. `null` when it can begin at once. */
+const whenLayerIsReady = (floating: Promise<unknown> | null, hasText: boolean) => {
+  const move = whenLayerMoveIsDone();
+  const before = move ? Promise.all([move, floating]) : floating;
+  return hasText ? whenTextIsStored(before) : before;
+};
+
 export function useSelectionTools({
   dimensions,
   layers,
@@ -522,7 +536,12 @@ export function useSelectionTools({
   }, [activeLayer, activeLayerId, onSelectionClipboardUpdated, showToast]);
 
   const handleCutSelection = useCallback(() => {
-    if (!activeLayer || activeLayer.type !== 'raster' || activeLayer.locked) {
+    const lockReason = getEffectiveLockReason(layers, activeLayerId);
+    if (lockReason) {
+      showToast(getLockToastMessage(lockReason));
+      return;
+    }
+    if (!activeLayer || activeLayer.type !== 'raster') {
       showToast(t('Select an unlocked raster layer to cut'));
       return;
     }
@@ -552,7 +571,12 @@ export function useSelectionTools({
 
   const handleMoveSelectionToNewLayer = useCallback(() => {
     if (!selection) return;
-    if (!activeLayer || activeLayer.type !== 'raster' || activeLayer.locked) {
+    const lockReason = getEffectiveLockReason(layers, activeLayerId);
+    if (lockReason) {
+      showToast(getLockToastMessage(lockReason));
+      return;
+    }
+    if (!activeLayer || activeLayer.type !== 'raster') {
       showToast(t('Select an unlocked raster layer'));
       return;
     }
@@ -613,12 +637,17 @@ export function useSelectionTools({
       showToast(t('Viewers have read-only access'));
       return;
     }
+    const lockReason = getEffectiveLockReason(layers, activeLayerId);
+    if (lockReason) {
+      showToast(getLockToastMessage(lockReason));
+      return;
+    }
     const targetMask = isEditingLayerMask(activeLayer);
     if (targetMask && isLayerMaskDisabled(activeLayer)) {
       showToast(t('Layer mask is disabled'));
       return;
     }
-    if (!activeLayer || (activeLayer.type !== 'raster' && !targetMask) || activeLayer.locked) {
+    if (!activeLayer || (activeLayer.type !== 'raster' && !targetMask)) {
       showToast(t('Select an unlocked raster layer'));
       return;
     }
@@ -721,8 +750,9 @@ export function useSelectionTools({
         showToast(t('Select a layer to transform'));
         return;
       }
-      if (activeLayer.locked) {
-        showToast(t('Layer is locked'));
+      const lockReason = getEffectiveLockReason(layers, activeLayerId);
+      if (lockReason) {
+        showToast(getLockToastMessage(lockReason));
         return;
       }
       flushPendingHistoryTasks?.();
@@ -749,7 +779,7 @@ export function useSelectionTools({
 
       // Transform reads the layer, which has a hole where a floating selection was lifted.
       const floating = selection?.floating ? handleCommitFloatingSelection() : null;
-      const ready = text ? whenTextIsStored(floating) : floating;
+      const ready = whenLayerIsReady(floating, Boolean(text));
       const begin = () => nativeTransformBegin(mode, targets, false, targetMask);
       void (ready ? ready.then(begin) : begin())
         .then((snap) => {
@@ -798,7 +828,7 @@ export function useSelectionTools({
       const ignoreSelection = opts?.ignoreSelection ?? true;
       const hasSel = ignoreSelection ? false : Boolean(selection);
       const floating = selection?.floating ? handleCommitFloatingSelection() : null;
-      const ready = text ? whenTextIsStored(floating) : floating;
+      const ready = whenLayerIsReady(floating, Boolean(text));
       const begin = () => nativeTransformBegin(mode, [layerId], ignoreSelection);
       void (ready ? ready.then(begin) : begin())
         .then((snap) => {
@@ -836,8 +866,9 @@ export function useSelectionTools({
         showToast(t('Select a layer to transform'));
         return;
       }
-      if (activeLayer.locked) {
-        showToast(t('Layer is locked'));
+      const lockReason = getEffectiveLockReason(layers, activeLayerId);
+      if (lockReason) {
+        showToast(getLockToastMessage(lockReason));
         return;
       }
       flushPendingHistoryTasks?.();
@@ -861,6 +892,7 @@ export function useSelectionTools({
         if (selection?.floating) {
           await handleCommitFloatingSelection();
         }
+        await whenLayerMoveIsDone();
         const snap = await nativeTransformBegin('affine', targets, false, targetMask);
         if (!snap || !snap.active) {
           showToast(t('Nothing to transform on selected layer'));
@@ -970,7 +1002,7 @@ export function useSelectionTools({
         isPointInSelection(pt.x, pt.y, selection) &&
         tool !== 'select-wand'
       ) {
-        if (!activeLayer || activeLayer.type !== 'raster' || activeLayer.locked) {
+        if (!activeLayer || activeLayer.type !== 'raster' || isLayerEffectivelyLocked(layers, activeLayerId)) {
           return true;
         }
         if (!selection.floating && !guardCollabEdit(activeLayerId)) return true;

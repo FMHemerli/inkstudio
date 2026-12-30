@@ -2,9 +2,14 @@ import React, { useState, useRef } from 'react';
 import { t } from '../i18n';
 import { useDocumentStore, useToolStore, useUiStore, useWorkspaceStore, uiStoreActions } from '../stores';
 import { resolveSelectionCombineMode } from '../utils/toolParams';
-import { isActiveLayerHiddenOnEmptyFrame } from '../utils/animationEngine';
+import { getFrameForNewCel, isActiveLayerHiddenOnEmptyFrame } from '../utils/animationEngine';
 import { isInSymbol } from '../utils/layerSymbols';
-import { usesFillBrush } from '../types/editor';
+import {
+  getEffectiveLockReason,
+  getLockToastMessage,
+  isLayerEffectivelyLocked,
+} from '../hooks/layerManager/layerTreeOps';
+import { resolveLiquifyTarget, usesFillBrush } from '../types/editor';
 import { FloatingBrushPill } from './FloatingBrushPill';
 import { CanvasResizeMarqueeBackdrop } from './CanvasResizeOverlay';
 import { CameraFrameBackdrop } from './CameraFrameOverlay';
@@ -26,6 +31,7 @@ import { NativeEngineRecoveryBanner } from './canvasArea/NativeEngineRecoveryBan
 import { GpuCrashFallbackNotice } from './canvasArea/GpuCrashFallbackNotice';
 import { useNativeEngineViewport } from '../hooks/useNativeEngineViewport';
 import { ModifierAction } from '../types/settings';
+import { useHeldCanvasAction } from '../utils/heldCanvasAction';
 import {
   isSelectionCombineTool,
   resolveHeldKeyModifierAction,
@@ -84,13 +90,22 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
 
   const isResizeCanvasOpen = useUiStore((s) => s.isResizeCanvasModalOpen);
   const modifierKeys = useUiStore((s) => s.appSettings.modifierKeys);
+  const showBrushSizeStrip = useUiStore((s) => s.appSettings.showBrushSizeStrip);
   const activeEditTarget = useDocumentStore((s) => s.activeEditTarget);
   const palettesHidden = useWorkspaceStore((s) => s.palettesHidden);
 
   const activeLayer = Array.isArray(layers)
     ? layers.find((l) => l.id === activeLayerId)
     : undefined;
+  const autoCreateCels = useUiStore((s) => s.appSettings.autoCreateAnimationCels);
   const isMaskMode = activeEditTarget === 'mask' && Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas);
+  // An empty track has its folder selected. The engine makes the cel and draws the same stroke on it
+  const drawsOnNewCel =
+    !isMaskMode &&
+    autoCreateCels &&
+    activeLayer?.type === 'folder' &&
+    !isLayerEffectivelyLocked(layers, activeLayer.id) &&
+    getFrameForNewCel(animationTimeline, layers, activeLayer.id) !== null;
 
   // Dynamic cursor dimensions according to brush tip shape, aspect ratio, and thickness
   const liveCamera = navigation
@@ -118,6 +133,8 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
 
   const hasRawModifierFlags =
     props.isCtrlDown !== undefined || props.isAltDown !== undefined;
+  // Read inside the call below, subscribed here so that it is read again
+  useHeldCanvasAction();
   const effectiveHeldModifierAction: ModifierAction = hasRawModifierFlags
     ? resolveHeldKeyModifierAction(
         {
@@ -161,6 +178,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
     brushSettings,
     primaryColor,
     activeLayer,
+    drawsOnNewCel,
     isMaskMode,
     isSquare: isNativeBrushOrEraser && brushSettings.preset === 'square-digital',
     thicknessRatio: isNativeBrushOrEraser ? (brushSettings.thickness ?? 1.0) : 1.0,
@@ -308,6 +326,11 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
     nativeCanvasActive: nativeActive,
     nativeStrokeOwned,
     onNativeStrokeStart: () => {
+      const lockReason = getEffectiveLockReason(layers, activeLayerId);
+      if (lockReason) {
+        uiStoreActions.showToast(getLockToastMessage(lockReason));
+        return;
+      }
       if (!animationTimeline) return;
       if (animationTimeline.symbols?.some((s) => s.layerId === activeLayerId)) {
         uiStoreActions.showToast(t('Choose or add a drawing of the symbol to draw here'));
@@ -321,9 +344,12 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
         );
       }
     },
+    layers,
     activeLayer,
     isMaskMode,
   });
+
+  const activeLayerEffectivelyLocked = isLayerEffectivelyLocked(layers, activeLayer?.id);
 
   const cursorStyleBase = {
     isResizingBrush,
@@ -338,6 +364,8 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
     tool: effectiveTool,
     fillMethod: fillSettings?.method,
     selectionCombineMode,
+    activeLayerLocked: activeLayerEffectivelyLocked,
+    liquifyTarget: liquifySettings ? resolveLiquifyTarget(liquifySettings) : undefined,
   };
 
   // Viewport bounds for positioning floating preview
@@ -360,6 +388,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
   }
 
   const showFloatingPill =
+    showBrushSizeStrip &&
     !palettesHidden &&
     !isResizeCanvasOpen &&
     !isTransformActive &&

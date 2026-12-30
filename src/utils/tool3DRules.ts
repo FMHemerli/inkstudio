@@ -1,4 +1,5 @@
 import { ToolType } from '../types/editor';
+import type { Camera3DView } from './camera3D';
 import { areMannequinStatesEqual, type MannequinState } from './mannequinBody';
 
 export type Tool3DMode =
@@ -16,7 +17,17 @@ export type Tool3DMode =
 export type Gizmo3DMode = 'rotate' | 'translate' | 'scale' | 'none';
 export type Gizmo3DSpace = 'local' | 'world';
 export type Shading3DMode = 'shaded' | 'smooth' | 'toon' | 'wireframe' | 'silhouette';
-export type Camera3DPreset = 'front' | 'threeQuarter' | 'side' | 'back' | 'top' | 'lowAngle';
+export type Camera3DPreset =
+  | 'front'
+  | 'threeQuarterLeft'
+  | 'threeQuarterRight'
+  | 'highAngle'
+  | 'top'
+  | 'back'
+  | 'left'
+  | 'right'
+  | 'lowAngle'
+  | 'bottom';
 
 export type Resolved3DPointerAction =
   | 'pass-through-2d'
@@ -305,10 +316,7 @@ export interface Scene3DSnapshot {
   /** Models on the stage, oldest first */
   objects: Object3DSnapshot[];
   activeObjectId: string | null;
-  cameraPosition: [number, number, number];
-  cameraTarget: [number, number, number];
-  cameraFov: number;
-  perspective: number;
+  camera: Camera3DView;
   lighting: Scene3DLightingSettings;
   shadingMode: Shading3DMode;
   materialRoughness: number;
@@ -323,6 +331,11 @@ function approxArrEqual(a: readonly number[], b: readonly number[], eps = 1e-4):
     if (Math.abs(a[i] - b[i]) > eps) return false;
   }
   return true;
+}
+
+function areCameraViewsEqual(a: Camera3DView, b: Camera3DView): boolean {
+  const numbers = (v: Camera3DView) => [...v.target, v.azimuth, v.elevation, v.roll, v.fov, v.size];
+  return a.parallel === b.parallel && approxArrEqual(numbers(a), numbers(b));
 }
 
 function areObjectSnapshotsEqual(a: Object3DSnapshot, b: Object3DSnapshot): boolean {
@@ -352,10 +365,7 @@ function areObjectSnapshotsEqual(a: Object3DSnapshot, b: Object3DSnapshot): bool
 /** Which model is selected doesn't count: picking another one is not an undo step. */
 export function areScene3DSnapshotsEqual(a: Scene3DSnapshot, b: Scene3DSnapshot): boolean {
   if (
-    !approxArrEqual(a.cameraPosition, b.cameraPosition) ||
-    !approxArrEqual(a.cameraTarget, b.cameraTarget) ||
-    Math.abs(a.cameraFov - b.cameraFov) > 1e-3 ||
-    Math.abs(a.perspective - b.perspective) > 1e-3 ||
+    !areCameraViewsEqual(a.camera, b.camera) ||
     a.shadingMode !== b.shadingMode ||
     Math.abs(a.materialRoughness - b.materialRoughness) > 1e-3 ||
     a.toonOutline !== b.toonOutline ||

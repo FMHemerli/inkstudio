@@ -1,5 +1,5 @@
 import React, { useRef, useState, useMemo, useCallback } from 'react';
-import { RotateCcw, Trash2 } from 'lucide-react';
+import { RotateCcw, Trash2 } from '../icons';
 import { PressureCurvePoint, PressureCurveSettings } from '../types/settings';
 import {
   CSP_PRESSURE_CURVE_PRESETS,

@@ -1,5 +1,5 @@
 import type { CanvasColorMode } from '../types/editor';
-import type { PrintGuides, ProjectLayout } from '../types/project';
+import type { PrintGuides, ProjectLayout, SafetyMargins } from '../types/project';
 import { MAX_CANVAS_DIM } from './canvasResizeCrop';
 import { safeLocalStorageGetItem, safeLocalStorageSetItem } from './safeStorage';
 
@@ -102,6 +102,21 @@ export function mmToWholePixels(mm: number, dpi: number): number {
   return Math.max(1, Math.round((mm * dpi) / MM_PER_INCH));
 }
 
+/** Paper size of a page in millimetres, with no more decimals than its pixels need. */
+export function pixelsToPaperMm(px: number, dpi: number): number {
+  const mm = (px * MM_PER_INCH) / dpi;
+  const short = [1, 2].map((digits) => Number(mm.toFixed(digits)));
+  return short.find((value) => mmToWholePixels(value, dpi) === px) ?? mm;
+}
+
+/** The safe area has to lie inside the trim size. */
+export function safetyFitsTrim({ safety, trimWidthMm, trimHeightMm }: PrintGuides): boolean {
+  return (
+    !safety ||
+    (safety.insideMm + safety.outsideMm < trimWidthMm && safety.topMm + safety.bottomMm < trimHeightMm)
+  );
+}
+
 /** A guide has to fit into the one around it: inner frame < trim, trim plus bleed < paper. */
 export function guidesFitPaper(guides: PrintGuides, paperWidthMm: number, paperHeightMm: number): boolean {
   return (
@@ -133,6 +148,20 @@ const isRecord = (raw: unknown): raw is Record<string, unknown> =>
 const isNumberIn = (raw: unknown, min: number, max: number): raw is number =>
   typeof raw === 'number' && raw >= min && raw <= max;
 const isSide = (raw: unknown): raw is ProjectLayout['binding'] => raw === 'left' || raw === 'right';
+
+function readSafetyMargins(raw: unknown): SafetyMargins | null {
+  if (!isRecord(raw)) return null;
+  const { topMm, bottomMm, insideMm, outsideMm } = raw;
+  if (
+    !isNumberIn(topMm, 0, Infinity) ||
+    !isNumberIn(bottomMm, 0, Infinity) ||
+    !isNumberIn(insideMm, 0, Infinity) ||
+    !isNumberIn(outsideMm, 0, Infinity)
+  ) {
+    return null;
+  }
+  return { topMm, bottomMm, insideMm, outsideMm };
+}
 
 /** Reads settings from a file or storage. Null if a project could not be created with them. */
 function readPresetSettings(raw: unknown): ProjectPresetSettings | null {
@@ -168,7 +197,12 @@ function readPresetSettings(raw: unknown): ProjectPresetSettings | null {
       return null;
     }
     guides = { trimWidthMm, trimHeightMm, bleedMm, innerWidthMm, innerHeightMm };
-    if (!guidesFitPaper(guides, paperWidthMm, paperHeightMm)) return null;
+    if (raw.guides.safety !== null && raw.guides.safety !== undefined) {
+      const safety = readSafetyMargins(raw.guides.safety);
+      if (!safety) return null;
+      guides.safety = safety;
+    }
+    if (!guidesFitPaper(guides, paperWidthMm, paperHeightMm) || !safetyFitsTrim(guides)) return null;
   }
 
   return {

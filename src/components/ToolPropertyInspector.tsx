@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   ChevronDown,
   ChevronRight,
+  Move,
   Scaling,
   Maximize2,
   Minimize2,
@@ -22,7 +23,7 @@ import {
   AlignCenter,
   AlignRight,
   Pipette,
-} from 'lucide-react';
+} from '../icons';
 import {
   BrushSettings,
   BrushPresetId,
@@ -362,6 +363,7 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
     const appearance = useUiStore((s) => s.appSettings.appearance);
 
     const resolvedTheme = useMemo(() => resolveAppearanceTokens(appearance), [appearance]);
+    const previewHeight = appearance.design === 'simplified' ? 64 : 32;
     const previewStrokeColor = resolvedTheme.tokens['--ui-text-primary'];
     const previewBgColor = resolvedTheme.tokens['--ui-bg-input'];
 
@@ -385,7 +387,7 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
       const canvas = previewCanvasRef.current;
       if (!canvas) return;
       const cssWidth = Math.max(96, width - 16);
-      const cssHeight = 32;
+      const cssHeight = previewHeight;
       let loadListenerCleanup: (() => void) | null = null;
       const drawPreview = () => {
         const resolvedTip = resolveBrushTipImage(brushSettings);
@@ -527,6 +529,7 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
       isHidden,
       isBrushOrEraser,
       width,
+      previewHeight,
       currentTool,
       brushSettings,
       secondaryColor,
@@ -2457,6 +2460,21 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
         );
       }
 
+      if (currentTool === 'move') {
+        return (
+          <div className="p-2.5 space-y-2.5 overflow-y-auto flex-1">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium text-ui-primary">
+              <Move className="w-3.5 h-3.5 text-ui-accent" />
+              <span>{t('Move Tool')}</span>
+            </div>
+            <FreeTransformButton onClick={onTransformSelection} />
+            <p className="text-[10px] text-ui-muted leading-relaxed">
+              {t('Drag to move the layer, or only the selected pixels · Shift: straight line · Esc: put back')}
+            </p>
+          </div>
+        );
+      }
+
       if (currentTool === 'transform') {
         return (
           <div className="p-2.5 space-y-2.5 overflow-y-auto flex-1">
@@ -2785,7 +2803,7 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
       <>
         {/* Live S-Curve Stroke Preview + Quick Size/Opacity Bar */}
         <div className="shrink-0 bg-ui-header border-t border-ui-subtle px-2 py-1.5 space-y-1.5">
-          <div className="flex items-center gap-1">
+          <div data-brush-stroke-preview className="flex items-center gap-1">
             <canvas ref={previewCanvasRef} className="flex-1 h-8 rounded-ui-sm bg-ui-input block min-w-0" />
             <button
               type="button"
@@ -3049,6 +3067,14 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
               onChange={(checked) =>
                 handleUpdateBrushSettings({ rotateCursor: checked })
               }
+            />
+            <ToggleSwitch
+              size="xs"
+              data-testid="brush-hide-cursor-toggle"
+              label={t('Hide cursor')}
+              title={t('Show no cursor over the canvas with this brush. Useful on screen tablets')}
+              checked={Boolean(brushSettings.hideCursor)}
+              onChange={(checked) => handleUpdateBrushSettings({ hideCursor: checked })}
             />
             <div className="grid grid-cols-2 gap-1.5">
               <div className="space-y-0.5">

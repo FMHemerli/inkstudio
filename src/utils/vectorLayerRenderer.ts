@@ -1,3 +1,4 @@
+import { isLayerEffectivelyLocked } from '../hooks/layerManager/layerTreeOps';
 import {
   CanvasDimensions,
   LayerItem,
@@ -118,7 +119,7 @@ export function hitTestEditableVectorLayer(
   filterType?: 'text'
 ): LayerItem | null {
   for (const layer of layers) {
-    if (!isLayerVisible(layer) || layer.locked) continue;
+    if (!isLayerVisible(layer) || isLayerEffectivelyLocked(layers, layer.id)) continue;
     if (filterType && layer.type !== filterType) continue;
     if (layer.type === 'text' && layer.textData && hitTestTextLayer(layer.textData, pt)) {
       return layer;
@@ -186,6 +187,31 @@ function renderTextLayerChunks(
   }
   releaseTemporaryCanvas(scratch);
   return chunks;
+}
+
+/** Bounds of the visible pixels that the text data draws, inside the canvas. */
+export function measureDrawnText(
+  textData: TextLayerData,
+  dimensions: CanvasDimensions
+): { x: number; y: number; width: number; height: number } | null {
+  if (typeof document === 'undefined') return null;
+  let left = Infinity;
+  let top = Infinity;
+  let right = -Infinity;
+  let bottom = -Infinity;
+  for (const chunk of renderTextLayerChunks(textData, dimensions) ?? []) {
+    for (let y = 0; y < chunk.height; y++) {
+      for (let x = 0; x < chunk.width; x++) {
+        if (chunk.bytes[(y * chunk.width + x) * 4 + 3] === 0) continue;
+        left = Math.min(left, chunk.x + x);
+        right = Math.max(right, chunk.x + x);
+        top = Math.min(top, chunk.y + y);
+        bottom = Math.max(bottom, chunk.y + y);
+      }
+    }
+  }
+  if (right < left) return null;
+  return { x: left, y: top, width: right - left + 1, height: bottom - top + 1 };
 }
 
 /**

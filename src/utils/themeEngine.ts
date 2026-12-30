@@ -24,7 +24,9 @@ import {
   VALID_CHROME_STYLES,
   VALID_CORNER_RADIUS_PRESETS,
   VALID_DENSITY_PRESETS,
+  VALID_DESIGNS,
   VALID_FONT_PROFILES,
+  VALID_ICON_PACKS,
   VALID_ICON_STROKE_WIDTHS,
   VALID_LAYER_THUMB_SIZES,
   VALID_LOOK_PRESETS,
@@ -35,6 +37,7 @@ import {
   normalizeHex6,
   sanitizeAppearanceConfig,
 } from '../types/appearance';
+import { setIconPack } from '../icons/iconPack';
 import { t } from '../i18n';
 
 export interface RgbColor {
@@ -152,7 +155,8 @@ function srgbChannelToLinear(channel255: number): number {
   return Math.pow((u + 0.055) / 1.055, 2.4);
 }
 
-function oklchToLinearRgbRaw(
+/** Not limited to sRGB: channels outside [0, 1] mean that sRGB cannot show the color. */
+export function oklchToLinearRgbRaw(
   l: number,
   c: number,
   hDeg: number
@@ -472,6 +476,16 @@ const DENSITY_SCALES: Record<
   },
 };
 
+/** The simplified design has larger text, so everything that holds it is taller. */
+const SIMPLIFIED_DENSITY_SCALES: typeof DENSITY_SCALES = {
+  compact: { panelPadding: '8px', controlHeight: '28px', rowHeight: '28px', islandsGap: '4px' },
+  balanced: { panelPadding: '8px', controlHeight: '32px', rowHeight: '32px', islandsGap: '6px' },
+  comfortable: { panelPadding: '12px', controlHeight: '36px', rowHeight: '36px', islandsGap: '8px' },
+};
+
+/** Lighter fields on panels above this lightness would leave their text too little contrast. */
+const MAX_RAISED_FIELD_PANEL_L = 0.4;
+
 // Linux (WebKitGTK) fallbacks sit after every Windows / macOS family, so those platforms
 // resolve exactly the fonts they did before.
 const FONT_STACKS: Record<FontProfile, { sans: string; mono: string }> = {
@@ -486,6 +500,11 @@ const FONT_STACKS: Record<FontProfile, { sans: string; mono: string }> = {
   technical: {
     sans: '"IBM Plex Sans", "DIN Alternate", "Bahnschrift", "Segoe UI", -apple-system, "BIZ UDPGothic", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", "Noto Sans JP", "Noto Sans", "Ubuntu", "Cantarell", "Noto Sans CJK JP", "Liberation Sans", sans-serif',
     mono: '"JetBrains Mono", "IBM Plex Mono", "Fira Code", Consolas, "BIZ UDGothic", "Yu Gothic", "Meiryo", "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono CJK JP", ui-monospace, monospace',
+  },
+  // Tahoma has no Japanese glyphs, those come from the fonts after it
+  old: {
+    sans: 'Tahoma, "MS UI Gothic", "Segoe UI", "Lucida Grande", Geneva, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Meiryo", "Noto Sans JP", "DejaVu Sans", Verdana, "Noto Sans", "Noto Sans CJK JP", "Liberation Sans", sans-serif',
+    mono: 'Tahoma, "MS UI Gothic", "Segoe UI", "Lucida Grande", Geneva, "Hiragino Sans", "Yu Gothic UI", "Meiryo", "Noto Sans JP", "DejaVu Sans", Verdana, "Noto Sans", "Noto Sans CJK JP", "Liberation Sans", sans-serif',
   },
 };
 
@@ -599,13 +618,20 @@ function computeResolvedAppearanceTokens(config: AppearanceConfig): ResolvedAppe
     controlActiveL = clamp(panelL + 0.07 * spreadLighter, controlHoverL + 0.01, 0.562);
     elevatedL = clamp(panelL + 0.042 * spreadLighter, controlL + 0.006, 0.548);
   } else {
+    const step = contrast * (anchor.surfaceSpread?.darker ?? 1);
     voidL = clamp(panelL - 0.048 * contrast, 0.575, panelL - 0.022);
     headerL = clamp(panelL - 0.022 * contrast, voidL + 0.008, panelL - 0.008);
-    controlL = clamp(panelL - 0.032 * contrast, 0.592, panelL - 0.015);
-    controlHoverL = clamp(panelL - 0.052 * contrast, 0.58, controlL - 0.01);
-    controlActiveL = clamp(panelL - 0.072 * contrast, 0.568, controlHoverL - 0.01);
+    controlL = clamp(panelL - 0.032 * step, 0.592, panelL - 0.015);
+    controlHoverL = clamp(panelL - 0.052 * step, 0.58, controlL - 0.01);
+    controlActiveL = clamp(panelL - 0.072 * step, 0.568, controlHoverL - 0.01);
     inputL = clamp(panelL + 0.028 * contrast, Math.min(0.98, panelL + 0.01), 0.982);
     elevatedL = clamp(panelL + 0.038 * contrast, Math.min(0.984, panelL + 0.014), 0.986);
+  }
+
+  // One tone for the whole panel, and fields one step away from it, so nothing needs a border
+  if (config.design === 'simplified') {
+    headerL = panelL;
+    if (colorScheme === 'light' || panelL <= MAX_RAISED_FIELD_PANEL_L) inputL = controlL;
   }
 
   let voidRgb = makeSurfaceRgb(voidL);
@@ -635,7 +661,9 @@ function computeResolvedAppearanceTokens(config: AppearanceConfig): ResolvedAppe
     case 'linked':
     default: {
       const matteL = clamp(anchor.canvasMatteL + brightnessOffset, 0.04, 0.92);
-      canvasMatteHex = rgbToHex(makeSurfaceRgb(matteL));
+      canvasMatteHex = anchor.neutralMatte
+        ? oklchToHex(matteL, 0, 0)
+        : rgbToHex(makeSurfaceRgb(matteL));
       break;
     }
   }
@@ -875,8 +903,10 @@ function computeResolvedAppearanceTokens(config: AppearanceConfig): ResolvedAppe
 
   // 7. Geometry, spacing, typography & shadows
   const radii = RADIUS_SCALES[config.cornerRadius];
-  const densityMetrics = DENSITY_SCALES[config.density];
-  const fonts = FONT_STACKS[config.fontProfile];
+  const isSimplified = config.design === 'simplified';
+  const densityMetrics = (isSimplified ? SIMPLIFIED_DENSITY_SCALES : DENSITY_SCALES)[config.density];
+  const { sans, mono } = FONT_STACKS[config.fontProfile];
+  const fonts = { sans, mono: isSimplified ? sans : mono };
   const panelGap = resolvePanelGap(config.chromeStyle, config.density);
 
   const shadowFloating =
@@ -1121,6 +1151,10 @@ export function applyAppearanceTokens(
 
   const { tokens, colorScheme, config: sanitized } = resolved;
 
+  if (typeof document !== 'undefined' && root === document.documentElement) {
+    setIconPack(sanitized.iconPack);
+  }
+
   // Apply all semantic `--ui-*` CSS custom properties
   for (const [key, value] of Object.entries(tokens)) {
     setStylePropCached(root, propCache, key, value);
@@ -1159,6 +1193,7 @@ export function applyAppearanceTokens(
   if (typeof root.setAttribute === 'function') {
     setAttrCached(root, attrCache, 'data-color-scheme', colorScheme);
     setAttrCached(root, attrCache, 'data-look-preset', sanitized.lookPreset);
+    setAttrCached(root, attrCache, 'data-design', sanitized.design);
     setAttrCached(root, attrCache, 'data-chrome-style', sanitized.chromeStyle);
     setAttrCached(root, attrCache, 'data-density', sanitized.density);
     setAttrCached(root, attrCache, 'data-radius', sanitized.cornerRadius);
@@ -1311,6 +1346,17 @@ export function parseThemePreset(rawJson: string): ParseThemePresetResult {
       ok: false,
       error: t('Invalid baseLookPreset "{value}".', { value: String(app.baseLookPreset) }),
     };
+  }
+
+  if (app.design !== undefined && !VALID_DESIGNS.has(app.design as AppearanceConfig['design'])) {
+    return { ok: false, error: t('Invalid design "{value}".', { value: String(app.design) }) };
+  }
+
+  if (
+    app.iconPack !== undefined &&
+    !VALID_ICON_PACKS.has(app.iconPack as AppearanceConfig['iconPack'])
+  ) {
+    return { ok: false, error: t('Invalid iconPack "{value}".', { value: String(app.iconPack) }) };
   }
 
   const numericChecks: Array<{

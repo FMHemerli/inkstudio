@@ -1154,14 +1154,15 @@ fn collect_folder_transform_descendants(
     while let Some(pid) = stack.pop() {
         for child in &doc.layers {
             if child.meta.parent_id.as_deref() == Some(pid.as_str()) {
+                if doc.is_layer_effectively_locked(&child.meta.id) {
+                    continue;
+                }
                 if child.meta.layer_type.is_folder_like() {
-                    if !child.meta.locked {
-                        if child.grid.has_mask && child.meta.mask_linked.unwrap_or(true) {
-                            push_or_merge_target(specs, child.meta.id.clone(), false, true);
-                        }
-                        stack.push(child.meta.id.clone());
+                    if child.grid.has_mask && child.meta.mask_linked.unwrap_or(true) {
+                        push_or_merge_target(specs, child.meta.id.clone(), false, true);
                     }
-                } else if child.meta.layer_type.has_tiles() && !child.meta.locked {
+                    stack.push(child.meta.id.clone());
+                } else if child.meta.layer_type.has_tiles() {
                     let do_mask = child.grid.has_mask && child.meta.mask_linked.unwrap_or(true);
                     push_or_merge_target(specs, child.meta.id.clone(), true, do_mask);
                 }
@@ -1189,7 +1190,7 @@ pub(crate) fn resolve_transform_targets(
             let Some(l) = doc.layer(&sid) else {
                 continue;
             };
-            if l.meta.locked || !l.grid.has_mask || l.is_mask_disabled() {
+            if doc.is_layer_effectively_locked(&sid) || !l.grid.has_mask || l.is_mask_disabled() {
                 continue;
             }
             let linked = l.meta.mask_linked.unwrap_or(true);
@@ -1212,12 +1213,15 @@ pub(crate) fn resolve_transform_targets(
             let Some(l) = doc.layer(&sid) else {
                 continue;
             };
+            if doc.is_layer_effectively_locked(&sid) {
+                continue;
+            }
             if l.meta.layer_type.is_folder_like() {
-                if !l.meta.locked && l.grid.has_mask && l.meta.mask_linked.unwrap_or(true) {
+                if l.grid.has_mask && l.meta.mask_linked.unwrap_or(true) {
                     push_or_merge_target(&mut specs, l.meta.id.clone(), false, true);
                 }
                 collect_folder_transform_descendants(doc, &sid, &mut specs);
-            } else if l.meta.layer_type.has_tiles() && !l.meta.locked {
+            } else if l.meta.layer_type.has_tiles() {
                 let do_mask = l.grid.has_mask && l.meta.mask_linked.unwrap_or(true);
                 push_or_merge_target(&mut specs, l.meta.id.clone(), true, do_mask);
             }

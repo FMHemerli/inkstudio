@@ -308,6 +308,17 @@ export interface NativePointerStatEvent {
   pressure: number;
 }
 
+/** The pen rests on stroke `id` (`points` is its raw path), adjusts its shape, or lifted. */
+export interface NativeQuickShapeEvent {
+  id: number;
+  phase: 'hold' | 'drag' | 'end';
+  points?: [number, number][];
+  x: number;
+  y: number;
+  shift: boolean;
+  alt: boolean;
+}
+
 export interface NativeWebviewPenSample {
   physX: number;
   physY: number;
@@ -652,6 +663,7 @@ export interface NativeRecoveryCheckpointResult {
 const EVENT_CAMERA = 'native-engine://camera';
 const EVENT_DIAGNOSTICS = 'native-engine://diagnostics';
 const EVENT_POINTER_STAT = 'native-engine://pointer-stat';
+const EVENT_QUICK_SHAPE = 'native-engine://quick-shape';
 const EVENT_HISTORY = 'native-engine://history';
 const EVENT_THUMBNAILS = 'native-engine://thumbnails';
 const EVENT_STROKE_COMMITTED = 'native-engine://stroke-committed';
@@ -2332,6 +2344,17 @@ export async function buildNativeBrushConfigPayload(
 }
 
 let nativeBrushSyncSeq = 0;
+let activeBrushSync: { args: Parameters<typeof syncNativeFullBrushConfig>; payload: string } | null = null;
+
+/**
+ * The engine keeps a limited number of brush textures, and the previews of a long brush list can
+ * push out the ones of the brush in use, which would then paint plain dabs. Uploads them again.
+ */
+export function resyncActiveBrushAfterEviction(evictedHashes: readonly string[]): void {
+  const active = activeBrushSync;
+  if (!active || !evictedHashes.some((hash) => active.payload.includes(hash))) return;
+  void syncNativeFullBrushConfig(...active.args);
+}
 
 /**
  * Uploads any uncached custom tips / sub-tips / dual-tips / paper texture once by content hash,
@@ -2355,6 +2378,10 @@ export async function syncNativeFullBrushConfig(
       isBgEraser
     );
     if (seq !== nativeBrushSyncSeq) return;
+    activeBrushSync = {
+      args: [tool, bs, primaryColor, secondaryColor, isBgEraser],
+      payload: JSON.stringify(payload),
+    };
     await setNativeFullBrush(payload);
   } catch {
     // Ignore transient IPC / malformed brush config errors during sync
@@ -3396,6 +3423,10 @@ export function subscribeNativePointerStat(
   return subscribeTauriEvent<NativePointerStatEvent>(EVENT_POINTER_STAT, cb);
 }
 
+export function subscribeNativeQuickShape(cb: (ev: NativeQuickShapeEvent) => void): () => void {
+  return subscribeTauriEvent<NativeQuickShapeEvent>(EVENT_QUICK_SHAPE, cb);
+}
+
 export function subscribeNativeHistory(cb: (ev: NativeHistoryEvent) => void): () => void {
   return subscribeTauriEvent<NativeHistoryEvent>(EVENT_HISTORY, cb);
 }
@@ -3556,6 +3587,7 @@ function installEngineCrashWatcher(): void {
           uploadedBrushTextureHashes.delete(hash);
         }
       }
+      resyncActiveBrushAfterEviction(evictedHashes);
     }
   });
   subscribeTauriEvent<string>(EVENT_ENGINE_CRASHED, (message) => {
@@ -4486,6 +4518,22 @@ export async function nativeRecognizeQuickShape(
 ): Promise<NativeQuickShapeResult | null> {
   if (!isTauriDesktopRuntime()) return null;
   return invokeNative<NativeQuickShapeResult>('native_recognize_quick_shape', { points });
+}
+
+/** Turns the hold detection of the native engine on or off. */
+export function setNativeQuickShapeEnabled(enabled: boolean): Promise<void> {
+  return invokeFireAndForget('native_set_quick_shape_enabled', { enabled });
+}
+
+/** Paints the held stroke `id` again along `points`. */
+export function applyNativeQuickShape(
+  id: number,
+  points: ReadonlyArray<{ x: number; y: number; isCorner?: boolean }>
+): Promise<void> {
+  return invokeFireAndForget('native_quick_shape_apply', {
+    id,
+    points: points.map((p) => [p.x, p.y, p.isCorner ? 1 : 0]),
+  });
 }
 
 export function nativeClearToolPreview(): Promise<void> {

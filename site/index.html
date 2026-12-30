@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.github.com; font-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'">
   <title>Ink Studio: free drawing and painting app</title>
-  <meta name="description" content="Ink Studio is a free drawing app for Windows, Mac and Linux. 58 brushes, paint that mixes like real paint, comic projects, 3D figures you can pose, and Clip Studio brush import. No subscription, no account, no AI.">
+  <meta name="description" content="Ink Studio is a free drawing app for Windows, Mac and Linux. 58 brushes, paint that mixes like real paint, comic projects, 3D figures you can pose, and Clip Studio brush import. No subscription, no account, no generative AI.">
   <meta name="theme-color" content="#ffffff">
 
   <meta property="og:site_name" content="Ink Studio">
@@ -21,7 +21,7 @@
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:site" content="@inkstudio_app">
   <meta name="twitter:title" content="Ink Studio: free drawing and painting app">
-  <meta name="twitter:description" content="Free for Windows, Mac and Linux. No subscription, no account, no AI.">
+  <meta name="twitter:description" content="Free for Windows, Mac and Linux. No subscription, no account, no generative AI.">
   <meta name="twitter:image" content="https://praisesora.github.io/inkstudio/assets/og-preview.jpg?v=2">
 
   <link rel="icon" href="./assets/favicon.ico" sizes="any">
@@ -55,7 +55,7 @@
         <h1>Draw, paint and make comics. It’s free.</h1>
         <p class="lead">
           Ink Studio is a drawing app for Windows, Mac and Linux. The paint mixes like real paint,
-          your Clip Studio brushes work, and there’s no subscription, no account and no AI.
+          your Clip Studio brushes work, and there’s no subscription, no account and no generative AI.
         </p>
         <div class="hero-buttons">
           <a id="hero-download-windows" href="https://github.com/praisesora/inkstudio/releases/latest" class="btn">Download for Windows</a>
@@ -309,7 +309,7 @@
         <dl class="qa">
           <div><dt>Is it really free?</dt><dd>Yes, all of it. No trial, no locked tools, no watermark on your drawings.</dd></div>
           <div><dt>Can I sell what I draw in it?</dt><dd>Yes. Your drawings are yours, commissions and prints included.</dd></div>
-          <div><dt>Is there any AI in it?</dt><dd>No. It has no AI features.</dd></div>
+          <div><dt>Is there any AI in it?</dt><dd>No generative AI: nothing in it draws, writes or learns from your art. The 3D hand scanner uses a small recognition model to find your fingers in the camera picture. It runs on your computer and sends nothing.</dd></div>
           <div><dt>Will my tablet work?</dt><dd>Pen tablets and pen displays work with pressure and tilt, through Wintab or Windows Ink on Windows, and natively on Mac and Linux. Touch gestures work too, and so does the trackpad on a Mac.</dd></div>
           <div><dt>Can I open my old files?</dt><dd>Photoshop (.psd, .psb) and Clip Studio (.clip) files open with their layers. You can save back to PSD, and save what you draw on the layers of a .clip file back into it. Clip Studio comics with many pages (.cmc) open as a project.</dd></div>
           <div><dt>My computer is old. Will it run?</dt><dd>On Windows and Linux, if your graphics card can’t handle it, the app draws on the processor instead. That’s slower, but it works.</dd></div>
@@ -360,7 +360,7 @@
             <div><dt>Comic pages</dt><dd>pdf, cbz, png, jpg</dd></div>
             <div><dt>Brushes</dt><dd>inkb, and sut or sutg from Clip Studio</dd></div>
             <div><dt>Palettes</dt><dd>cls, png</dd></div>
-            <div><dt>3D models</dt><dd>glb, gltf, obj</dd></div>
+            <div><dt>3D models</dt><dd>glb, gltf, obj, fbx</dd></div>
             <div><dt>Animation</dt><dd>gif, apng, webm, mp4, mov, png frames</dd></div>
           </dl>
         </div>
@@ -384,6 +384,7 @@
         <a href="https://github.com/praisesora/inkstudio" target="_blank" rel="noopener noreferrer">Source code</a>
         <a href="https://github.com/praisesora/inkstudio/issues" target="_blank" rel="noopener noreferrer">Report a bug</a>
         <a href="https://github.com/praisesora/inkstudio/blob/main/PRIVACY.md" target="_blank" rel="noopener noreferrer">Privacy</a>
+        <a href="https://github.com/praisesora/inkstudio/blob/main/CODE_SIGNING.md" target="_blank" rel="noopener noreferrer">Code signing policy</a>
       </nav>
     </div>
   </footer>

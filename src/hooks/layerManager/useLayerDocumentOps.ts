@@ -21,7 +21,9 @@ import { documentStoreActions, uiStoreActions, useDocumentStore } from '../../st
 import { t } from '../../i18n';
 import {
   computeMergeFolderLayers,
+  hasLockedAncestor,
   isBackgroundLayerId,
+  isLayerEffectivelyLocked,
   isLayerMaskDisabled,
   isMaskEditTargetActive,
 } from './layerTreeOps';
@@ -69,6 +71,7 @@ export function useLayerDocumentOps(
     const targetId = activeLayerIdRef.current || activeLayerId;
     const docId = activeSessionIdRef.current;
     if (!targetId || !docId) return;
+    if (isLayerEffectivelyLocked(layersRef.current, targetId)) return;
     const activeLayer = layersRef.current.find((l) => l.id === targetId);
     const targetMask = isMaskEditTargetActive(
       useDocumentStore.getState().activeEditTarget,
@@ -93,7 +96,9 @@ export function useLayerDocumentOps(
       const target = currentLayers.find((l) => l.id === layerId);
       if (!target) return;
       const isBg = isBackgroundLayerId(target.id);
-      if (!isBg && target.locked) return;
+      if ((!isBg && isLayerEffectivelyLocked(currentLayers, layerId)) || (isBg && hasLockedAncestor(currentLayers, layerId))) {
+        return;
+      }
 
       const docId = activeSessionIdRef.current;
       const nextLayers = currentLayers.map((l) =>
@@ -153,7 +158,9 @@ export function useLayerDocumentOps(
       if (srcIdx < 0) return null;
 
       const srcLayer = currentLayers[srcIdx];
-      if (!srcLayer || srcLayer.type !== 'raster' || srcLayer.locked) return null;
+      if (!srcLayer || srcLayer.type !== 'raster' || isLayerEffectivelyLocked(currentLayers, srcLayer.id)) {
+        return null;
+      }
 
       let dstIdx = -1;
       for (let i = srcIdx + 1; i < currentLayers.length; i++) {
@@ -164,7 +171,7 @@ export function useLayerDocumentOps(
       }
       if (dstIdx < 0) return null;
       const dstLayer = currentLayers[dstIdx];
-      if (dstLayer.locked) return null;
+      if (isLayerEffectivelyLocked(currentLayers, dstLayer.id)) return null;
 
       const nextLayers = currentLayers.filter((l) => l.id !== srcLayer.id);
       layersRef.current = nextLayers;

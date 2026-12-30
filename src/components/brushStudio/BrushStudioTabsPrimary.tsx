@@ -1,5 +1,5 @@
 import React, { useMemo, useRef } from 'react';
-import { Upload, Trash2, Plus } from 'lucide-react';
+import { Upload, Trash2, Plus } from '../../icons';
 import type {
   BristleProfilePreset,
   BristleSettings,
@@ -410,6 +410,12 @@ export const ShapeBristlesTab: React.FC<BrushStudioTabProps> = ({ bs, onPatch })
           description={t('Rotate the brush cursor preview to track brush direction')}
           checked={resolveBrushCursorRotationSpec(bs, 'brush').enabled}
           onChange={(v) => onPatch({ rotateCursor: v })}
+        />
+        <StudioToggle
+          label={t('Hide cursor')}
+          description={t('Show no cursor over the canvas with this brush. Useful on screen tablets')}
+          checked={Boolean(bs.hideCursor)}
+          onChange={(v) => onPatch({ hideCursor: v })}
         />
         <div className="grid grid-cols-2 gap-2">
           <StudioSegmented<CspTipFlipMode>

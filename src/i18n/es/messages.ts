@@ -44,6 +44,8 @@ export const ES_MESSAGES: TranslationDictionary = {
   'Remote Mask': 'Máscara remota',
 
   // Command names and brush descriptions
+  'Clear everything on the active layer, even with a selection':
+    'Borra todo el contenido de la capa activa, aunque haya una selección',
   'Clear Selection / Layer': 'Borrar selección o capa',
   'Clear active selection or clear active layer content':
     'Borra el contenido de la selección o de la capa activa',

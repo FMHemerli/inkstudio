@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Trash2, EyeOff, AlertTriangle, X, FileText } from 'lucide-react';
+import { Trash2, EyeOff, AlertTriangle, X, FileText } from '../icons';
 import { RecentDocument, formatFileSize } from '../utils/recentDocumentsManager';
 import { isImeComposing, useI18n } from '../i18n';
 import { isProjectPath } from '../services/projectManager';
@@ -50,7 +50,7 @@ export const DeleteDocumentModal: React.FC<DeleteDocumentModalProps> = ({
         className="bg-ui-panel rounded-ui-lg shadow-ui-popover w-full max-w-[430px] overflow-hidden text-xs text-ui-primary border border-ui-default"
       >
         {/* Title Bar */}
-        <div className="h-10 px-4 flex items-center justify-between bg-ui-header border-b border-ui-subtle">
+        <div data-title-bar="true" className="h-10 px-4 flex items-center justify-between bg-ui-header border-b border-ui-subtle">
           <div className="flex items-center gap-2 min-w-0">
             <Trash2 className="w-3.5 h-3.5 text-ui-danger shrink-0" />
             <span

@@ -13,7 +13,9 @@ use crate::compositor::lut::{
 use crate::document::{
     BlendMode, CanvasTextureConfig, Document, LayerNode, LayerNodeMeta,
 };
-use super::layer_steps::{apply_mask, draw_layers, layer_steps, FramePart, LayerPixels};
+use super::layer_steps::{
+    apply_mask, draw_layers, layer_steps, shown_layer_steps, FramePart, LayerPixels, LayerStep,
+};
 use crate::memory::ScratchBackend;
 use crate::tools::filters::{binarize_pixel, hue_saturation_pixel};
 use crate::tiles::{
@@ -835,8 +837,23 @@ pub fn composite_document_full_rgba(
     doc: &Document,
     scratch: Option<&dyn ScratchBackend>,
 ) -> Result<Vec<u8>, String> {
+    composite_steps_rgba(doc, &layer_steps(doc, &|layer| !layer.grid.tiles.is_empty(), false), scratch)
+}
+
+/// Like [`composite_document_full_rgba`], without the cels of other animation frames.
+pub fn composite_shown_layers_rgba(
+    doc: &Document,
+    scratch: Option<&dyn ScratchBackend>,
+) -> Result<Vec<u8>, String> {
+    composite_steps_rgba(doc, &shown_layer_steps(doc, &|layer| !layer.grid.tiles.is_empty()), scratch)
+}
+
+fn composite_steps_rgba(
+    doc: &Document,
+    steps: &[LayerStep],
+    scratch: Option<&dyn ScratchBackend>,
+) -> Result<Vec<u8>, String> {
     let (w, h) = (doc.dimensions.width, doc.dimensions.height);
-    let steps = layer_steps(doc, &|layer| !layer.grid.tiles.is_empty(), false);
     let mut out = vec![0u8; (w as usize) * (h as usize) * 4];
     // Bands of one tile row, so that the pictures of folders and groups stay small
     let band_bytes = (w as usize * 4 * TILE_SIZE).max(1);
@@ -844,7 +861,7 @@ pub fn composite_document_full_rgba(
         let rows = (band.len() / (w as usize * 4)) as u32;
         let rect = RectI32::new(0, (i * TILE_SIZE) as i32, w, rows);
         let mut pixels = RectPixels { doc, rect, scratch };
-        let picture = draw_layers(&steps, &mut pixels, band.len())?;
+        let picture = draw_layers(steps, &mut pixels, band.len())?;
         if !picture.is_empty() {
             band.copy_from_slice(&picture);
         }

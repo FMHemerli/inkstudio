@@ -134,7 +134,7 @@ pub use types::{
     BrushParams, CameraState, CompositionCommitStatus, CursorConfig, CursorProConfig, CursorRotationSource, CursorShape,
     EngineCommand, EngineDiagnostics, EngineEvent, GpuInitPreferences, GpuPowerPreference,
     InteractionPolicy, ModifierAction, ModifierKeyBindings, NativeInputSample, NativeNavEvent,
-    NativeNavGesture, NativeToolKind, ScratchpadStrokeInput, ScratchpadStrokePoint, SurfaceTarget,
+    NativeNavGesture, NativeToolKind, QuickShapeEvent, QuickShapePhase, ScratchpadStrokeInput, ScratchpadStrokePoint, SurfaceTarget,
     ThumbnailUpdate, UiRect, ViewportRect, WheelNavMode,
 };
 #[cfg(target_os = "linux")]

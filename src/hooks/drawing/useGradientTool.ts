@@ -34,13 +34,14 @@ import {
   useToolStore,
 } from '../../stores';
 import { t } from '../../i18n';
-import type { PushHistoryStepFn } from './types';
-import { guardCollabEdit } from '../../utils/collabEditGuard';
 import {
-  isLayerEffectivelyLocked,
+  getEffectiveLockReason,
+  getLockToastMessage,
   isLayerMaskDisabled,
   isMaskEditTargetActive,
 } from '../layerManager/layerTreeOps';
+import type { PushHistoryStepFn } from './types';
+import { guardCollabEdit } from '../../utils/collabEditGuard';
 
 export interface GradientMeshMarqueeRect {
   x: number;
@@ -198,17 +199,21 @@ export function useGradientTool({
   }, []);
 
   const canPaintActiveLayer = useCallback((): boolean => {
+    const lockReason = getEffectiveLockReason(
+      layers ?? (activeLayer ? [activeLayer] : []),
+      activeLayerId
+    );
+    if (lockReason) {
+      showToast?.(getLockToastMessage(lockReason));
+      return false;
+    }
     const targetMask = isTargetMaskActive();
     if (targetMask) {
       if (isLayerMaskDisabled(activeLayer)) {
         showToast?.(t('Layer mask is disabled'));
         return false;
       }
-      if (!activeLayer || (layers ? isLayerEffectivelyLocked(layers, activeLayer.id) : activeLayer.locked)) {
-        showToast?.(t('Active layer is locked'));
-        return false;
-      }
-      if (!isLayerEffectivelyVisible(activeLayer)) {
+      if (!activeLayer || !isLayerEffectivelyVisible(activeLayer)) {
         showToast?.(t('Active layer is hidden'));
         return false;
       }
@@ -217,7 +222,6 @@ export function useGradientTool({
     if (
       !activeLayer ||
       activeLayer.type !== 'raster' ||
-      (layers ? isLayerEffectivelyLocked(layers, activeLayer.id) : activeLayer.locked) ||
       !isLayerEffectivelyVisible(activeLayer)
     ) {
       showToast?.(t('Select an unlocked, visible raster layer to apply gradients'));
@@ -225,7 +229,7 @@ export function useGradientTool({
     }
     // Collab: viewers and layers reserved by another participant are read-only.
     return guardCollabEdit(activeLayer.id);
-  }, [activeLayer, isLayerEffectivelyVisible, isTargetMaskActive, layers, showToast]);
+  }, [activeLayer, activeLayerId, isLayerEffectivelyVisible, isTargetMaskActive, layers, showToast]);
 
   const handleInitGradientMesh = useCallback(() => {
     if (!canPaintActiveLayer()) return;

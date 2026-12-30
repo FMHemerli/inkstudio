@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Download, X } from 'lucide-react';
+import { Download, X } from '../icons';
 import { isImeComposing, useI18n } from '../i18n';
 import { loadCustomBrushes } from '../utils/brushStorage';
 import { importFontItems, listFontItems, type FontImportReport, type FontItem } from '../utils/clipStudioFonts';
@@ -461,7 +461,7 @@ export const ClipStudioImportModal: React.FC<{ onClose: () => void }> = ({ onClo
         data-testid="clip-studio-import-modal"
         className="w-full max-w-[520px] max-h-[85vh] bg-ui-panel border border-ui-default rounded-ui-lg shadow-ui-popover flex flex-col overflow-hidden text-xs text-ui-primary outline-none"
       >
-        <div className="h-10 px-4 bg-ui-header border-b border-ui-subtle flex items-center justify-between gap-2 shrink-0">
+        <div data-title-bar="true" className="h-10 px-4 bg-ui-header border-b border-ui-subtle flex items-center justify-between gap-2 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Download className="w-3.5 h-3.5 text-ui-accent shrink-0" aria-hidden="true" />
             <h2 id={titleId} className="text-xs font-medium truncate">

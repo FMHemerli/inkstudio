@@ -5,7 +5,7 @@
 //!   tablet ring via `tablet_input`, `backend = 1`.
 //! - Mouse, wheel, Space/modifier + drag, middle drag, touchpad scroll and pinch: the nav ring.
 //! - Touchscreen: left to WebKit, so the frontend's touch settings, gestures and palm rejection
-//!   apply; the DOM forwards it with `backend = 4` (`tablet_input`). WebKit never sees the pen
+//!   apply (`webkitTouchPointers.ts` turns its touch events into pointer events); the DOM forwards it with `backend = 4` (`tablet_input`). WebKit never sees the pen
 //!   as a pen, so `EVENT_PEN_ACTIVITY` tells palm rejection where it is.
 //!
 //! An event goes to WebKit (`Proceed`) unless the engine takes it over (`Stop`): a stroke or a
@@ -353,7 +353,8 @@ impl InputState {
             return if self.pen_down && crate::tablet_input::is_stylus_in_contact() {
                 Outcome::stop()
             } else {
-                Outcome::proceed()
+                // WebKit reports this as a mouse button: tell the page that it is the pen.
+                Outcome::proceed().with_pen((press && !self.pen_down).then_some(PenActivity::Hover))
             };
         }
         if press {
@@ -544,7 +545,7 @@ impl InputState {
             };
             self.end_mouse_draw(ts);
             self.nav_button = NavButton::Middle;
-            self.nav.push(NativeNavEvent::GestureStart { gesture, phys_x: phys.0, phys_y: phys.1, timestamp_ms: ts });
+            self.nav.push(NativeNavEvent::GestureStart { gesture, phys_x: phys.0, phys_y: phys.1, zoom_out_on_click: alt, timestamp_ms: ts });
             return Outcome::captured_press(phys);
         }
         if !ht.try_is_unoccluded_canvas_point(phys.0, phys.1) {
@@ -559,7 +560,13 @@ impl InputState {
             if ht.try_should_capture_native_nav(phys.0, phys.1) {
                 self.end_mouse_draw(ts);
                 self.nav_button = NavButton::Left;
-                self.nav.push(NativeNavEvent::GestureStart { gesture, phys_x: phys.0, phys_y: phys.1, timestamp_ms: ts });
+                self.nav.push(NativeNavEvent::GestureStart {
+                    gesture,
+                    phys_x: phys.0,
+                    phys_y: phys.1,
+                    zoom_out_on_click: alt && self.space_held,
+                    timestamp_ms: ts,
+                });
                 return Outcome::captured_press(phys);
             }
         }
@@ -657,6 +664,7 @@ impl InputState {
                 gesture: NativeNavGesture::Pan,
                 phys_x: phys.0,
                 phys_y: phys.1,
+                zoom_out_on_click: false,
                 timestamp_ms: ts,
             });
             let scale = self.webview.scale_factor();

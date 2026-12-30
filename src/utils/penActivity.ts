@@ -9,6 +9,12 @@
 
 export const EVENT_PEN_ACTIVITY = 'native-engine://pen-activity';
 
+/** Windows only: the pen hovers through WinTab, where the page sees nothing but a mouse. */
+export const EVENT_PEN_HOVER = 'native-engine://pen-hover';
+
+/** A mouse click this soon after the last sign of the pen is one of its side buttons. */
+export const PEN_SIDE_BUTTON_WINDOW_MS = 1500;
+
 /** Touches this soon after the pen lifts are still the hand that was drawing. */
 export const TOUCH_NAV_PEN_LIFT_DEBOUNCE_MS = 120;
 
@@ -26,6 +32,9 @@ const state: PenActivityState = {
   inContact: false,
   lastContactEndMs: -Infinity,
 };
+
+/** Kept apart from `state`, so that it has no say in palm rejection. */
+let lastHoverMs = -Infinity;
 
 const contactStartListeners = new Set<(source: PenActivitySource) => void>();
 
@@ -59,6 +68,19 @@ export function resetPenActivity(): void {
   state.lastActivityMs = -Infinity;
   state.inContact = false;
   state.lastContactEndMs = -Infinity;
+  lastHoverMs = -Infinity;
+}
+
+export function notePenHover(): void {
+  lastHoverMs = nowPerfMs();
+}
+
+/** `true` while the pen is in use, so that a mouse button can only come from the pen itself. */
+export function isPenNearby(nowMs: number = nowPerfMs()): boolean {
+  return (
+    state.inContact ||
+    nowMs - Math.max(state.lastActivityMs, lastHoverMs) <= PEN_SIDE_BUTTON_WINDOW_MS
+  );
 }
 
 /** Runs `listener` each time the pen tip touches down; returns the unsubscribe function. */
@@ -81,19 +103,30 @@ export function isPenBlockingTouchGestures(nowMs: number = nowPerfMs()): boolean
 
 /** Subscribes to the Rust event; returns the unsubscribe function. */
 export function installNativePenActivityBridge(): () => void {
+  return listenNative<PenActivityPhase>(EVENT_PEN_ACTIVITY, (phase) =>
+    notePenActivity(phase, 'native')
+  );
+}
+
+/** The same for `EVENT_PEN_HOVER`. */
+export function installNativePenHoverBridge(): () => void {
+  return listenNative<unknown>(EVENT_PEN_HOVER, notePenHover);
+}
+
+function listenNative<T>(name: string, handle: (payload: T) => void): () => void {
   let disposed = false;
   let unlisten: (() => void) | null = null;
   void import('@tauri-apps/api/event')
     .then(({ listen }) =>
-      listen<PenActivityPhase>(EVENT_PEN_ACTIVITY, (event) => {
-        if (!disposed) notePenActivity(event.payload, 'native');
+      listen<T>(name, (event) => {
+        if (!disposed) handle(event.payload);
       })
     )
     .then((fn) => {
       if (disposed) fn();
       else unlisten = fn;
     })
-    .catch((err) => console.warn('Native pen activity bridge unavailable:', err));
+    .catch((err) => console.warn(`Native pen bridge unavailable (${name}):`, err));
   return () => {
     disposed = true;
     unlisten?.();

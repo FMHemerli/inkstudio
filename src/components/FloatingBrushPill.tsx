@@ -401,6 +401,7 @@ export const FloatingBrushPill: React.FC<FloatingBrushPillProps> = React.memo(({
               />
             </div>
             <div
+              data-slider-thumb="vertical"
               className={`absolute left-1/2 -translate-x-1/2 w-[10px] h-[10px] rounded-full bg-ui-accent border border-ui-panel pointer-events-none ${
                 activeDrag === 'size'
                   ? 'ring-2 ring-ui-focus/45'
@@ -518,6 +519,7 @@ export const FloatingBrushPill: React.FC<FloatingBrushPillProps> = React.memo(({
               />
             </div>
             <div
+              data-slider-thumb="vertical"
               className={`absolute left-1/2 -translate-x-1/2 w-[10px] h-[10px] rounded-full bg-ui-accent border border-ui-panel pointer-events-none ${
                 activeDrag === 'opacity'
                   ? 'ring-2 ring-ui-focus/45'

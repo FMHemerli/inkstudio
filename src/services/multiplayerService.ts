@@ -749,7 +749,8 @@ function peekTileDeltaHeader(
   };
 }
 
-const TOOL_TYPES_LIST: ToolType[] = [
+/** Tools travel as their index in this list, also to older versions: add new ones only at the end. */
+export const TOOL_TYPES_LIST: ToolType[] = [
   'brush',
   'eraser',
   'pipette',
@@ -771,6 +772,7 @@ const TOOL_TYPES_LIST: ToolType[] = [
   'retouch',
   'pen',
   'decoration',
+  'move',
 ];
 
 export const DEEP_LINK_SCHEME = 'inkstudio:';

@@ -9,6 +9,7 @@ import {
   PaintRoller,
   Type,
   Frame,
+  Move,
   Scaling,
   Pipette,
   MousePointer2,
@@ -19,7 +20,7 @@ import {
   Feather,
   Box,
   Sparkles,
-} from 'lucide-react';
+} from '../icons';
 import { ToolType, isSelectionTool } from '../types/editor';
 import { FINGER_ASSIGNABLE_TOOLS } from '../types/touch';
 import { LiquifyIcon } from './LiquifyIcon';
@@ -112,6 +113,7 @@ export const ToolStrip: React.FC<ToolStripProps> = React.memo(
         icon: <Droplets className="w-3.5 h-3.5" />,
         dividerAfter: true,
       },
+      { id: 'move', label: t('Move (V)'), icon: <Move className="w-3.5 h-3.5" /> },
       {
         id: 'transform',
         label: t('Transform (Ctrl+T)'),
@@ -174,6 +176,7 @@ export const ToolStrip: React.FC<ToolStripProps> = React.memo(
                 <button
                   type="button"
                   data-testid={`toolstrip-${item.testId ?? item.id}-btn`}
+                  aria-pressed={isActive}
                   data-finger-tool={isFingerAssigned ? 'true' : undefined}
                   onPointerDown={(e) => {
                     lastPointerTypeRef.current = e.pointerType || 'mouse';
@@ -232,6 +235,7 @@ export const ToolStrip: React.FC<ToolStripProps> = React.memo(
             }}
             title={t('Straight Ruler (R)')}
             data-testid="toolstrip-straight-ruler-btn"
+            aria-pressed={straightRulerEnabled && hasOpenDocument}
             className={`relative w-8 h-7 rounded-ui-sm flex items-center justify-center transition-colors ${
               !hasOpenDocument
                 ? 'text-ui-disabled opacity-40 cursor-not-allowed'

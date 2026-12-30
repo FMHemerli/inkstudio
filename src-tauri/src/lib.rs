@@ -1,3 +1,4 @@
+mod camera_permission;
 mod clip_writer;
 pub mod clip_parser;
 mod csp_fonts;
@@ -190,8 +191,8 @@ fn legacy_sanitize_id(raw: &str) -> String {
 
 const ALLOWED_DOCUMENT_EXTS: &[&str] = &[
     "ink", "inkb", "psd", "psb", "clip", "csp", "lip", "sut", "sutg", "png", "jpg", "jpeg", "webp",
-    "bmp", "gif", "svg", "avif", "ico", "tif", "tiff", "glb", "gltf", "obj", "cls", "json", "inkproj",
-    "cmc", "sora", // .sora: read-only legacy migrator
+    "bmp", "gif", "svg", "avif", "ico", "tif", "tiff", "glb", "gltf", "obj", "fbx", "cls", "json",
+    "inkproj", "cmc", "sora", // .sora: read-only legacy migrator
 ];
 
 const DIRECT_SAVE_ALLOWED_EXTS: &[&str] =
@@ -1002,6 +1003,24 @@ async fn project_page_previews(
     run_project_op(&app, &path, move |p| project::page_previews(p, &ids)).await
 }
 
+/// One page for the reading mode, as a JPEG file.
+#[tauri::command]
+async fn project_read_page(
+    app: tauri::AppHandle,
+    path: String,
+    id: String,
+    doc_id: Option<String>,
+    width: u32,
+) -> Result<tauri::ipc::Response, String> {
+    native_engine::wait_for_init().await;
+    let width = width.clamp(64, 8192);
+    run_project_op(&app, &path, move |p| {
+        project_export::render_for_reading(p, &id, doc_id.as_deref(), width)
+    })
+    .await
+    .map(tauri::ipc::Response::new)
+}
+
 #[tauri::command]
 fn take_pending_open_files() -> Vec<String> {
     file_open::mark_frontend_ready_and_take_pending()
@@ -1580,6 +1599,15 @@ fn native_engine_is_stroke_active() -> bool {
     native_engine::is_stroke_active()
 }
 
+/// Scale WebKitGTK puts on the page by itself, from the system's font DPI. Always 1 elsewhere.
+#[tauri::command]
+fn native_engine_get_page_scale() -> f64 {
+    #[cfg(target_os = "linux")]
+    return native_engine::page_scale();
+    #[cfg(not(target_os = "linux"))]
+    1.0
+}
+
 #[tauri::command]
 fn native_engine_set_viewport(
     x_px: i32,
@@ -1771,6 +1799,17 @@ async fn native_flush_active_stroke(commit: Option<bool>) -> Result<(), String> 
     })
     .await
     .map_err(|e| format!("Stroke barrier worker failed: {e}"))
+}
+
+#[tauri::command]
+fn native_set_quick_shape_enabled(enabled: bool) {
+    native_engine::set_quick_shape_enabled(enabled);
+}
+
+/// Not async: the shapes of one drag must reach the engine in order.
+#[tauri::command]
+fn native_quick_shape_apply(id: u32, points: Vec<[f64; 3]>) {
+    native_engine::quick_shape_apply(id, points);
 }
 
 #[tauri::command]
@@ -3710,6 +3749,7 @@ pub fn run() {
                                 use windows_core::Interface;
                                 unsafe {
                                     if let Ok(core) = webview.controller().CoreWebView2() {
+                                        camera_permission::allow_camera(&core);
                                         if let Ok(settings) = core.Settings() {
                                             if let Ok(settings3) =
                                                 settings.cast::<ICoreWebView2Settings3>()
@@ -3880,6 +3920,7 @@ pub fn run() {
             project_remove_pages,
             project_reorder_pages,
             project_page_previews,
+            project_read_page,
             project_export,
             project_export_cancel,
             take_pending_open_files,
@@ -3924,6 +3965,7 @@ pub fn run() {
             native_engine_get_status,
             native_engine_retry_gpu,
             native_engine_is_stroke_active,
+            native_engine_get_page_scale,
             native_engine_set_viewport,
             native_engine_set_occluded_rects,
             native_engine_set_document,
@@ -3945,6 +3987,8 @@ pub fn run() {
             native_engine_set_pressure_curve,
             native_engine_set_rulers,
             native_flush_active_stroke,
+            native_set_quick_shape_enabled,
+            native_quick_shape_apply,
             native_set_symmetry_ruler,
             native_set_stabilizer_mode,
             native_set_cursor_pro_options,

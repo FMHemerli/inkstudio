@@ -7,7 +7,7 @@ use crate::project::{
     export_pages, is_regular_file, ExportPage, ExportPages, NumberEdge, PrintGuides, Side,
     MM_PER_INCH,
 };
-use crate::{file_open::normalize_display_path, native_engine, wic_codec};
+use crate::{file_open::normalize_display_path, native_docs, native_engine, wic_codec};
 use flate2::{write::ZlibEncoder, Compression};
 use ink_engine::{
     io::parse_ink_document, tiles::RectI32, CanvasColorMode, CanvasDimensions, Document,
@@ -235,6 +235,90 @@ fn export(
         return Ok(None);
     }
     output.finish(target).map(Some)
+}
+
+// ---------------------------------------------------------------------------
+// Reading mode
+// ---------------------------------------------------------------------------
+
+/// JPEG quality of the pages in reading mode.
+const READER_QUALITY: f32 = 0.92;
+
+/// A page as the reader of the finished book sees it: cut to the trim size, at most `width` pixels
+/// wide, as a JPEG file. `open_id` is the open document of the page, which may have unsaved changes.
+pub fn render_for_reading(
+    project_path: &Path,
+    id: &str,
+    open_id: Option<&str>,
+    width: u32,
+) -> Result<Vec<u8>, String> {
+    let ExportPages { guides, pages, .. } = export_pages(project_path, &[id.to_string()])?;
+    let page = pages.first().ok_or("The page was not found")?;
+    let area = |doc: &Document| {
+        if has_alternating_layers(doc) {
+            return Err("The page is animated".to_string());
+        }
+        let crop = if guides.is_some() { Crop::Trim } else { Crop::Paper };
+        crop_rect(&doc.dimensions, page.spread, guides.as_ref(), crop)
+    };
+    let options = |region: RectI32| FlattenOptions {
+        max_dim: Some(render_size(&region, width)),
+        ..page_options(region)
+    };
+
+    let open_area = open_id.and_then(|open_id| {
+        let docs = native_docs::documents_handle();
+        let docs = docs.read();
+        docs.get_document(open_id).map(&area)
+    });
+    let image = match open_area {
+        Some(region) => native_engine::render_document_flattened(
+            open_id.map(str::to_string),
+            options(region?),
+        )?,
+        None => {
+            let bytes =
+                std::fs::read(&page.path).map_err(|e| format!("Failed to read the file: {e}"))?;
+            // Its own id keeps the page apart from an open document in the GPU caches.
+            let doc = parse_ink_document(&bytes, format!("project-reader-{id}"), "page", 1)?;
+            drop(bytes);
+            let region = area(&doc)?;
+            native_engine::render_snapshot_flattened(Arc::new(doc), options(region))?
+        }
+    };
+    let (w, h, rgba) = if image.0 >= width.saturating_mul(2) { halve(&image) } else { image };
+    wic_codec::encode_image_rgba8(w, h, &rgba, "jpg", READER_QUALITY)
+}
+
+/// Longer side to render an area at. Twice the wanted width when the page has that many pixels:
+/// averaged down, small lettering and screentones stay cleaner than drawn at the final size.
+fn render_size(area: &RectI32, width: u32) -> u32 {
+    let width = width.max(1);
+    let target = if area.width >= width * 2 { width * 2 } else { width.min(area.width) };
+    let height = (target as f64 * area.height as f64 / area.width as f64).round() as u32;
+    target.max(height).max(1)
+}
+
+/// Half the size, each pixel the average of four. The input is opaque.
+fn halve((w, h, rgba): &(u32, u32, Vec<u8>)) -> (u32, u32, Vec<u8>) {
+    let (out_w, out_h) = ((w / 2).max(1), (h / 2).max(1));
+    let row = *w as usize * 4;
+    let mut out = Vec::with_capacity(out_w as usize * out_h as usize * 4);
+    for y in 0..out_h as usize {
+        let top = &rgba[y * 2 * row..][..row];
+        let bottom = &rgba[(y * 2 + 1).min(*h as usize - 1) * row..][..row];
+        for x in 0..out_w as usize {
+            let right = (x * 2 + 1).min(*w as usize - 1) * 4;
+            for c in 0..4 {
+                let sum = [top[x * 8 + c], top[right + c], bottom[x * 8 + c], bottom[right + c]]
+                    .iter()
+                    .map(|v| *v as u32)
+                    .sum::<u32>();
+                out.push(((sum + 2) / 4) as u8);
+            }
+        }
+    }
+    (out_w, out_h, out)
 }
 
 /// Rectangle of a size in millimetres centered on the page, cut to whole pixels of the page. In a
@@ -814,6 +898,7 @@ mod tests {
             bleed_mm: 2.54,
             inner_width_mm: 10.0,
             inner_height_mm: 10.0,
+            safety: None,
         };
         let dims = CanvasDimensions { width: 200, height: 300, dpi: 100 };
         let crop = |c| crop_rect(&dims, false, Some(&guides), c).unwrap();
@@ -833,6 +918,21 @@ mod tests {
         assert_eq!(crop(Crop::Paper), RectI32::new(0, 0, 400, 300));
         assert_eq!(crop(Crop::Bleed), RectI32::new(40, 40, 320, 220));
         assert_eq!(crop(Crop::Trim), RectI32::new(50, 50, 300, 200));
+    }
+
+    #[test]
+    fn reading_pages_are_rendered_large_and_averaged_down() {
+        let area = |w, h| RectI32::new(5, 5, w, h);
+        assert_eq!(render_size(&area(4000, 6000), 1000), 3000);
+        assert_eq!(render_size(&area(1500, 3000), 1000), 2000);
+        // Never larger than the page
+        assert_eq!(render_size(&area(600, 900), 1000), 900);
+        assert_eq!(render_size(&area(800, 400), 1000), 800);
+
+        let gray = |v: u8| [v, v, v, 255];
+        let rgba = [gray(0), gray(100), gray(9), gray(200), gray(100), gray(9)].concat();
+        assert_eq!(halve(&(3, 2, rgba)), (1, 1, gray(100).to_vec()));
+        assert_eq!(halve(&(1, 1, gray(7).to_vec())), (1, 1, gray(7).to_vec()));
     }
 
     #[test]
@@ -958,6 +1058,7 @@ mod tests {
             bleed_mm: 0.0,
             inner_width_mm: 10.0,
             inner_height_mm: 10.0,
+            safety: None,
         };
         // Trim size 200 x 300 px, 50 px inside the paper
         let dims = CanvasDimensions { width: 300, height: 400, dpi: 100 };

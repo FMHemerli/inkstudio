@@ -34,7 +34,8 @@ import {
   Lock,
   Unlock,
   Hand,
-} from 'lucide-react';
+} from '../icons';
+import { packIcon } from '../icons/PackIcon';
 import {
   BUILT_IN_WORKSPACE_PRESET_IDS,
   COMMAND_CATALOG,
@@ -60,10 +61,8 @@ import {
 } from '../utils/symmetryRuler';
 import { isImeComposing, t as translate, useI18n } from '../i18n';
 
-export const SymmetryIcon: React.FC<{ className?: string }> = ({
-  className = 'w-3.5 h-3.5 shrink-0',
-}) => (
-  <svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
+const SymmetryLine: React.FC<{ className?: string }> = ({ className }) => (
+  <svg viewBox="0 0 16 16" fill="none" className={`ui-icon ${className}`} aria-hidden="true">
     <path
       d="M8 2v2M8 6.5v3M8 12v2"
       stroke="currentColor"
@@ -86,6 +85,12 @@ export const SymmetryIcon: React.FC<{ className?: string }> = ({
     />
   </svg>
 );
+
+const SymmetryPacked = packIcon('Symmetry', SymmetryLine);
+
+export const SymmetryIcon: React.FC<{ className?: string }> = ({
+  className = 'w-3.5 h-3.5 shrink-0',
+}) => <SymmetryPacked className={className} />;
 
 export async function toggleAppFullscreen(): Promise<void> {
   try {
@@ -871,6 +876,7 @@ export const CommandBar: React.FC<CommandBarProps> = React.memo(({
                     data-testid="workspace-save-confirm-btn"
                     disabled={!saveNameDraft.trim()}
                     onClick={handleCommitSaveWorkspace}
+                    data-raised="true"
                     className="h-6 px-2 rounded-ui-xs bg-ui-control-active hover:bg-ui-control-hover border border-ui-accent-border text-[10px] font-medium text-ui-primary disabled:opacity-40 cursor-pointer shrink-0"
                   >
                     {t('Save')}

@@ -3,6 +3,7 @@ import type { LayerItem } from '../../types/editor';
 import {
   buildCelVisibilityOverrides,
   createDefaultAnimationTimeline,
+  getFrameForNewCel,
   isActiveLayerHiddenOnEmptyFrame,
   sanitizeLoadedAnimationTimeline,
 } from '../animationEngine';
@@ -50,6 +51,16 @@ describe('rows of cels', () => {
 
     expect(buildCelVisibilityOverrides(both, 0)).toEqual({ a: true, b: false, c: true });
     expect(isActiveLayerHiddenOnEmptyFrame({ ...both, currentFrame: 1 }, 'a', [])).toBe(true);
+  });
+
+  it('lets the first stroke on a new row make its cel', () => {
+    const { layers, timeline, activeLayerId } = start();
+    expect(layers.find((l) => l.id === activeLayerId)?.type).toBe('folder');
+    expect(getFrameForNewCel(timeline, layers, activeLayerId)).toBe(0);
+
+    const drawn = { ...timeline, cels: { 0: 'c' } };
+    expect(getFrameForNewCel(drawn, [layer('c'), ...layers], 'c')).toBeNull();
+    expect(getFrameForNewCel({ ...timeline, isPlaying: true }, layers, activeLayerId)).toBeNull();
   });
 
   it('selects a row without changing any cels, and keeps rows through saving', () => {

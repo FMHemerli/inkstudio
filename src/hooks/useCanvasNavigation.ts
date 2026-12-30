@@ -7,6 +7,7 @@ import {
   resolveHeldKeyModifierAction,
 } from '../utils/shortcutManager';
 import { dispatchActionToast } from '../utils/nativeEngineBridge';
+import { getHeldCanvasAction, useHeldCanvasAction } from '../utils/heldCanvasAction';
 import { t } from '../i18n';
 import { isWorkspaceInteractionActive } from '../utils/workspacePointerGuard';
 import { recoveryService } from '../services/recoveryService';
@@ -90,6 +91,16 @@ export const ZOOM_PRESETS = [
   24.0,
   32.0,
 ];
+
+/** The next zoom level above or below `zoom` in `ZOOM_PRESETS`. */
+export function stepZoom(zoom: number, zoomOut: boolean): number {
+  return zoomOut
+    ? (ZOOM_PRESETS.filter((p) => p < zoom * 0.99).pop() ?? MIN_ZOOM)
+    : (ZOOM_PRESETS.find((p) => p > zoom * 1.01) ?? MAX_ZOOM);
+}
+
+/** How far the pointer may move before a zoom click becomes a drag. */
+export const ZOOM_CLICK_SLOP_PX = 5;
 
 export const ROTATE_CURSOR_SVG = `data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none"><path d="M16 5 A11 11 0 0 1 27 16 A11 11 0 0 1 24.5 22.5" stroke="%23ffffff" stroke-width="3.5" stroke-linecap="round"/><path d="M16 5 A11 11 0 0 1 27 16 A11 11 0 0 1 24.5 22.5" stroke="%231a1a1a" stroke-width="2" stroke-linecap="round"/><polygon points="25.5,18 28.5,24 22,24" fill="%231a1a1a" stroke="%23ffffff" stroke-width="1.5"/><path d="M16 27 A11 11 0 0 1 5 16 A11 11 0 0 1 7.5 9.5" stroke="%23ffffff" stroke-width="3.5" stroke-linecap="round"/><path d="M16 27 A11 11 0 0 1 5 16 A11 11 0 0 1 7.5 9.5" stroke="%231a1a1a" stroke-width="2" stroke-linecap="round"/><polygon points="6.5,14 3.5,8 10,8" fill="%231a1a1a" stroke="%23ffffff" stroke-width="1.5"/><circle cx="16" cy="16" r="2" fill="%231a1a1a" stroke="%23ffffff" stroke-width="1.5"/></svg>`;
 export const ROTATE_CURSOR_CSS = `url('${ROTATE_CURSOR_SVG}') 16 16, crosshair`;
@@ -1764,23 +1775,11 @@ export function useCanvasNavigation({
   );
 
   const zoomIn = useCallback(() => {
-    const current = zoomRef.current;
-    let target = ZOOM_PRESETS.find((p) => p > current * 1.01);
-    if (!target) target = MAX_ZOOM;
-    zoomToViewportCenter(target);
+    zoomToViewportCenter(stepZoom(zoomRef.current, false));
   }, [zoomToViewportCenter]);
 
   const zoomOut = useCallback(() => {
-    const current = zoomRef.current;
-    let target: number | undefined;
-    for (let i = ZOOM_PRESETS.length - 1; i >= 0; i--) {
-      if (ZOOM_PRESETS[i] < current * 0.99) {
-        target = ZOOM_PRESETS[i];
-        break;
-      }
-    }
-    if (!target) target = MIN_ZOOM;
-    zoomToViewportCenter(target);
+    zoomToViewportCenter(stepZoom(zoomRef.current, true));
   }, [zoomToViewportCenter]);
 
   const resetZoomTo100 = useCallback(() => {
@@ -2165,6 +2164,11 @@ export function useCanvasNavigation({
 
       const activePointerId = typeof e.pointerId === 'number' ? e.pointerId : null;
       const isTouchDrag = e.pointerType === 'touch';
+      // Until the pointer leaves the slop this is a click, and a click steps the zoom.
+      let isClick = !isTouchDrag;
+      // Alt zooms out, unless it is part of the keys that started the zoom.
+      const zoomOutOnClick =
+        e.altKey && (isSpaceDownRef.current || e.button !== 0 || getHeldCanvasAction() !== 'none');
       const captureTarget =
         ((e as React.PointerEvent).currentTarget as HTMLElement | null) ?? viewport;
       if (activePointerId !== null) {
@@ -2174,6 +2178,20 @@ export function useCanvasNavigation({
           // Ignore synthetic pointer capture errors
         }
       }
+
+      const zoomAtAnchor = (nextZoom: number) => {
+        const { anchorX, anchorY, startZoom, startPan } = zoomDragStartRef.current;
+        const ratio = nextZoom / startZoom;
+        zoomRef.current = nextZoom;
+        panRef.current = clampPan(
+          {
+            x: anchorX - (anchorX - startPan.x) * ratio,
+            y: anchorY - (anchorY - startPan.y) * ratio,
+          },
+          nextZoom,
+          rotationRef.current
+        );
+      };
 
       const teardown = () => {
         window.removeEventListener('pointermove', handleWindowPointerMove);
@@ -2222,18 +2240,17 @@ export function useCanvasNavigation({
           finishZoomDrag();
           return;
         }
-        const dx = ev.clientX - zoomDragStartRef.current.clientX;
-        const { anchorX, anchorY, startZoom, startPan } = zoomDragStartRef.current;
-        const nextZoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, startZoom * Math.exp(dx * 0.007)));
-        const ratio = nextZoom / startZoom;
-        zoomRef.current = nextZoom;
-        panRef.current = clampPan(
-          {
-            x: anchorX - (anchorX - startPan.x) * ratio,
-            y: anchorY - (anchorY - startPan.y) * ratio,
-          },
-          nextZoom,
-          rotationRef.current
+        const start = zoomDragStartRef.current;
+        if (isClick) {
+          const moved = Math.hypot(ev.clientX - start.clientX, ev.clientY - start.clientY);
+          if (moved < ZOOM_CLICK_SLOP_PX) return;
+          isClick = false;
+          // Count from here, or the zoom would jump by the slop.
+          start.clientX = ev.clientX;
+        }
+        const dx = ev.clientX - start.clientX;
+        zoomAtAnchor(
+          Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, start.startZoom * Math.exp(dx * 0.007)))
         );
         scheduleCameraBroadcast();
       };
@@ -2246,6 +2263,9 @@ export function useCanvasNavigation({
           (isTouchDrag || typeof ev.buttons !== 'number' || ev.buttons !== 0)
         ) {
           return;
+        }
+        if (isClick && ev.type === 'pointerup' && isZoomDraggingRef.current) {
+          zoomAtAnchor(stepZoom(zoomDragStartRef.current.startZoom, zoomOutOnClick));
         }
         finishZoomDrag();
       };
@@ -3081,6 +3101,8 @@ export function useCanvasNavigation({
     ]
   );
 
+  // Read inside the call below, subscribed here so that it is read again
+  useHeldCanvasAction();
   const activeHeldModifierAction = resolveHeldKeyModifierAction(
     { ctrl: isCtrlDown, shift: isShiftDown, alt: isAltDown, space: isSpaceDown },
     useUiStore.getState().appSettings.modifierKeys

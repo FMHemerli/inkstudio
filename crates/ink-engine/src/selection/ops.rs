@@ -251,7 +251,7 @@ pub fn build_reference_rgba8(
     let rect = RectI32::new(0, 0, w, h);
 
     match refer_mode {
-        WandReferMode::All => compositor_cpu::composite_document_full_rgba(doc, scratch),
+        WandReferMode::All => compositor_cpu::composite_shown_layers_rgba(doc, scratch),
         WandReferMode::Active => {
             if let Some(aid) = doc.active_layer_id.as_deref() {
                 if let Some(layer) = doc.layer(aid) {
@@ -267,7 +267,7 @@ pub fn build_reference_rgba8(
                 .filter(|l| {
                     l.meta.is_reference.unwrap_or(false)
                         && l.meta.layer_type.has_tiles()
-                        && doc.is_layer_effectively_visible(&l.meta.id)
+                        && doc.is_layer_shown(&l.meta.id)
                 })
                 .map(|l| l.meta.id.as_str())
                 .collect();
@@ -643,10 +643,16 @@ pub fn clear_selection_pixels(
     }
 
     let mask = sel.read_rect(rect);
+    if doc.is_layer_effectively_locked(layer_id) {
+        return Ok(SelectionFillResult {
+            modified: false,
+            dirty_rect: RectI32::empty(),
+        });
+    }
     let node = doc
         .layer_mut(layer_id)
         .ok_or_else(|| format!("Layer not found: {layer_id}"))?;
-    if node.meta.locked || !node.meta.layer_type.has_tiles() {
+    if !node.meta.layer_type.has_tiles() {
         return Ok(SelectionFillResult {
             modified: false,
             dirty_rect: RectI32::empty(),
@@ -708,10 +714,16 @@ pub fn clear_outside_selection(
         });
     };
     let doc_rect = RectI32::new(0, 0, doc.dimensions.width, doc.dimensions.height);
+    if doc.is_layer_effectively_locked(layer_id) {
+        return Ok(SelectionFillResult {
+            modified: false,
+            dirty_rect: RectI32::empty(),
+        });
+    }
     let node = doc
         .layer_mut(layer_id)
         .ok_or_else(|| format!("Layer not found: {layer_id}"))?;
-    if node.meta.locked || !node.meta.layer_type.has_tiles() || node.grid.tiles.is_empty() {
+    if !node.meta.layer_type.has_tiles() || node.grid.tiles.is_empty() {
         return Ok(SelectionFillResult {
             modified: false,
             dirty_rect: RectI32::empty(),
@@ -793,7 +805,7 @@ pub fn fill_selection_color(
         .as_ref()
         .map(|s| s.bounds.intersect(doc_rect))
         .unwrap_or(doc_rect);
-    if target_rect.is_empty() {
+    if target_rect.is_empty() || doc.is_layer_effectively_locked(layer_id) {
         return Ok(SelectionFillResult {
             modified: false,
             dirty_rect: RectI32::empty(),
@@ -803,7 +815,7 @@ pub fn fill_selection_color(
     let node = doc
         .layer_mut(layer_id)
         .ok_or_else(|| format!("Layer not found: {layer_id}"))?;
-    if node.meta.locked || !node.meta.layer_type.has_tiles() {
+    if !node.meta.layer_type.has_tiles() {
         return Ok(SelectionFillResult {
             modified: false,
             dirty_rect: RectI32::empty(),
@@ -926,13 +938,13 @@ pub fn fill_selection_mask(
         (MaskFillRegion::Outside, None) => return Ok(unmodified),
         _ => doc_rect,
     };
-    if doc.is_layer_effectively_locked(layer_id) {
+    if target_rect.is_empty() || doc.is_layer_effectively_locked(layer_id) {
         return Ok(unmodified);
     }
     let node = doc
         .layer_mut(layer_id)
         .ok_or_else(|| format!("Layer not found: {layer_id}"))?;
-    if target_rect.is_empty() || !node.grid.has_mask || node.is_mask_disabled() {
+    if !node.grid.has_mask || node.is_mask_disabled() {
         return Ok(unmodified);
     }
 
@@ -1053,7 +1065,7 @@ pub fn cut_selection(
     scratch: Option<&dyn ScratchBackend>,
 ) -> Result<Option<SelectionClipboard>, String> {
     if let Some(node) = doc.layer(layer_id) {
-        if node.meta.locked || !node.meta.layer_type.has_tiles() {
+        if doc.is_layer_effectively_locked(layer_id) || !node.meta.layer_type.has_tiles() {
             return Ok(None);
         }
     }
@@ -1080,15 +1092,10 @@ pub fn paste_selection(
     let before_active = doc.active_layer_id.clone();
 
     let name = format!("{} (Pasted)", clip.source_layer_name);
-    let insert_idx = doc
-        .active_layer_id
-        .as_deref()
-        .and_then(|aid| doc.layer_index(aid))
-        .unwrap_or(0);
+    let (parent_id, insert_idx) =
+        doc.resolve_unlocked_insertion_target(doc.active_layer_id.as_deref());
     let mut meta = LayerNodeMeta::new_raster(new_layer_id.clone(), name);
-    if let Some(active) = doc.active_layer() {
-        meta.parent_id = active.meta.parent_id.clone();
-    }
+    meta.parent_id = parent_id;
     doc.add_layer(meta, Some(insert_idx), true, false);
     let rect = RectI32::new(clip.x, clip.y, clip.width, clip.height);
     if let Some(node) = doc.layer_mut(&new_layer_id) {
@@ -1123,7 +1130,7 @@ pub fn move_selection_to_new_layer(
     scratch: Option<&dyn ScratchBackend>,
 ) -> Result<Option<String>, String> {
     if let Some(node) = doc.layer(src_layer_id) {
-        if node.meta.locked || !node.meta.layer_type.has_tiles() {
+        if doc.is_layer_effectively_locked(src_layer_id) || !node.meta.layer_type.has_tiles() {
             return Ok(None);
         }
     }
@@ -1208,7 +1215,7 @@ pub fn lift_floating_selection(
         return Ok(sel.snapshot_meta());
     }
     if let Some(node) = doc.layer(layer_id) {
-        if node.meta.locked || !node.meta.layer_type.has_tiles() {
+        if doc.is_layer_effectively_locked(layer_id) || !node.meta.layer_type.has_tiles() {
             return Ok(sel.snapshot_meta());
         }
     }

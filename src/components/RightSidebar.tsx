@@ -38,7 +38,8 @@ import {
   Ban,
   ArrowUpToLine,
   ArrowDownToLine,
-} from 'lucide-react';
+} from '../icons';
+import { packIcon } from '../icons/PackIcon';
 import {
   AdjustmentType,
   HistoryItemMeta,
@@ -56,8 +57,11 @@ import { ToneSettingsPanel } from './tone/ToneSettingsPanel';
 import { BLEND_MODES } from '../utils/canvasUtils';
 import {
   areDeleteTargetsBlockedByLock,
+  getEffectiveLockReason,
+  getLockToastMessage,
   isBackgroundLayerId,
   isLayerEffectivelyLocked,
+  isLayerProtectedFromDelete,
   isMaskEditTargetActive,
   normalizeLayerTreeOrder,
   resolveLayerDropTarget,
@@ -263,14 +267,14 @@ export interface RightSidebarProps {
   } | null;
 }
 
-const ClipToLayerIcon: React.FC<{ className?: string }> = ({ className = 'w-3 h-3' }) => (
-  <svg viewBox="0 0 16 16" fill="currentColor" className={className}>
+const ClipToLayerLine: React.FC<{ className?: string }> = ({ className }) => (
+  <svg viewBox="0 0 16 16" fill="currentColor" className={`ui-icon ${className}`}>
     <path d="M3 2v6a2 2 0 0 0 2 2h4.5v2.5L14 9l-4.5-3.5V8H5V2H3z" />
   </svg>
 );
 
 const ClipConnectorIcon: React.FC<{ className?: string }> = ({ className = 'w-3 h-3' }) => (
-  <svg viewBox="0 0 12 12" fill="none" className={className} aria-hidden="true">
+  <svg viewBox="0 0 12 12" fill="none" className={`ui-icon ${className}`} aria-hidden="true">
     <path
       d="M2.5 1.5V7.5H9.5M7.5 5.5L9.5 7.5L7.5 9.5"
       stroke="currentColor"
@@ -281,21 +285,35 @@ const ClipConnectorIcon: React.FC<{ className?: string }> = ({ className = 'w-3 
   </svg>
 );
 
-const LayerMaskIcon: React.FC<{ className?: string }> = ({ className = 'w-3 h-3' }) => (
-  <svg viewBox="0 0 16 16" fill="none" className={className} aria-hidden="true">
+const LayerMaskLine: React.FC<{ className?: string }> = ({ className }) => (
+  <svg viewBox="0 0 16 16" fill="none" className={`ui-icon ${className}`} aria-hidden="true">
     <rect x="2" y="2.5" width="12" height="11" rx="1.75" stroke="currentColor" strokeWidth="1.35" />
     <circle cx="8" cy="8" r="2.75" fill="currentColor" />
   </svg>
 );
 
-const AlphaLockIcon: React.FC<{ className?: string }> = ({ className = 'w-3 h-3' }) => (
-  <svg viewBox="0 0 16 16" className={className} fill="none">
+const AlphaLockLine: React.FC<{ className?: string }> = ({ className }) => (
+  <svg viewBox="0 0 16 16" className={`ui-icon ${className}`} fill="none">
     <rect x="1.5" y="1.5" width="13" height="13" rx="1.5" stroke="currentColor" strokeWidth="1.2" />
     <rect x="2.5" y="2.5" width="5.5" height="5.5" fill="currentColor" opacity="0.35" />
     <rect x="8" y="8" width="5.5" height="5.5" fill="currentColor" opacity="0.35" />
     <rect x="5.5" y="7.5" width="5" height="4.5" rx="1" fill="currentColor" />
     <path d="M6.5 7.5V6a1.5 1.5 0 0 1 3 0v1.5" stroke="currentColor" strokeWidth="1.2" />
   </svg>
+);
+
+const ClipToLayerPacked = packIcon('ClipLayer', ClipToLayerLine);
+const LayerMaskPacked = packIcon('LayerMask', LayerMaskLine);
+const AlphaLockPacked = packIcon('AlphaLock', AlphaLockLine);
+
+const ClipToLayerIcon: React.FC<{ className?: string }> = ({ className = 'w-3 h-3' }) => (
+  <ClipToLayerPacked className={className} />
+);
+const LayerMaskIcon: React.FC<{ className?: string }> = ({ className = 'w-3 h-3' }) => (
+  <LayerMaskPacked className={className} />
+);
+const AlphaLockIcon: React.FC<{ className?: string }> = ({ className = 'w-3 h-3' }) => (
+  <AlphaLockPacked className={className} />
 );
 
 const BLEND_MODE_LABELS = new Map<BlendMode, string>(
@@ -935,6 +953,15 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
         activeLayer.maskEnabled !== undefined ||
         activeLayer.maskThumbnailUrl)
   );
+  const activeLayerEffectivelyLocked = isLayerEffectivelyLocked(layers, activeLayer?.id);
+  const activeLayerLockReason = getEffectiveLockReason(layers, activeLayer?.id);
+  const activeLayerLockTooltip = activeLayerLockReason
+    ? getLockToastMessage(activeLayerLockReason)
+    : undefined;
+  const activeLayerInheritedLock = Boolean(
+    activeLayer && !activeLayer.locked && activeLayerEffectivelyLocked
+  );
+  const activeLayerProtectedFromFolderMerge = isLayerProtectedFromDelete(layers, activeLayer?.id);
   const activeLayerCanHaveMask = Boolean(activeLayer && !isFolderLikeLayer(activeLayer));
   const activeLayerCanHaveStyles = Boolean(
     activeLayer && !isFolderLikeLayer(activeLayer) && activeLayer.type !== 'adjustment'
@@ -959,6 +986,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
   };
 
   const startRename = (layer: LayerItem) => {
+    if (isLayerEffectivelyLocked(layers, layer.id)) return;
     setEditingLayerId(layer.id);
     setEditingName(layer.name);
   };
@@ -1333,13 +1361,13 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
       {(onAddLayerMask || onToggleLayerMask) && (
         <IconButton
           size="xs"
-          disabled={!activeLayerCanHaveMask}
+          disabled={!activeLayerCanHaveMask || (!activeLayerHasMask && activeLayerEffectivelyLocked)}
           active={Boolean(activeLayerHasMask && activeLayer?.maskEnabled !== false)}
           onClick={(e) => {
             if (!activeLayer) return;
             if (activeLayerHasMask) {
               onToggleLayerMask?.(activeLayer.id);
-            } else {
+            } else if (!activeLayerEffectivelyLocked) {
               onAddLayerMask?.(activeLayer.id, { invert: e.altKey });
             }
           }}
@@ -1348,7 +1376,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
               ? activeLayer?.maskEnabled === false
                 ? t('Enable Layer Mask')
                 : t('Toggle Layer Mask')
-              : t('Add Layer Mask (Alt+click to invert)')
+              : activeLayerEffectivelyLocked
+                ? activeLayerLockTooltip
+                : t('Add Layer Mask (Alt+click to invert)')
           }
           icon={<LayerMaskIcon className="w-3 h-3" />}
         />
@@ -1356,9 +1386,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
       {onOpenLayerStylesModal && (
         <IconButton
           size="xs"
-          disabled={!activeLayerCanHaveStyles}
+          disabled={!activeLayerCanHaveStyles || activeLayerEffectivelyLocked}
           onClick={() => activeLayer && onOpenLayerStylesModal(activeLayer.id)}
-          title={t('Layer Styles (fx)')}
+          title={activeLayerEffectivelyLocked ? activeLayerLockTooltip : t('Layer Styles (fx)')}
           label="fx"
           className="px-1 font-ui-mono"
         />
@@ -1371,7 +1401,13 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
             size="xs"
             active={Boolean(activeLayer.locked)}
             onClick={() => onToggleLock(activeLayer.id)}
-            title={activeLayer.locked ? t('Unlock Layer') : t('Lock Layer')}
+            title={
+              activeLayer.locked
+                ? t('Unlock Layer')
+                : activeLayerInheritedLock
+                  ? t('Lock Layer (locked by parent group)')
+                  : t('Lock Layer')
+            }
             icon={
               activeLayer.locked ? (
                 <Lock className="w-3 h-3" />
@@ -1383,32 +1419,36 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
           {activeLayer.id !== 'layer-bg' && (
             <IconButton
               size="xs"
+              disabled={activeLayerEffectivelyLocked}
               active={Boolean(activeLayer.clipped)}
               onClick={() => onToggleClipping?.(activeLayer.id)}
-              title={t('Clip to Layer Below')}
+              title={activeLayerEffectivelyLocked ? activeLayerLockTooltip : t('Clip to Layer Below')}
               icon={<ClipToLayerIcon />}
             />
           )}
           {activeLayerCanHaveMask && (
             <IconButton
               size="xs"
+              disabled={activeLayerEffectivelyLocked}
               active={Boolean(activeLayer.alphaLocked)}
               onClick={() => onToggleAlphaLock?.(activeLayer.id)}
-              title={t('Lock Transparent Pixels (Alpha Lock)')}
+              title={activeLayerEffectivelyLocked ? activeLayerLockTooltip : t('Lock Transparent Pixels (Alpha Lock)')}
               icon={<AlphaLockIcon />}
             />
           )}
           <IconButton
             size="xs"
+            disabled={activeLayerEffectivelyLocked}
             active={Boolean(activeLayer.isReference)}
             onClick={() => onToggleReferenceLayer?.(activeLayer.id)}
-            title={t('Reference Layer')}
+            title={activeLayerEffectivelyLocked ? activeLayerLockTooltip : t('Reference Layer')}
             icon={<Compass className="w-3 h-3" />}
           />
           {onSetLayerColorLabel && (
             <div ref={colorLabelPickerRef} className="relative">
               <IconButton
                 size="xs"
+                disabled={activeLayerEffectivelyLocked}
                 data-testid="active-layer-color-label-btn"
                 active={Boolean(activeLayerColorPreset) || isColorLabelPickerOpen}
                 onClick={() => {
@@ -1420,11 +1460,13 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                   }
                 }}
                 title={
-                  activeLayerColorPreset
-                    ? t('Layer Color Label: {name}', {
-                        name: td(activeLayerColorPreset.name),
-                      })
-                    : t('Set Layer Color Label')
+                  activeLayerEffectivelyLocked
+                    ? activeLayerLockTooltip
+                    : activeLayerColorPreset
+                      ? t('Layer Color Label: {name}', {
+                          name: td(activeLayerColorPreset.name),
+                        })
+                      : t('Set Layer Color Label')
                 }
                 icon={
                   activeLayerColorPreset ? (
@@ -1506,10 +1548,10 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
           {isFolderLikeLayer(activeLayer) && onMergeFolder && (
             <IconButton
               size="xs"
-              disabled={activeLayer.locked}
+              disabled={activeLayerProtectedFromFolderMerge}
               onClick={() => onMergeFolder(activeLayer.id)}
               title={
-                activeLayer.locked
+                activeLayerProtectedFromFolderMerge
                   ? t('Unlock folder to merge')
                   : t('Merge Folder into Single Layer')
               }
@@ -1519,10 +1561,10 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
           {isFolderLikeLayer(activeLayer) && onTransformLayer && (
             <IconButton
               size="xs"
-              disabled={activeLayer.locked}
+              disabled={activeLayerEffectivelyLocked}
               onClick={() => onTransformLayer()}
               title={
-                activeLayer.locked
+                activeLayerEffectivelyLocked
                   ? t('Unlock folder to transform')
                   : t('Transform Folder (Ctrl+T)')
               }
@@ -1849,12 +1891,19 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                                   closeBlendMenu(true);
                                 }
                               }}
-                              className={`w-[46%] min-w-0 h-[var(--ui-control-height)] bg-ui-input text-ui-primary border text-[11px] px-1.5 rounded-ui-sm cursor-pointer flex items-center justify-between gap-1 transition-colors ${
-                                blendMenuOpen
-                                  ? 'border-ui-accent-border bg-ui-control-active'
-                                  : 'border-ui-subtle hover:border-ui-default'
+                              className={`w-[46%] min-w-0 h-[var(--ui-control-height)] bg-ui-input text-ui-primary border text-[11px] px-1.5 rounded-ui-sm flex items-center justify-between gap-1 transition-colors ${
+                                activeLayerEffectivelyLocked
+                                  ? 'opacity-50 cursor-not-allowed border-ui-subtle'
+                                  : blendMenuOpen
+                                    ? 'cursor-pointer border-ui-accent-border bg-ui-control-active'
+                                    : 'cursor-pointer border-ui-subtle hover:border-ui-default'
                               }`}
-                              title={t('Blend Mode (Click for live preview · Scroll wheel to cycle)')}
+                              disabled={activeLayerEffectivelyLocked}
+                              title={
+                                activeLayerEffectivelyLocked
+                                  ? activeLayerLockTooltip
+                                  : t('Blend Mode (Click for live preview · Scroll wheel to cycle)')
+                              }
                             >
                               <span className="truncate">
                                 {tc('blendMode', currentBlendEntry.label)}
@@ -1957,6 +2006,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                         variant="opacity"
                         size="sm"
                         hideLabel
+                        disabled={activeLayerEffectivelyLocked}
                         min={0}
                         max={100}
                         step={1}
@@ -1964,9 +2014,13 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                         unit="%"
                         value={Math.round(activeLayer.opacity * 100)}
                         onChange={(v) => onSetOpacity(activeLayer.id, v / 100)}
-                        title={t('Layer Opacity: {percent}%', {
-                          percent: Math.round(activeLayer.opacity * 100),
-                        })}
+                        title={
+                          activeLayerEffectivelyLocked
+                            ? activeLayerLockTooltip
+                            : t('Layer Opacity: {percent}%', {
+                                percent: Math.round(activeLayer.opacity * 100),
+                              })
+                        }
                         className="flex-1 min-w-0"
                       />
                     </div>
@@ -2643,11 +2697,14 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                             {(layer.hasMask ||
                               layer.maskCanvas ||
                               layer.maskEnabled !== undefined ||
-                              layer.maskThumbnailUrl) && (
+                              layer.maskThumbnailUrl) && (() => {
+                              const rowEffectivelyLocked = isLayerEffectivelyLocked(layers, layer.id);
+                              return (
                               <>
                                 <button
                                   type="button"
                                   data-testid={`layer-mask-link-${layer.id}`}
+                                  disabled={rowEffectivelyLocked}
                                   aria-label={
                                     layer.maskLinked === false
                                       ? t('Link Mask')
@@ -2655,19 +2712,25 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                                   }
                                   aria-pressed={layer.maskLinked !== false}
                                   title={
-                                    layer.maskLinked === false
-                                      ? t('Link Mask')
-                                      : t('Unlink Mask')
+                                    rowEffectivelyLocked
+                                      ? getLockToastMessage(
+                                          getEffectiveLockReason(layers, layer.id) ?? 'layer'
+                                        )
+                                      : layer.maskLinked === false
+                                        ? t('Link Mask')
+                                        : t('Unlink Mask')
                                   }
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    if (justDraggedRef.current) return;
+                                    if (justDraggedRef.current || rowEffectivelyLocked) return;
                                     onToggleMaskLinked?.(layer.id);
                                   }}
-                                  className={`w-3.5 h-4 -mx-0.5 flex items-center justify-center rounded-ui-xs shrink-0 transition-all cursor-pointer hover:bg-ui-control-hover ${
-                                    layer.maskLinked === false
-                                      ? 'text-ui-icon-muted opacity-25 hover:opacity-65'
-                                      : 'text-ui-primary/80 hover:text-ui-primary'
+                                  className={`w-3.5 h-4 -mx-0.5 flex items-center justify-center rounded-ui-xs shrink-0 transition-all ${
+                                    rowEffectivelyLocked
+                                      ? 'text-ui-disabled opacity-40 cursor-not-allowed'
+                                      : layer.maskLinked === false
+                                        ? 'cursor-pointer hover:bg-ui-control-hover text-ui-icon-muted opacity-25 hover:opacity-65'
+                                        : 'cursor-pointer hover:bg-ui-control-hover text-ui-primary/80 hover:text-ui-primary'
                                   }`}
                                 >
                                   {layer.maskLinked === false ? (
@@ -2722,7 +2785,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                                   )}
                                 </div>
                               </>
-                            )}
+                              );
+                            })()}
                           </div>
                         )}
 
@@ -2839,7 +2903,19 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                               <Shield className="w-2.5 h-2.5" />
                             </span>
                           )}
-                          {layer.locked && <Lock className="w-2.5 h-2.5" />}
+                          {layer.locked ? (
+                            <span title={t('Locked')} className="flex items-center">
+                              <Lock className="w-2.5 h-2.5" />
+                            </span>
+                          ) : isLayerEffectivelyLocked(layers, layer.id) ? (
+                            <span
+                              data-testid={`layer-inherited-lock-${layer.id}`}
+                              title={t('Locked by parent group')}
+                              className="opacity-45 flex items-center"
+                            >
+                              <Lock className="w-2.5 h-2.5" />
+                            </span>
+                          ) : null}
                         </div>
                       </div>
                     );
@@ -3200,11 +3276,24 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
               </button>
               <button
                 type="button"
+                disabled={targetEffectivelyLocked}
+                title={
+                  targetEffectivelyLocked
+                    ? getLockToastMessage(
+                        getEffectiveLockReason(layers, targetLayer.id) ?? 'layer'
+                      )
+                    : undefined
+                }
                 onClick={() => {
+                  if (targetEffectivelyLocked) return;
                   onToggleMaskLinked?.(targetLayer.id);
                   setContextMenu(null);
                 }}
-                className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover cursor-pointer"
+                className={`w-full text-left px-2.5 py-1 rounded-ui-xs ${
+                  targetEffectivelyLocked
+                    ? 'text-ui-disabled cursor-not-allowed'
+                    : 'hover:bg-ui-control-hover cursor-pointer'
+                }`}
               >
                 {targetLayer.maskLinked === false ? t('Link Mask') : t('Unlink Mask')}
               </button>
@@ -3386,16 +3475,22 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                 <>
                   <button
                     type="button"
-                    disabled={hasMask}
-                    title={hasMask ? undefined : t('Add Layer Mask (Alt+click to invert)')}
+                    disabled={hasMask || targetEffectivelyLocked}
+                    title={
+                      hasMask
+                        ? undefined
+                        : targetEffectivelyLocked
+                          ? t('Unlock layer to add mask')
+                          : t('Add Layer Mask (Alt+click to invert)')
+                    }
                     onClick={(e) => {
-                      if (hasMask) return;
+                      if (hasMask || targetEffectivelyLocked) return;
                       if (targetLayer.id !== activeLayerId) onSelectLayer(targetLayer.id);
                       onAddLayerMask?.(targetLayer.id, { invert: e.altKey });
                       setContextMenu(null);
                     }}
                     className={`w-full text-left px-2.5 py-1 rounded-ui-xs ${
-                      hasMask
+                      hasMask || targetEffectivelyLocked
                         ? 'text-ui-disabled cursor-not-allowed'
                         : 'hover:bg-ui-control-hover cursor-pointer'
                     }`}
@@ -3509,14 +3604,15 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                     <button
                       type="button"
                       data-testid="context-menu-merge-down"
-                      disabled={targetLayer.locked}
+                      disabled={targetEffectivelyLocked}
                       onClick={() => {
+                        if (targetEffectivelyLocked) return;
                         if (targetLayer.id !== activeLayerId) onSelectLayer(targetLayer.id);
                         onMergeDown(targetLayer.id);
                         setContextMenu(null);
                       }}
                       className={`w-full text-left px-2.5 py-1 rounded-ui-xs ${
-                        targetLayer.locked
+                        targetEffectivelyLocked
                           ? 'text-ui-disabled cursor-not-allowed'
                           : 'hover:bg-ui-control-hover cursor-pointer'
                       }`}
@@ -3533,13 +3629,14 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                   {onMergeFolder && (
                     <button
                       type="button"
-                      disabled={targetLayer.locked}
+                      disabled={isLayerProtectedFromDelete(layers, targetLayer.id)}
                       onClick={() => {
+                        if (isLayerProtectedFromDelete(layers, targetLayer.id)) return;
                         onMergeFolder(targetLayer.id);
                         setContextMenu(null);
                       }}
                       className={`w-full text-left px-2.5 py-1 rounded-ui-xs ${
-                        targetLayer.locked
+                        isLayerProtectedFromDelete(layers, targetLayer.id)
                           ? 'text-ui-disabled cursor-not-allowed'
                           : 'hover:bg-ui-control-hover cursor-pointer'
                       }`}
@@ -3550,13 +3647,14 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                   {onTransformLayer && (
                     <button
                       type="button"
-                      disabled={targetLayer.locked}
+                      disabled={targetEffectivelyLocked}
                       onClick={() => {
+                        if (targetEffectivelyLocked) return;
                         onTransformLayer();
                         setContextMenu(null);
                       }}
                       className={`w-full text-left px-2.5 py-1 rounded-ui-xs ${
-                        targetLayer.locked
+                        targetEffectivelyLocked
                           ? 'text-ui-disabled cursor-not-allowed'
                           : 'hover:bg-ui-control-hover cursor-pointer'
                       }`}

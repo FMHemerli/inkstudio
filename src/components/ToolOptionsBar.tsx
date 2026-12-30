@@ -1,3 +1,4 @@
+import { DEFAULT_FOV, MAX_FOV, MIN_FOV } from '../utils/camera3D';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -24,6 +25,7 @@ import {
   PenTool,
   Pipette,
   RotateCcw,
+  Move,
   Scaling,
   Search,
   Shapes,
@@ -34,7 +36,7 @@ import {
   Underline,
   Waves,
   X,
-} from 'lucide-react';
+} from '../icons';
 import {
   BrushCategory,
   BrushSettings,
@@ -80,6 +82,7 @@ import { activateQuickBrush, resolveQuickBrush } from '../utils/quickBrushUtils'
 import { Gizmo3DMode, Shading3DMode, Tool3DMode } from '../utils/tool3DRules';
 import { FontFamilySelect } from './FontFamilySelect';
 import {
+  scene3DBridge,
   store3DActions,
   toolStoreActions,
   uiStoreActions,
@@ -137,7 +140,9 @@ const BRUSH_FILTER_TABS: ReadonlyArray<{ id: 'all' | BrushCategory | 'custom'; l
   { id: 'sketch', label: 'Sketch' },
   { id: 'brush', label: 'Brush' },
   { id: 'blend', label: 'Blend' },
+  { id: 'watercolor', label: 'Watercolor' },
   { id: 'natural-paint', label: 'Paint' },
+  { id: 'texture', label: 'Texture' },
   { id: 'eraser', label: 'Eraser' },
   { id: 'custom', label: 'Custom' },
 ];
@@ -1164,6 +1169,27 @@ const GradientOptionsSegment: React.FC = React.memo(() => {
 });
 GradientOptionsSegment.displayName = 'GradientOptionsSegment';
 
+const MoveOptionsSegment: React.FC<{ onTransformSelection?: () => void }> = React.memo(
+  ({ onTransformSelection }) => {
+    const { t } = useI18n();
+    return (
+      <>
+        <ToolLabelBadge icon={<Move className="w-3 h-3" />} label={t('Move')} />
+        <ActionChip
+          icon={<Scaling className="w-3 h-3 text-ui-accent" />}
+          label={t('Free Transform')}
+          title={t('Start Free Transform (Ctrl+T)')}
+          onClick={onTransformSelection ? () => onTransformSelection() : undefined}
+        />
+        <span className="text-[10px] text-ui-muted pl-1">
+          {t('Drag to move the layer, or only the selected pixels · Shift: straight line · Esc: put back')}
+        </span>
+      </>
+    );
+  }
+);
+MoveOptionsSegment.displayName = 'MoveOptionsSegment';
+
 const TransformOptionsSegment: React.FC<{
   tool: ToolType;
   onTransformSelection?: () => void;
@@ -1389,7 +1415,7 @@ const Scene3DOptionsSegment: React.FC = React.memo(() => {
   const gizmoSpace = use3DStore((s) => s.gizmoSpace);
   const shadingMode = use3DStore((s) => s.shadingMode);
   const opacity = use3DStore((s) => s.opacity);
-  const fov = use3DStore((s) => s.fov);
+  const fov = use3DStore((s) => s.camera.fov);
   const snapEnabled = use3DStore((s) => s.snapEnabled);
   const showGrid = use3DStore((s) => s.showGrid);
   const toonOutline = use3DStore((s) => s.toonOutline);
@@ -1407,6 +1433,7 @@ const Scene3DOptionsSegment: React.FC = React.memo(() => {
         <option value="smart">{t('Smart')}</option>
         <option value="camera-orbit">{t('Camera Orbit')}</option>
         <option value="camera-pan">{t('Camera Pan')}</option>
+        <option value="camera-zoom">{t('Camera Zoom')}</option>
         <option value="model-rotate">{t('Model Rotate')}</option>
         <option value="model-move">{t('Model Move')}</option>
         <option value="model-scale">{t('Model Scale')}</option>
@@ -1476,13 +1503,13 @@ const Scene3DOptionsSegment: React.FC = React.memo(() => {
         <ScrubSlider
           label={t('FOV')}
           size="xs"
-          min={18}
-          max={95}
+          min={MIN_FOV}
+          max={MAX_FOV}
           step={1}
-          defaultValue={45}
+          defaultValue={DEFAULT_FOV}
           unit="°"
           value={Math.round(fov)}
-          onChange={(v) => store3DActions.setFov(v)}
+          onChange={(v) => scene3DBridge.setCamera?.({ fov: v, parallel: false })}
         />
       </div>
 
@@ -2001,6 +2028,9 @@ const ToolOptionsBarInner: React.FC<Omit<ToolOptionsBarProps, 'forceVisible'>> =
       }
       if (tool === 'gradient') {
         return <GradientOptionsSegment />;
+      }
+      if (tool === 'move') {
+        return <MoveOptionsSegment onTransformSelection={onTransformSelection} />;
       }
       if (tool === 'transform' || tool === 'object') {
         return (

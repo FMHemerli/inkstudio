@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { isLayerEffectivelyLocked } from '../../hooks/layerManager/layerTreeOps';
 import {
   BrushSettings,
   CanvasDimensions,
@@ -243,6 +244,7 @@ export interface UseCanvasPointerHandlersParams {
   nativeStrokeOwned?: boolean;
   /** A brush or eraser stroke starts that the native engine draws by itself. */
   onNativeStrokeStart?: () => void;
+  layers?: LayerItem[];
   activeLayer?: LayerItem;
   isMaskMode?: boolean;
 }
@@ -279,6 +281,7 @@ export function useCanvasPointerHandlers({
   nativeCanvasActive = false,
   nativeStrokeOwned,
   onNativeStrokeStart,
+  layers,
   activeLayer,
   isMaskMode = false,
 }: UseCanvasPointerHandlersParams) {
@@ -1802,7 +1805,7 @@ export function useCanvasPointerHandlers({
     const isTouchSwapBlockedByCollabOrLock =
       touchToolSwapped &&
       !isSelectionNativeTool &&
-      (Boolean(activeLayer?.locked) ||
+      (isLayerEffectivelyLocked(layers ?? (activeLayer ? [activeLayer] : []), activeLayer?.id) ||
         (multiplayerService.isConnected() && multiplayerService.getLocalRole() === 'viewer'));
 
     const isNativeOwned = touchToolSwapped

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { SlidersHorizontal, X } from 'lucide-react';
+import { SlidersHorizontal, X } from '../icons';
 import { AnyFilterParams } from '../hooks/useTonalAndFilterActions';
 import { useDraggableDialog } from '../hooks/useDraggableDialog';
 import { isImeComposing, useI18n } from '../i18n';
@@ -216,6 +216,7 @@ export const FilterModal: React.FC<FilterModalProps> = ({
         {/* Title Bar */}
         <div
           {...handleProps}
+          data-title-bar="true"
           className="h-10 px-4 bg-ui-header border-b border-ui-subtle flex items-center justify-between cursor-move"
         >
           <div className="flex items-center gap-2 min-w-0">

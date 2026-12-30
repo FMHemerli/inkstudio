@@ -17,6 +17,7 @@ import {
   Wand2,
   Type,
   Frame,
+  Move,
   Scaling,
   SlidersHorizontal,
   Palette,
@@ -47,7 +48,7 @@ import {
   BookOpen,
   PersonStanding,
   Boxes,
-} from 'lucide-react';
+} from '../icons';
 import { CspBrush, MenuItem, MenuSection, ToolType, isBrushLikeTool } from '../types/editor';
 import { ThemePreset } from '../types/settings';
 import {
@@ -109,6 +110,7 @@ const QUICK_TOOL_CATALOG: Array<{ id: ToolType; label: string }> = [
   { id: 'select-wand', label: 'Magic Wand' },
   { id: 'select-pen', label: 'Selection Pen' },
   { id: 'select-eraser', label: 'Selection Eraser' },
+  { id: 'move', label: 'Move' },
   { id: 'transform', label: 'Transform' },
   { id: 'text', label: 'Text' },
   { id: 'frame', label: 'Frame Border' },
@@ -233,6 +235,8 @@ function renderToolIcon(tool: ToolType): React.ReactNode {
       return <PenTool className={cls} />;
     case 'select-eraser':
       return <Eraser className={cls} />;
+    case 'move':
+      return <Move className={cls} />;
     case 'transform':
       return <Scaling className={cls} />;
     case 'text':
