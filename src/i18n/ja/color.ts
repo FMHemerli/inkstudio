@@ -178,6 +178,18 @@ export const JA_COLOR: TranslationDictionary = {
 
   // Built-in Color Set Names & Import Errors (useColorSetsStore.ts)
   'Atelier Neutrals & Values': 'アトリエ無彩色・明度',
+  'Manga Grays': '漫画グレー',
+  'Gray 90%': 'グレー 90%',
+  'Gray 80%': 'グレー 80%',
+  'Gray 70%': 'グレー 70%',
+  'Gray 60%': 'グレー 60%',
+  'Gray 50%': 'グレー 50%',
+  'Gray 40%': 'グレー 40%',
+  'Gray 30%': 'グレー 30%',
+  'Gray 20%': 'グレー 20%',
+  'Gray 15%': 'グレー 15%',
+  'Gray 10%': 'グレー 10%',
+  'Gray 5%': 'グレー 5%',
   'Skin & Portrait Tones': '肌色・ポートレート',
   'Manga & Ink Accents': '漫画・インクアクセント',
   'Classic Primaries': 'クラシック基本色',

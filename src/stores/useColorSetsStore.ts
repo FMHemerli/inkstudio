@@ -48,7 +48,7 @@ export interface ColorSetsStoreState {
 }
 
 interface PersistedColorSetsPayload {
-  version: 1;
+  version: 2;
   sets: ColorSet[];
   activeSetId: string;
   setsColumns: SwatchColumnCount;
@@ -106,6 +106,28 @@ function makeSwatches(
     ...(name ? { name } : {}),
   }));
 }
+
+/** Black, white and the ink densities of common screentones. */
+const MANGA_GRAYS: ColorSet = {
+  id: 'set-manga-grays',
+  name: 'Manga Grays',
+  builtIn: true,
+  swatches: makeSwatches('gray', [
+    ['#000000', 'Black'],
+    ['#ffffff', 'White'],
+    ['#1a1a1a', 'Gray 90%'],
+    ['#333333', 'Gray 80%'],
+    ['#4d4d4d', 'Gray 70%'],
+    ['#666666', 'Gray 60%'],
+    ['#808080', 'Gray 50%'],
+    ['#999999', 'Gray 40%'],
+    ['#b3b3b3', 'Gray 30%'],
+    ['#cccccc', 'Gray 20%'],
+    ['#d9d9d9', 'Gray 15%'],
+    ['#e6e6e6', 'Gray 10%'],
+    ['#f2f2f2', 'Gray 5%'],
+  ]),
+};
 
 export function createDefaultColorSets(): ColorSet[] {
   return [
@@ -225,6 +247,7 @@ export function createDefaultColorSets(): ColorSet[] {
         ['#93c5fd', 'Ice Blue'],
       ]),
     },
+    MANGA_GRAYS,
   ];
 }
 
@@ -287,7 +310,7 @@ function sanitizeColorSets(raw: unknown): ColorSet[] {
 
 export function createInitialColorSetsState(): ColorSetsStoreState {
   const defaults = createDefaultColorSets();
-  const fallbackSetId = defaults[0]?.id ?? 'set-atelier-neutrals';
+  const fallbackSetId = 'set-atelier-neutrals';
   const fallback: ColorSetsStoreState = {
     sets: defaults,
     activeSetId: fallbackSetId,
@@ -302,7 +325,15 @@ export function createInitialColorSetsState(): ColorSetsStoreState {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return fallback;
 
-    const sets = sanitizeColorSets(parsed.sets);
+    let sets = sanitizeColorSets(parsed.sets);
+    // Sets saved before version 2 do not know the manga grays yet
+    if (
+      Number(parsed.version) < 2 &&
+      sets.length < MAX_COLOR_SETS &&
+      !sets.some((set) => set.id === MANGA_GRAYS.id)
+    ) {
+      sets = [...sets, MANGA_GRAYS];
+    }
     const activeSetId =
       typeof parsed.activeSetId === 'string' && sets.some((s) => s.id === parsed.activeSetId)
         ? parsed.activeSetId
@@ -322,7 +353,7 @@ export function createInitialColorSetsState(): ColorSetsStoreState {
 
 export function saveColorSetsState(state: ColorSetsStoreState): void {
   const payload: PersistedColorSetsPayload = {
-    version: 1,
+    version: 2,
     sets: state.sets,
     activeSetId: state.activeSetId,
     setsColumns: state.setsColumns,

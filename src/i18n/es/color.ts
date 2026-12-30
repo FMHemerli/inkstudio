@@ -183,6 +183,18 @@ export const ES_COLOR: TranslationDictionary = {
 
   // Built-in Color Set Names & Import Errors (useColorSetsStore.ts)
   'Atelier Neutrals & Values': 'Neutros y valores de atelier',
+  'Manga Grays': 'Grises de manga',
+  'Gray 90%': 'Gris 90 %',
+  'Gray 80%': 'Gris 80 %',
+  'Gray 70%': 'Gris 70 %',
+  'Gray 60%': 'Gris 60 %',
+  'Gray 50%': 'Gris 50 %',
+  'Gray 40%': 'Gris 40 %',
+  'Gray 30%': 'Gris 30 %',
+  'Gray 20%': 'Gris 20 %',
+  'Gray 15%': 'Gris 15 %',
+  'Gray 10%': 'Gris 10 %',
+  'Gray 5%': 'Gris 5 %',
   'Skin & Portrait Tones': 'Tonos de piel y retrato',
   'Manga & Ink Accents': 'Acentos de manga y tinta',
   'Classic Primaries': 'Primarios clásicos',

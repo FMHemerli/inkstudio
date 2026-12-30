@@ -454,8 +454,8 @@ describe('Color Palette Ecosystem Upgrade', () => {
       root.render(<ColorSetsPanel colorMode="color" containerWidth={224} />);
     });
 
-    // Ships with 4 curated artist sets by default
-    expect(useColorSetsStore.getState().sets.length).toBe(4);
+    // Ships with 5 curated artist sets by default
+    expect(useColorSetsStore.getState().sets.length).toBe(5);
 
     // Switch column width cleanly across 1..8
     const colSelect = dom.container.findByAttr('data-testid', 'color-sets-columns-select');
