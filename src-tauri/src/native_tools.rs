@@ -24,11 +24,12 @@ use ink_engine::selection::{
 };
 use ink_engine::tiles::{parse_hex_rgba8, RectI32, TileCoord};
 use ink_engine::tools::{
-    apply_image_op_to_document, commit_gradient_to_document, commit_shape_to_document,
-    compute_layer_histogram, easy_fill_document, easy_fill_preview, enclose_and_fill_document, flood_fill_document, lasso_fill_document,
+    apply_image_op_to_document_for_target, commit_gradient_to_document, commit_shape_to_document,
+    compute_layer_histogram_for_target, easy_fill_document, easy_fill_preview, enclose_and_fill_document, flood_fill_document, lasso_fill_document,
     paint_unfilled_document, pick_color_document_for_layer_with_radius, rasterize_bezier_path,
     rasterize_vector_layer,
-    recognize_quick_shape, render_gradient_rgba8, render_image_op_layer_preview_rgba, render_shape_rgba8,
+    recognize_quick_shape, render_gradient_rgba8, render_image_op_layer_preview_rgba,
+    render_image_op_mask_preview_u8, render_shape_rgba8,
     shape_bounds, BezierPathParams, EasyFillCache, EasyFillParams,
     EasyFillPreviewOptions, EncloseFillParams, FillOutcome, FilterApplyResult,
     FloodFillParams, GradientCommitResult, GradientParams, ImageOpSpec, LassoFillParams,
@@ -1937,8 +1938,43 @@ pub async fn native_image_op_preview(
     doc_id: Option<String>,
     layer_id: Option<String>,
     op: ImageOpSpec,
+    target_mask: Option<bool>,
 ) -> Result<RectI32, String> {
     let did = resolve_doc_id(doc_id.as_deref())?;
+    let is_mask = target_mask.unwrap_or(false);
+    if is_mask {
+        let (lid, rect, mask8) = tokio::task::spawn_blocking(
+            move || -> Result<(String, RectI32, Vec<u8>), String> {
+                native_engine::barrier_flush_active_stroke(true);
+                let (doc_snap, scratch) = {
+                    let docs = documents_handle();
+                    let mgr = docs.read();
+                    let scratch = std::sync::Arc::clone(mgr.scratch_backend());
+                    let doc = mgr
+                        .get_document(&did)
+                        .ok_or_else(|| format!("Document not found: {did}"))?;
+                    (doc.clone_cow_snapshot_for_tool(), scratch)
+                };
+                crate::system_perf::run_on_worker_pool(|| {
+                    render_image_op_mask_preview_u8(
+                        &doc_snap,
+                        layer_id.as_deref(),
+                        &op,
+                        Some(scratch.as_ref()),
+                    )
+                })
+            },
+        )
+        .await
+        .map_err(|e| format!("Image op mask preview worker failed: {e}"))??;
+        if rect.is_empty() {
+            native_engine::clear_tool_preview();
+        } else {
+            native_engine::set_tool_preview_mask8(rect, mask8, lid);
+        }
+        return Ok(rect);
+    }
+
     let (lid, rect, rgba, opacity) =
         tokio::task::spawn_blocking(move || -> Result<(String, RectI32, Vec<u8>, f32), String> {
             native_engine::barrier_flush_active_stroke(true);
@@ -1978,13 +2014,23 @@ pub async fn native_image_op_apply(
     doc_id: Option<String>,
     layer_id: Option<String>,
     op: ImageOpSpec,
+    target_mask: Option<bool>,
 ) -> Result<FilterApplyResult, String> {
     let did = resolve_doc_id(doc_id.as_deref())?;
     let did_clone = did.clone();
+    let is_mask = target_mask.unwrap_or(false);
     let (res, collab) = tokio::task::spawn_blocking(move || -> Result<(FilterApplyResult, Option<CollabLocalPixelsPayload>), String> {
         run_off_lock_single_layer_op(
             &did_clone,
-            |doc, scratch| apply_image_op_to_document(doc, layer_id.as_deref(), &op, scratch),
+            |doc, scratch| {
+                apply_image_op_to_document_for_target(
+                    doc,
+                    layer_id.as_deref(),
+                    &op,
+                    is_mask,
+                    scratch,
+                )
+            },
             |r| r.modified.then_some(r.layer_id.as_str()),
         )
     })
@@ -2002,8 +2048,10 @@ pub async fn native_image_op_apply(
 pub async fn native_layer_histogram(
     doc_id: Option<String>,
     layer_id: Option<String>,
+    target_mask: Option<bool>,
 ) -> Result<LayerHistogram, String> {
     let did = resolve_doc_id(doc_id.as_deref())?;
+    let is_mask = target_mask.unwrap_or(false);
     tokio::task::spawn_blocking(move || -> Result<LayerHistogram, String> {
         native_engine::barrier_flush_active_stroke(true);
         let (doc_snap, scratch) = {
@@ -2015,7 +2063,12 @@ pub async fn native_layer_histogram(
                 .ok_or_else(|| format!("Document not found: {did}"))?;
             (doc.clone_cow_snapshot(), scratch)
         };
-        compute_layer_histogram(&doc_snap, layer_id.as_deref(), Some(scratch.as_ref()))
+        compute_layer_histogram_for_target(
+            &doc_snap,
+            layer_id.as_deref(),
+            is_mask,
+            Some(scratch.as_ref()),
+        )
     })
     .await
     .map_err(|e| format!("Histogram worker failed: {e}"))?

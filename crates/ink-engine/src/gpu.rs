@@ -3157,6 +3157,17 @@ impl GpuRenderer {
         self.compositor.invalidate_all_caches();
     }
 
+    pub fn set_tool_preview_mask8(
+        &mut self,
+        rect: RectI32,
+        mask8: &[u8],
+        layer_id: String,
+    ) {
+        self.tool_preview
+            .set_mask8_preview(&self.device, &self.queue, rect, mask8, layer_id);
+        self.compositor.invalidate_all_caches();
+    }
+
     pub fn clear_tool_preview(&mut self) {
         if self.tool_preview.is_active() {
             self.tool_preview.clear();

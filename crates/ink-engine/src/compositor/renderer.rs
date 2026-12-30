@@ -4250,6 +4250,7 @@ impl WgpuCompositor {
                 &posed_views,
                 liquify_engine,
                 None,
+                None,
             );
             crate::gpu_timing::end(encoder, "prep: tile uploads + LOD");
             self.arenas.scratch_needed_layers = needed_layers;
@@ -5138,6 +5139,7 @@ impl WgpuCompositor {
                 &posed_views,
                 liquify_engine,
                 in_stack_state.overlays.transform_engine.as_deref_mut(),
+                in_stack_state.overlays.tool_preview,
             );
             tile_pool.begin_frame_in_flight();
 
@@ -5265,7 +5267,7 @@ impl WgpuCompositor {
                 }
                 if !ov_state.tool_preview_drawn {
                     if let Some(tp) = ov_state.overlays.tool_preview {
-                        if tp.is_active() {
+                        if tp.is_rgba_active() {
                             tp.encode(
                                 ctx.queue,
                                 encoder,
@@ -5516,6 +5518,7 @@ impl WgpuCompositor {
                     false,
                     &view,
                     &posed_views,
+                    None,
                     None,
                     None,
                 );
@@ -6374,6 +6377,7 @@ fn prepare_document_gpu_resources(
     posed_views: &PosedViews,
     liquify_engine: Option<&crate::tools::GpuLiquifyEngine>,
     mut transform_engine: Option<&mut crate::tools::GpuTransformEngine>,
+    tool_preview: Option<&crate::tools::GpuToolPreviewOverlay>,
 ) {
     let onion_ids: HashSet<&str> = onion_frames.iter().map(|f| f.layer_id.as_str()).collect();
     let outer_view = view;
@@ -6402,6 +6406,9 @@ fn prepare_document_gpu_resources(
             && transform_engine
                 .as_deref()
                 .is_some_and(|tf| tf.has_transformed_mask(&layer.meta.id));
+        let has_tool_mask = layer_has_active_mask(layer)
+            && !has_tf_mask
+            && tool_preview.is_some_and(|tp| tp.has_mask_preview(&layer.meta.id));
 
         if has_tf_mask {
             if let Some(tf) = transform_engine.as_deref_mut() {
@@ -6456,6 +6463,42 @@ fn prepare_document_gpu_resources(
             }
         }
 
+        if has_tool_mask {
+            if let Some(tp) = tool_preview {
+                ensure_gpu_viewport_mask_projected(
+                    device,
+                    queue,
+                    pipelines,
+                    arenas,
+                    bg_cache.as_deref_mut(),
+                    encoder,
+                    tile_pool,
+                    doc_mask_cache,
+                    doc,
+                    layer,
+                    scratch,
+                    mask_view,
+                    None,
+                    Some(u64::MAX),
+                );
+                if let Some(target_view) = doc_mask_cache.get_cached_view(&doc.id, &layer.meta.id) {
+                    tp.encode_mask_preview(
+                        queue,
+                        encoder,
+                        doc.dimensions.width.max(1),
+                        doc.dimensions.height.max(1),
+                        &mask_view.camera,
+                        mask_view.viewport_w,
+                        mask_view.viewport_h,
+                        mask_view.dpr,
+                        target_view,
+                    );
+                }
+            }
+        }
+
+        let mask_overridden = has_tf_mask || has_tool_mask;
+
         if layer.meta.layer_type == LayerType::Adjustment {
             if let Some(adj_val) = &layer.meta.adjustment_data {
                 if let Some(parsed) = parse_adjustment_data(adj_val) {
@@ -6464,7 +6507,7 @@ fn prepare_document_gpu_resources(
                     lut_cache.get_or_update(device, queue, &layer.meta.id, h.finish(), &parsed);
                 }
             }
-            if layer_has_active_mask(layer) && !has_tf_mask {
+            if layer_has_active_mask(layer) && !mask_overridden {
                 ensure_gpu_viewport_mask_projected(
                     device,
                     queue,
@@ -6486,7 +6529,7 @@ fn prepare_document_gpu_resources(
         }
 
         if layer.meta.layer_type.is_folder_like() {
-            if layer_has_active_mask(layer) && !has_tf_mask {
+            if layer_has_active_mask(layer) && !mask_overridden {
                 ensure_gpu_viewport_mask_projected(
                     device,
                     queue,
@@ -6522,8 +6565,8 @@ fn prepare_document_gpu_resources(
             doc,
             layer,
             scratch,
-            !has_tf_mask && (force_project_masks || unlinked_posed_mask || liq_has_mask),
-            has_tf_mask,
+            !mask_overridden && (force_project_masks || unlinked_posed_mask || liq_has_mask),
+            mask_overridden,
             layer_view,
             mask_view,
             liquify_engine,
@@ -8887,7 +8930,7 @@ fn render_raster_layer_tiles(
 
         let is_tool_replaced = ctx.in_stack_overlays.as_ref().is_some_and(|ov| {
             ov.overlays.tool_preview.is_some_and(|tp| {
-                tp.is_active()
+                tp.is_rgba_active()
                     && tp.replaced_layer_id.as_deref() == Some(layer.meta.id.as_str())
             })
         });
@@ -8945,7 +8988,7 @@ fn render_raster_layer_tiles(
                 && ov
                     .overlays
                     .tool_preview
-                    .is_some_and(|tp| tp.is_active() && tp.replaced_layer_id.is_none())
+                    .is_some_and(|tp| tp.is_rgba_active() && tp.replaced_layer_id.is_none())
                 && ctx.doc.active_layer_id.as_deref() == Some(layer.meta.id.as_str())
         });
         if is_additive_tool_target {
@@ -9407,13 +9450,20 @@ fn render_raster_layer_tiles_direct(
             .as_ref()
             .and_then(|ov| ov.overlays.transform_engine.as_deref())
             .is_some_and(|tf| tf.has_transformed_mask(&layer.meta.id));
+    let tool_mask_active = has_mask
+        && ctx
+            .in_stack_overlays
+            .as_ref()
+            .and_then(|ov| ov.overlays.tool_preview)
+            .is_some_and(|tp| tp.has_mask_preview(&layer.meta.id));
     let liquify_mask_override = if has_mask {
         ctx.liquify_engine
             .and_then(|liq| liq.layer_mask_override(&layer.meta.id))
     } else {
         None
     };
-    let use_sparse_mask = has_mask && ctx.view.lod == 0 && !unlinked_posed_mask && !tf_mask_active;
+    let use_sparse_mask =
+        has_mask && ctx.view.lod == 0 && !unlinked_posed_mask && !tf_mask_active && !tool_mask_active;
     let mask_mode = if !has_mask {
         0u32
     } else if use_sparse_mask {

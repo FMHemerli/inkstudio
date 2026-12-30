@@ -40,9 +40,15 @@ import { findSameToneLayer } from '../utils/toneCatalog';
 import { HalftoneDotShape } from '../utils/screentoneEngine';
 import type { ToneLayerSettings } from '../types/editor';
 import { SimpleToneSettings } from '../components/SimpleToneModal';
-import { documentStoreActions, useUiStore, uiStoreActions } from '../stores';
+import { documentStoreActions, useDocumentStore, useUiStore, uiStoreActions } from '../stores';
 import { t, tc, td } from '../i18n';
-import { getEffectiveLockReason, getLockToastMessage } from './layerManager/layerTreeOps';
+import {
+  getEffectiveLockReason,
+  getLockToastMessage,
+  isLayerMaskDisabled,
+  isMaskEditTargetActive,
+  layerHasMask,
+} from './layerManager/layerTreeOps';
 import { PushHistoryStepFn } from './drawing';
 
 export type AnyFilterParams =
@@ -68,6 +74,7 @@ export interface UseTonalAndFilterActionsParams {
   layers: LayerItem[];
   activeLayer: LayerItem | undefined;
   activeLayerId: string;
+  selectedLayerIds?: readonly string[];
   selection: CanvasSelection | null;
   setActiveLayerId: (id: string) => void;
   updateLayerThumbnail: (layerId: string, immediate?: boolean) => void;
@@ -123,6 +130,7 @@ export function useTonalAndFilterActions({
   layers,
   activeLayer,
   activeLayerId,
+  selectedLayerIds,
   selection,
   setActiveLayerId,
   updateLayerThumbnail,
@@ -206,40 +214,83 @@ export function useTonalAndFilterActions({
     [previewLayerStyles]
   );
 
-  /** Tells the user what is wrong and returns false when `type` can't run on the active layer. */
-  const canFilterActiveLayer = useCallback(
-    (type: FilterType): boolean => {
-      const lockReason = getEffectiveLockReason(layers, activeLayerId);
+  const isMaskTargetOnActiveLayer = useCallback(
+    () =>
+      isMaskEditTargetActive(
+        useDocumentStore.getState().activeEditTarget,
+        activeLayer,
+        selectedLayerIds
+      ),
+    [activeLayer, selectedLayerIds]
+  );
+
+  /** Tells the user what is wrong and returns false when an image op can't run on the target. */
+  const canRunImageOpOnTarget = useCallback(
+    (
+      targetLayerId: string,
+      targetMask: boolean,
+      options?: { filterType?: FilterType; showTypeToast?: boolean }
+    ): boolean => {
+      const targetLayer = layers.find((l) => l.id === targetLayerId);
+      const lockReason = getEffectiveLockReason(layers, targetLayerId);
       if (lockReason) {
         showToast(getLockToastMessage(lockReason));
         return false;
       }
-      if (
-        !hasOpenDocument ||
-        !activeLayer ||
-        activeLayer.type !== 'raster'
-      ) {
-        showToast(t('Select an unlocked raster layer to apply filter'));
+      if (!hasOpenDocument || !targetLayer) {
+        if (options?.showTypeToast) {
+          showToast(t('Select an unlocked raster layer to apply filter'));
+        }
         return false;
       }
-      if (type === 'color-to-alpha' && activeLayer.alphaLocked) {
+      if (targetMask) {
+        if (!layerHasMask(targetLayer)) {
+          return false;
+        }
+        if (isLayerMaskDisabled(targetLayer)) {
+          showToast(t('Layer mask is disabled'));
+          return false;
+        }
+        return guardCollabEdit(targetLayerId);
+      }
+      if (targetLayer.type !== 'raster') {
+        if (options?.showTypeToast) {
+          showToast(t('Select an unlocked raster layer to apply filter'));
+        }
+        return false;
+      }
+      if (options?.filterType === 'color-to-alpha' && targetLayer.alphaLocked) {
         showToast(t('Unlock transparent pixels to use Color to Alpha'));
         return false;
       }
-      return guardCollabEdit(activeLayerId);
+      return guardCollabEdit(targetLayerId);
     },
-    [hasOpenDocument, activeLayer, activeLayerId, showToast]
+    [hasOpenDocument, layers, showToast]
   );
 
   const handleOpenFilter = useCallback(
     (type: FilterType) => {
-      if (!canFilterActiveLayer(type)) return;
+      const targetMask = isMaskTargetOnActiveLayer();
+      if (
+        !canRunImageOpOnTarget(activeLayerId, targetMask, {
+          filterType: type,
+          showTypeToast: true,
+        })
+      ) {
+        return;
+      }
       if (selection?.floating) {
         handleCommitFloatingSelection();
       }
-      uiStoreActions.openFilterModal(type);
+      uiStoreActions.openFilterModal(type, activeLayerId, targetMask);
     },
-    [canFilterActiveLayer, selection, handleCommitFloatingSelection]
+    [
+      isMaskTargetOnActiveLayer,
+      canRunImageOpOnTarget,
+      activeLayerId,
+      selection,
+      handleCommitFloatingSelection,
+    ]
   );
 
   const handleFilterPreviewChange = useCallback(
@@ -248,13 +299,20 @@ export function useTonalAndFilterActions({
         clearImageOpPreview();
         return;
       }
+      const modal = useUiStore.getState().filterModalState;
+      const targetLayerId = modal.targetLayerId ?? activeLayerId;
+      const targetMask =
+        modal.targetLayerId !== undefined
+          ? Boolean(modal.targetMask)
+          : isMaskTargetOnActiveLayer();
       requestImageOpPreview(
         toNativeImageOp(type, params as Record<string, unknown>),
-        activeLayerId,
-        documentStore.getActiveDocumentId()
+        targetLayerId,
+        documentStore.getActiveDocumentId(),
+        targetMask
       );
     },
-    [activeLayerId]
+    [activeLayerId, isMaskTargetOnActiveLayer]
   );
 
   const handleFilterClose = useCallback(() => {
@@ -265,14 +323,26 @@ export function useTonalAndFilterActions({
   const handleApplyFilter = useCallback(
     (type: FilterType, params?: AnyFilterParams) => {
       if (dimensions.width <= 0 || dimensions.height <= 0) return;
-      if (!canFilterActiveLayer(type)) return;
+      const modal = useUiStore.getState().filterModalState;
+      const targetLayerId = modal.isOpen && modal.targetLayerId ? modal.targetLayerId : activeLayerId;
+      const targetMask =
+        modal.isOpen && modal.targetLayerId !== undefined
+          ? Boolean(modal.targetMask)
+          : isMaskTargetOnActiveLayer();
+      if (
+        !canRunImageOpOnTarget(targetLayerId, targetMask, {
+          filterType: type,
+          showTypeToast: true,
+        })
+      ) {
+        return;
+      }
 
-      const targetLayerId = activeLayerId;
       const docId = documentStore.getActiveDocumentId();
       const op = toNativeImageOp(type, (params ?? {}) as Record<string, unknown>);
       const filterName = td(FILTER_LABELS[type] ?? type);
 
-      void applyImageOp(op, targetLayerId, docId)
+      void applyImageOp(op, targetLayerId, docId, targetMask)
         .then((res) => {
           if (res?.modified) {
             updateLayerThumbnail(targetLayerId, true);
@@ -284,7 +354,14 @@ export function useTonalAndFilterActions({
           showToast(t('Failed to apply filter'));
         });
     },
-    [canFilterActiveLayer, activeLayerId, dimensions, updateLayerThumbnail, showToast]
+    [
+      canRunImageOpOnTarget,
+      isMaskTargetOnActiveLayer,
+      activeLayerId,
+      dimensions,
+      updateLayerThumbnail,
+      showToast,
+    ]
   );
 
   const getTonalLabel = useCallback((type: TonalCorrectionType) => {
@@ -308,19 +385,10 @@ export function useTonalAndFilterActions({
 
   const handleOpenTonalModal = useCallback(
     (type: TonalCorrectionType) => {
-      const lockReason = getEffectiveLockReason(layers, activeLayerId);
-      if (lockReason) {
-        showToast(getLockToastMessage(lockReason));
+      const targetMask = isMaskTargetOnActiveLayer();
+      if (!canRunImageOpOnTarget(activeLayerId, targetMask)) {
         return;
       }
-      if (
-        !hasOpenDocument ||
-        !activeLayer ||
-        activeLayer.type !== 'raster'
-      ) {
-        return;
-      }
-      if (!guardCollabEdit(activeLayerId)) return;
       if (selection?.floating) {
         handleCommitFloatingSelection();
       }
@@ -340,6 +408,7 @@ export function useTonalAndFilterActions({
         isOpen: true,
         type,
         targetLayerId,
+        targetMask,
         beforeTileSnapshot: null,
         histograms: null,
         selectionMask: null,
@@ -347,7 +416,7 @@ export function useTonalAndFilterActions({
       });
 
       if (type === 'level-correction') {
-        void nativeLayerHistogram(targetLayerId, docId)
+        void nativeLayerHistogram(targetLayerId, docId, targetMask)
           .then((h) => {
             if (!h) return;
             const current = useUiStore.getState().tonalModalState;
@@ -366,8 +435,8 @@ export function useTonalAndFilterActions({
       }
     },
     [
-      hasOpenDocument,
-      activeLayer,
+      isMaskTargetOnActiveLayer,
+      canRunImageOpOnTarget,
       activeLayerId,
       dimensions,
       selection,
@@ -385,18 +454,32 @@ export function useTonalAndFilterActions({
       }
       const docId = documentStore.getActiveDocumentId();
       const tonal = toNativeTonalSpec(type, (params ?? {}) as Record<string, unknown>);
-      requestImageOpPreview({ category: 'tonal', tonal }, state.targetLayerId, docId);
+      requestImageOpPreview(
+        { category: 'tonal', tonal },
+        state.targetLayerId,
+        docId,
+        Boolean(state.targetMask)
+      );
     },
     []
   );
 
   const applyTonalToLayer = useCallback(
-    (type: TonalCorrectionType, params: AnyTonalParams, targetLayerId: string) => {
-      if (!guardCollabEdit(targetLayerId)) return;
+    (
+      type: TonalCorrectionType,
+      params: AnyTonalParams,
+      targetLayerId: string,
+      targetMask?: boolean
+    ) => {
+      const resolvedMask =
+        targetMask !== undefined
+          ? targetMask
+          : targetLayerId === activeLayerId && isMaskTargetOnActiveLayer();
+      if (!canRunImageOpOnTarget(targetLayerId, resolvedMask)) return;
       const docId = documentStore.getActiveDocumentId();
       const tonal = toNativeTonalSpec(type, (params ?? {}) as Record<string, unknown>);
       const label = getTonalLabel(type);
-      void applyImageOp({ category: 'tonal', tonal }, targetLayerId, docId)
+      void applyImageOp({ category: 'tonal', tonal }, targetLayerId, docId, resolvedMask)
         .then((res) => {
           if (res?.modified) {
             updateLayerThumbnail(targetLayerId, true);
@@ -407,7 +490,14 @@ export function useTonalAndFilterActions({
           console.error('[NativeTonal] apply failed:', err);
         });
     },
-    [updateLayerThumbnail, getTonalLabel, showToast]
+    [
+      activeLayerId,
+      isMaskTargetOnActiveLayer,
+      canRunImageOpOnTarget,
+      updateLayerThumbnail,
+      getTonalLabel,
+      showToast,
+    ]
   );
 
   const handleTonalApply = useCallback(
@@ -415,22 +505,24 @@ export function useTonalAndFilterActions({
       const state = useUiStore.getState().tonalModalState;
       if (!state.isOpen || !state.targetLayerId) return;
       const targetLayerId = state.targetLayerId;
-      // The lock may have changed while the dialog was open.
-      if (!guardCollabEdit(targetLayerId)) return;
+      const targetMask = Boolean(state.targetMask);
+      // Lock or mask state may have changed while the dialog was open.
+      if (!canRunImageOpOnTarget(targetLayerId, targetMask)) return;
 
       uiStoreActions.setTonalModalState({
         isOpen: false,
         type,
         targetLayerId: '',
+        targetMask: false,
         beforeTileSnapshot: null,
         histograms: null,
         selectionMask: null,
         bounds: { x0: 0, y0: 0, x1: 0, y1: 0 },
       });
 
-      applyTonalToLayer(type, params, targetLayerId);
+      applyTonalToLayer(type, params, targetLayerId, targetMask);
     },
-    [applyTonalToLayer]
+    [canRunImageOpOnTarget, applyTonalToLayer]
   );
 
   const handleTonalCancel = useCallback(() => {
@@ -441,6 +533,7 @@ export function useTonalAndFilterActions({
       isOpen: false,
       type: state.type,
       targetLayerId: '',
+      targetMask: false,
       beforeTileSnapshot: null,
       histograms: null,
       selectionMask: null,
@@ -449,19 +542,10 @@ export function useTonalAndFilterActions({
   }, []);
 
   const handleApplyReverseGradient = useCallback(() => {
-    const lockReason = getEffectiveLockReason(layers, activeLayerId);
-    if (lockReason) {
-      showToast(getLockToastMessage(lockReason));
+    const targetMask = isMaskTargetOnActiveLayer();
+    if (!canRunImageOpOnTarget(activeLayerId, targetMask)) {
       return;
     }
-    if (
-      !hasOpenDocument ||
-      !activeLayer ||
-      activeLayer.type !== 'raster'
-    ) {
-      return;
-    }
-    if (!guardCollabEdit(activeLayerId)) return;
     if (selection?.floating) {
       handleCommitFloatingSelection();
     }
@@ -470,7 +554,8 @@ export function useTonalAndFilterActions({
     void applyImageOp(
       { category: 'tonal', tonal: { kind: 'reverse-gradient' } },
       targetLayerId,
-      docId
+      docId,
+      targetMask
     )
       .then((res) => {
         if (res?.modified) {
@@ -480,8 +565,8 @@ export function useTonalAndFilterActions({
       })
       .catch(() => {});
   }, [
-    hasOpenDocument,
-    activeLayer,
+    isMaskTargetOnActiveLayer,
+    canRunImageOpOnTarget,
     activeLayerId,
     selection,
     handleCommitFloatingSelection,

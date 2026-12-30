@@ -549,26 +549,12 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
         },
         'edit.invertColors': () => {
           const p = propsRef.current;
-          if (
-            !p.hasOpenDocument ||
-            !p.activeLayer ||
-            isLayerEffectivelyLocked(p.layers, p.activeLayer.id) ||
-            p.activeLayer.type !== 'raster'
-          ) {
-            return;
-          }
+          if (!p.hasOpenDocument || !p.activeLayer) return;
           p.handleApplyReverseGradient();
         },
         'edit.hueSaturation': () => {
           const p = propsRef.current;
-          if (
-            !p.hasOpenDocument ||
-            !p.activeLayer ||
-            isLayerEffectivelyLocked(p.layers, p.activeLayer.id) ||
-            p.activeLayer.type !== 'raster'
-          ) {
-            return;
-          }
+          if (!p.hasOpenDocument || !p.activeLayer) return;
           p.handleOpenTonalModal('hue-saturation');
         },
 

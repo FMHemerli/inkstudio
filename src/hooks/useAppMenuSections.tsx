@@ -88,6 +88,7 @@ import {
 import {
   areDeleteTargetsBlockedByLock,
   isLayerEffectivelyLocked,
+  isLayerMaskDisabled,
   isLayerProtectedFromDelete,
   isMaskEditTargetActive,
 } from './layerManager/layerTreeOps';
@@ -299,8 +300,17 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
 
   const { t, tc, td } = useI18n();
   const activeLayerEffectivelyLocked = isLayerEffectivelyLocked(layers, activeLayer?.id);
+  const activeEditTarget = useDocumentStore((s) => s.activeEditTarget);
+  const isMaskTargetActive = isMaskEditTargetActive(
+    activeEditTarget,
+    activeLayer,
+    selectedLayerIds
+  );
   const isFilterDisabled =
-    !hasOpenDocument || !activeLayer || activeLayer.type !== 'raster' || activeLayerEffectivelyLocked;
+    !hasOpenDocument ||
+    !activeLayer ||
+    activeLayerEffectivelyLocked ||
+    (isMaskTargetActive ? isLayerMaskDisabled(activeLayer) : activeLayer.type !== 'raster');
   const activePreset = useWorkspaceStore((s) => s.activePreset);
   const activeSavedWorkspaceId = useWorkspaceStore((s) => s.activeSavedWorkspaceId);
   const savedWorkspaces = useWorkspaceStore((s) => s.savedWorkspaces);
@@ -345,12 +355,6 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
   }, [shortcutOverrides]);
   const searchCommandsShortcut = sc('app.searchCommands');
   const valueCheckEnabled = useDocumentStore((s) => s.valueCheckEnabled);
-  const activeEditTarget = useDocumentStore((s) => s.activeEditTarget);
-  const isMaskTargetActive = isMaskEditTargetActive(
-    activeEditTarget,
-    activeLayer,
-    selectedLayerIds
-  );
   const toneArea = useUiStore((s) => s.toneArea);
   const showSelectionOutline = useUiStore((s) => s.appSettings.showSelectionOutline);
   const [canvasGrid, setCanvasGrid] = useState(readCanvasGrid);
@@ -700,69 +704,44 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
           {
             id: 'edit-tonal-correction',
             label: t('Tonal Correction'),
-            disabled:
-              !hasOpenDocument || !activeLayer || activeLayerEffectivelyLocked || activeLayer.type !== 'raster',
+            disabled: isFilterDisabled,
             submenu: [
               {
                 id: 'edit-tonal-brightness-contrast',
                 label: t('Brightness/Contrast...'),
-                disabled:
-                  !hasOpenDocument ||
-                  !activeLayer ||
-                  activeLayerEffectivelyLocked ||
-                  activeLayer.type !== 'raster',
+                disabled: isFilterDisabled,
                 onClick: () => handleOpenTonalModal('brightness-contrast'),
               },
               {
                 id: 'edit-tonal-hue-saturation',
                 label: t('Hue/Saturation/Luminosity...'),
                 shortcut: sc('edit.hueSaturation'),
-                disabled:
-                  !hasOpenDocument ||
-                  !activeLayer ||
-                  activeLayerEffectivelyLocked ||
-                  activeLayer.type !== 'raster',
+                disabled: isFilterDisabled,
                 onClick: () => handleOpenTonalModal('hue-saturation'),
               },
               {
                 id: 'edit-tonal-posterization',
                 label: t('Posterization...'),
-                disabled:
-                  !hasOpenDocument ||
-                  !activeLayer ||
-                  activeLayerEffectivelyLocked ||
-                  activeLayer.type !== 'raster',
+                disabled: isFilterDisabled,
                 onClick: () => handleOpenTonalModal('posterization'),
               },
               {
                 id: 'edit-tonal-reverse-gradient',
                 label: t('Reverse Gradient'),
                 shortcut: sc('edit.invertColors'),
-                disabled:
-                  !hasOpenDocument ||
-                  !activeLayer ||
-                  activeLayerEffectivelyLocked ||
-                  activeLayer.type !== 'raster',
+                disabled: isFilterDisabled,
                 onClick: handleApplyReverseGradient,
               },
               {
                 id: 'edit-tonal-level-correction',
                 label: t('Level Correction...'),
-                disabled:
-                  !hasOpenDocument ||
-                  !activeLayer ||
-                  activeLayerEffectivelyLocked ||
-                  activeLayer.type !== 'raster',
+                disabled: isFilterDisabled,
                 onClick: () => handleOpenTonalModal('level-correction'),
               },
               {
                 id: 'edit-tonal-binarization',
                 label: t('Binarization...'),
-                disabled:
-                  !hasOpenDocument ||
-                  !activeLayer ||
-                  activeLayerEffectivelyLocked ||
-                  activeLayer.type !== 'raster',
+                disabled: isFilterDisabled,
                 onClick: () => handleOpenTonalModal('binarization'),
               },
             ],

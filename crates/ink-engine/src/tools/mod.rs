@@ -91,6 +91,49 @@ pub(crate) fn fit_preview_rgba8<'a>(
     (tw, th, Cow::Owned(v))
 }
 
+/// Box-downscales a 1-channel 8-bit grayscale mask by `k×k` for GPU previews that exceed the
+/// device's 2D texture limit.
+pub(crate) fn downscale_mask8_box(w: u32, h: u32, mask: &[u8], k: u32) -> (u32, u32, Vec<u8>) {
+    let k = k.max(1) as usize;
+    let (w, h) = (w as usize, h as usize);
+    let ow = w.div_ceil(k);
+    let oh = h.div_ceil(k);
+    let mut out = vec![0u8; ow * oh];
+    out.par_chunks_exact_mut(ow).enumerate().for_each(|(oy, row)| {
+        let y0 = oy * k;
+        let y1 = (y0 + k).min(h);
+        for ox in 0..ow {
+            let x0 = ox * k;
+            let x1 = (x0 + k).min(w);
+            let mut sum = 0u64;
+            for y in y0..y1 {
+                for x in x0..x1 {
+                    sum += u64::from(mask[y * w + x]);
+                }
+            }
+            let n = ((y1 - y0) * (x1 - x0)) as u64;
+            row[ox] = ((sum + n / 2) / n.max(1)).min(255) as u8;
+        }
+    });
+    (ow as u32, oh as u32, out)
+}
+
+/// 8-bit grayscale mask preview fitted to the device's texture limit: borrowed as-is when it
+/// fits, otherwise box-downscaled. Returns `(tex_w, tex_h, pixels)`.
+pub(crate) fn fit_preview_mask8<'a>(
+    device: &wgpu::Device,
+    w: u32,
+    h: u32,
+    mask: &'a [u8],
+) -> (u32, u32, Cow<'a, [u8]>) {
+    let k = preview_downscale_factor(w, h, device.limits().max_texture_dimension_2d);
+    if k <= 1 {
+        return (w, h, Cow::Borrowed(mask));
+    }
+    let (tw, th, v) = downscale_mask8_box(w, h, mask, k);
+    (tw, th, Cow::Owned(v))
+}
+
 pub use easy_fill::{
     easy_fill_document, easy_fill_preview, EasyFillCache, EasyFillParams, EasyFillPreview,
     EasyFillPreviewOptions,
@@ -102,10 +145,12 @@ pub use fill::{
     PaintUnfilledParams, PickedColorDto,
 };
 pub use filters::{
-    apply_filter_rgba8, apply_image_op_to_document, apply_tonal_rgba8, compute_layer_histogram,
+    apply_filter_rgba8, apply_image_op_to_document, apply_image_op_to_document_for_target,
+    apply_tonal_rgba8, compute_layer_histogram, compute_layer_histogram_for_target,
     film_grain_rgba8, gaussian_blur_rgba8, motion_blur_rgba8, render_image_op_layer_preview_rgba,
-    render_image_op_preview_rgba, unsharp_mask_rgba8, CurvePoint, FilterApplyResult, FilterSpec,
-    GradientMapStop, ImageOpSpec, LayerHistogram, LevelChannel, TonalSpec,
+    render_image_op_mask_preview_u8, render_image_op_preview_rgba, unsharp_mask_rgba8, CurvePoint,
+    FilterApplyResult, FilterSpec, GradientMapStop, ImageOpSpec, LayerHistogram, LevelChannel,
+    TonalSpec,
 };
 pub use gradient::{
     commit_gradient_to_document, render_gradient_rgba8, GradientBlendMode, GradientCommitResult,
@@ -206,23 +251,33 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     }
     return vec4<f32>(px.rgb * a, a);
 }
+
+@fragment
+fn fs_mask(in: VsOut) -> @location(0) vec4<f32> {
+    let v = textureSampleLevel(src_tex, src_sampler, in.uv, 0.0).r;
+    return vec4<f32>(v, 0.0, 0.0, 1.0);
+}
 "#;
 
 struct ToolPreviewGpu {
     bgl: wgpu::BindGroupLayout,
     pipeline: wgpu::RenderPipeline,
+    mask_pipeline: wgpu::RenderPipeline,
     uniform_buf: wgpu::Buffer,
     sampler: wgpu::Sampler,
 }
 
 /// Lightweight DX12 GPU quad overlay used for live interactive previews of Gradients,
-/// Shapes, and live Filter/Tonal previews (zero WebView2 `<canvas>`!).
+/// Shapes, and live Filter/Tonal previews (both RGBA layers and R8Unorm layer masks, zero WebView2 `<canvas>`!).
 pub struct GpuToolPreviewOverlay {
     surface_format: wgpu::TextureFormat,
     gpu: Option<ToolPreviewGpu>,
     active_tex: Option<(wgpu::Texture, wgpu::TextureView, wgpu::BindGroup, RectI32, f32)>,
     /// When set, hides this layer in the base compositor while a live Filter/Tonal replacement preview is shown.
     pub replaced_layer_id: Option<String>,
+    active_mask_tex: Option<(wgpu::Texture, wgpu::TextureView, wgpu::BindGroup, RectI32)>,
+    /// When set, overrides this layer's viewport mask in `DocMaskCache` while a live mask Filter/Tonal preview is shown.
+    pub mask_layer_id: Option<String>,
 }
 
 impl GpuToolPreviewOverlay {
@@ -232,6 +287,8 @@ impl GpuToolPreviewOverlay {
             gpu: None,
             active_tex: None,
             replaced_layer_id: None,
+            active_mask_tex: None,
+            mask_layer_id: None,
         }
     }
 
@@ -301,6 +358,31 @@ impl GpuToolPreviewOverlay {
             multiview_mask: None,
             cache: None,
         });
+        let mask_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("ink-tool-mask-overlay-pipeline"),
+            layout: Some(&pl),
+            vertex: wgpu::VertexState {
+                module: &shader,
+                entry_point: Some("vs_main"),
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &shader,
+                entry_point: Some("fs_mask"),
+                targets: &[Some(wgpu::ColorTargetState {
+                    format: wgpu::TextureFormat::R8Unorm,
+                    blend: Some(wgpu::BlendState::REPLACE),
+                    write_mask: wgpu::ColorWrites::RED,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview_mask: None,
+            cache: None,
+        });
         let uniform_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("ink-tool-overlay-uniforms"),
             size: std::mem::size_of::<ToolOverlayUniforms>() as u64,
@@ -317,13 +399,22 @@ impl GpuToolPreviewOverlay {
         ToolPreviewGpu {
             bgl,
             pipeline,
+            mask_pipeline,
             uniform_buf,
             sampler,
         }
     }
 
     pub fn is_active(&self) -> bool {
+        self.active_tex.is_some() || self.active_mask_tex.is_some()
+    }
+
+    pub fn is_rgba_active(&self) -> bool {
         self.active_tex.is_some()
+    }
+
+    pub fn has_mask_preview(&self, layer_id: &str) -> bool {
+        self.active_mask_tex.is_some() && self.mask_layer_id.as_deref() == Some(layer_id)
     }
 
     pub fn set_rgba8_preview(
@@ -335,7 +426,12 @@ impl GpuToolPreviewOverlay {
         opacity: f32,
         replaced_layer_id: Option<String>,
     ) {
-        if rect.is_empty() || rgba.len() != (rect.width as usize) * (rect.height as usize) * 4 {
+        self.active_mask_tex = None;
+        self.mask_layer_id = None;
+        let expected = (rect.width as usize)
+            .checked_mul(rect.height as usize)
+            .and_then(|n| n.checked_mul(4));
+        if rect.is_empty() || expected != Some(rgba.len()) {
             self.clear();
             return;
         }
@@ -401,14 +497,92 @@ impl GpuToolPreviewOverlay {
         self.replaced_layer_id = replaced_layer_id;
     }
 
+    pub fn set_mask8_preview(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        rect: RectI32,
+        mask8: &[u8],
+        layer_id: String,
+    ) {
+        self.active_tex = None;
+        self.replaced_layer_id = None;
+        let expected = (rect.width as usize).checked_mul(rect.height as usize);
+        if rect.is_empty() || expected != Some(mask8.len()) {
+            self.clear();
+            return;
+        }
+        let surface_format = self.surface_format;
+        let gpu = self
+            .gpu
+            .get_or_insert_with(|| Self::init_gpu(device, surface_format));
+        let (tex_w, tex_h, mask8) = fit_preview_mask8(device, rect.width, rect.height, mask8);
+        let tex = device.create_engine_texture(&wgpu::TextureDescriptor {
+            label: Some("ink-tool-preview-mask8"),
+            size: wgpu::Extent3d {
+                width: tex_w,
+                height: tex_h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &mask8,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(tex_w),
+                rows_per_image: Some(tex_h),
+            },
+            wgpu::Extent3d {
+                width: tex_w,
+                height: tex_h,
+                depth_or_array_layers: 1,
+            },
+        );
+        let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("ink-tool-mask-overlay-bg"),
+            layout: &gpu.bgl,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: gpu.uniform_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&gpu.sampler),
+                },
+            ],
+        });
+        self.active_mask_tex = Some((tex, view, bg, rect));
+        self.mask_layer_id = Some(layer_id);
+    }
+
     pub fn clear(&mut self) {
         self.active_tex = None;
         self.replaced_layer_id = None;
+        self.active_mask_tex = None;
+        self.mask_layer_id = None;
     }
 
     /// Releases the lazily-allocated preview GPU pipeline & uniform buffer when no overlay is active.
     pub fn release_gpu_if_idle(&mut self) {
-        if self.active_tex.is_none() {
+        if self.active_tex.is_none() && self.active_mask_tex.is_none() {
             self.gpu = None;
         }
     }
@@ -423,7 +597,75 @@ impl GpuToolPreviewOverlay {
         if let Some((_, _, _, rect, _)) = &self.active_tex {
             bytes = bytes.saturating_add((rect.width as u64) * (rect.height as u64) * 4);
         }
+        if let Some((_, _, _, rect)) = &self.active_mask_tex {
+            bytes = bytes.saturating_add((rect.width as u64) * (rect.height as u64));
+        }
         bytes
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn encode_mask_preview(
+        &self,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        doc_w: u32,
+        doc_h: u32,
+        camera: &CameraState,
+        vp_w: u32,
+        vp_h: u32,
+        dpr: f32,
+        target_view: &wgpu::TextureView,
+    ) {
+        let Some(ref gpu) = self.gpu else {
+            return;
+        };
+        let Some((_, _, ref bg, rect)) = self.active_mask_tex else {
+            return;
+        };
+        if vp_w == 0 || vp_h == 0 || rect.is_empty() {
+            return;
+        }
+        let u = ToolOverlayUniforms {
+            viewport_size_phys: [vp_w as f32, vp_h as f32],
+            doc_size: [doc_w as f32, doc_h as f32],
+            pan_css: [camera.pan_x, camera.pan_y],
+            zoom: camera.zoom.max(0.01),
+            rotation_rad: camera.rotation.to_radians(),
+            flip: [
+                if camera.flip_x { -1.0 } else { 1.0 },
+                if camera.flip_y { -1.0 } else { 1.0 },
+            ],
+            dpr: dpr.max(0.05),
+            opacity: 1.0,
+            rect_doc: [
+                rect.x as f32,
+                rect.y as f32,
+                rect.width as f32,
+                rect.height as f32,
+            ],
+        };
+        queue.write_buffer(&gpu.uniform_buf, 0, bytemuck::bytes_of(&u));
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("ink-tool-mask-overlay-pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target_view,
+                depth_slice: None,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        pass.set_viewport(0.0, 0.0, vp_w as f32, vp_h as f32, 0.0, 1.0);
+        pass.set_scissor_rect(0, 0, vp_w, vp_h);
+        pass.set_pipeline(&gpu.mask_pipeline);
+        pass.set_bind_group(0, bg, &[]);
+        pass.draw(0..6, 0..1);
     }
 
     #[allow(clippy::too_many_arguments)]

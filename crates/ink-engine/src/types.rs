@@ -833,6 +833,11 @@ pub enum EngineCommand {
         opacity: f32,
         replaced_layer_id: Option<String>,
     },
+    SetToolPreviewMask8 {
+        rect: crate::tiles::RectI32,
+        mask8: Vec<u8>,
+        layer_id: String,
+    },
     ClearToolPreview,
     RemoteStrokeStart(crate::collab::RemoteStrokeStartParams),
     RemoteStrokeChunk {

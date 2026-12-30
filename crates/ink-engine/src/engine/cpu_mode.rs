@@ -380,7 +380,9 @@ impl EngineThreadState {
                 self.pending_doc_sync = true;
                 self.dirty = true;
             }
-            EngineCommand::SetToolPreviewRgba8 { .. } | EngineCommand::ClearToolPreview => {}
+            EngineCommand::SetToolPreviewRgba8 { .. }
+            | EngineCommand::SetToolPreviewMask8 { .. }
+            | EngineCommand::ClearToolPreview => {}
             EngineCommand::RemoteStrokeStart(params) => {
                 if let Some(cpu) = self.cpu.as_mut() {
                     cpu.remote_drafts.start_stroke(params);

@@ -3250,6 +3250,105 @@ fn test_wave2a_dx12_dither_in_stack_overlays_caches_and_pro_cursor() {
         renderer.tile_pool_mut().invalidate_document(&doc.id);
     }
 
+    // --- 2b. Live Mask Tool Preview (R8Unorm -> DocMaskCache override + Clear) ---
+    {
+        let mut doc = Document::new_blank(
+            "doc-mask-preview",
+            "Mask Preview",
+            CanvasDimensions {
+                width: 128,
+                height: 128,
+                dpi: 72,
+            },
+            CanvasColorMode::Color,
+            "#ffffff",
+            60.0,
+            50,
+        );
+        doc.layers.clear();
+        // `doc.layers` is ordered top-to-bottom: `fg` on top of `bg`.
+        doc.layers.push({
+            let mut m = LayerNodeMeta::new_raster("fg", "FG");
+            m.visible = true;
+            m.has_mask = true;
+            m.mask_enabled = Some(true);
+            let mut node = LayerNode::new(m, TileFormat::Color32Bit);
+            node.grid.init_mask(255); // Reveal all initially
+            node
+        });
+        doc.layers.push({
+            let mut m = LayerNodeMeta::new_raster("bg", "BG");
+            m.visible = true;
+            LayerNode::new(m, TileFormat::Color32Bit)
+        });
+        doc.active_layer_id = Some("fg".to_string());
+        fill_layer_rect(&mut doc, "bg", RectI32::new(0, 0, 128, 128), [0, 0, 255, 255]);
+        fill_layer_rect(&mut doc, "fg", RectI32::new(0, 0, 128, 128), [255, 0, 0, 255]);
+        let _ = renderer.sync_document(&mut doc, None);
+
+        // Preview a mask that hides the left half (0) and keeps the right half (255)
+        let mut preview_mask = vec![255u8; 128 * 128];
+        for y in 0..128 {
+            for x in 0..64 {
+                preview_mask[y * 128 + x] = 0;
+            }
+        }
+        renderer.set_tool_preview_mask8(
+            RectI32::new(0, 0, 128, 128),
+            &preview_mask,
+            "fg".to_string(),
+        );
+
+        let _ = renderer.render_document_frame(
+            &doc,
+            None,
+            &CompositorDisplayConfig::default(),
+            &vp,
+            &cam,
+            &[],
+            false,
+            false,
+            &CursorConfig::default(),
+            None,
+            true,
+        );
+        let (_, _, rgba) = renderer.readback_headless_rgba8().unwrap();
+        let left_px = pixel_at(&rgba, 128, 32, 64);
+        let right_px = pixel_at(&rgba, 128, 96, 64);
+        assert!(
+            left_px[0] < 10 && left_px[2] > 245,
+            "Hidden left half of mask preview must reveal Blue BG, got {left_px:?}"
+        );
+        assert!(
+            right_px[0] > 245 && right_px[2] < 10,
+            "Revealed right half of mask preview must stay Red FG, got {right_px:?}"
+        );
+
+        // Clear preview -> original reveal-all mask is restored without document mutation!
+        renderer.clear_tool_preview();
+        let _ = renderer.render_document_frame(
+            &doc,
+            None,
+            &CompositorDisplayConfig::default(),
+            &vp,
+            &cam,
+            &[],
+            false,
+            false,
+            &CursorConfig::default(),
+            None,
+            true,
+        );
+        let (_, _, cleared_rgba) = renderer.readback_headless_rgba8().unwrap();
+        let left_after = pixel_at(&cleared_rgba, 128, 32, 64);
+        assert!(
+            left_after[0] > 245 && left_after[2] < 10,
+            "Clearing mask preview must restore Red FG on left half, got {left_after:?}"
+        );
+        assert!(doc.layer("fg").unwrap().grid.mask_tiles.is_empty());
+        renderer.tile_pool_mut().invalidate_document(&doc.id);
+    }
+
     // --- 3. DocMaskCache Cross-Doc Isolation + live_merge BG Cache Hits + VRAM Accounting ---
     {
         let mut cache = DocMaskCache::new();

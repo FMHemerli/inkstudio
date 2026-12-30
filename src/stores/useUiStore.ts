@@ -116,17 +116,22 @@ export const INITIAL_APP_DIALOG_STATE: AppDialogState = {
 export interface FilterModalState {
   isOpen: boolean;
   type: FilterType;
+  targetLayerId?: string;
+  targetMask?: boolean;
 }
 
 export const INITIAL_FILTER_MODAL_STATE: FilterModalState = {
   isOpen: false,
   type: 'gaussian-blur',
+  targetLayerId: undefined,
+  targetMask: false,
 };
 
 export interface TonalModalState {
   isOpen: boolean;
   type: TonalCorrectionType;
   targetLayerId: string;
+  targetMask?: boolean;
   beforeTileSnapshot: Map<string, TileSnapshotEntry> | null;
   histograms: TileHistogramMap | null;
   selectionMask: Uint8Array | null;
@@ -741,13 +746,20 @@ export const uiStoreActions = {
     useUiStore.setState({ appClosePrompt: { ...INITIAL_APP_CLOSE_PROMPT_STATE } });
   },
 
-  openFilterModal(type: FilterType): void {
-    useUiStore.setState({ filterModalState: { isOpen: true, type } });
+  openFilterModal(type: FilterType, targetLayerId?: string, targetMask = false): void {
+    useUiStore.setState({
+      filterModalState: { isOpen: true, type, targetLayerId, targetMask },
+    });
   },
 
   closeFilterModal(): void {
     useUiStore.setState((prev) => ({
-      filterModalState: { ...prev.filterModalState, isOpen: false },
+      filterModalState: {
+        ...prev.filterModalState,
+        isOpen: false,
+        targetLayerId: undefined,
+        targetMask: false,
+      },
     }));
   },
 

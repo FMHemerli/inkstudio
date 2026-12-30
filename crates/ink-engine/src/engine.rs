@@ -4871,6 +4871,15 @@ impl EngineThreadState {
                         .set_tool_preview_rgba8(rect, &rgba, opacity, replaced_layer_id);
                     self.dirty = true;
                 }
+                EngineCommand::SetToolPreviewMask8 {
+                    rect,
+                    mask8,
+                    layer_id,
+                } => {
+                    self.renderer
+                        .set_tool_preview_mask8(rect, &mask8, layer_id);
+                    self.dirty = true;
+                }
                 EngineCommand::ClearToolPreview => {
                     self.renderer.clear_tool_preview();
                     self.dirty = true;

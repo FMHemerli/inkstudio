@@ -1517,6 +1517,10 @@ pub fn set_tool_preview_rgba8(rect: RectI32, rgba: Vec<u8>, opacity: f32, replac
     send(EngineCommand::SetToolPreviewRgba8 { rect, rgba, opacity, replaced_layer_id });
 }
 
+pub fn set_tool_preview_mask8(rect: RectI32, mask8: Vec<u8>, layer_id: String) {
+    send(EngineCommand::SetToolPreviewMask8 { rect, mask8, layer_id });
+}
+
 pub fn clear_tool_preview() {
     send(EngineCommand::ClearToolPreview);
 }

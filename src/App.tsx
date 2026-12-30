@@ -89,6 +89,8 @@ import {
   computeMoveLayerStep,
   getAdjacentVisibleLayerId,
   getFolderDescendantIds,
+  isLayerMaskDisabled,
+  isMaskEditTargetActive,
 } from './hooks/layerManager/layerTreeOps';
 import { useCollabSync } from './hooks/useCollabSync';
 import { useTonalAndFilterActions } from './hooks/useTonalAndFilterActions';
@@ -1333,6 +1335,7 @@ export function App() {
     layers: layerMgr.layers,
     activeLayer: layerMgr.activeLayer,
     activeLayerId: layerMgr.activeLayerId,
+    selectedLayerIds: layerMgr.selectedLayerIds,
     selection: selectionTools.selection,
     setActiveLayerId: layerMgr.setActiveLayerId,
     updateLayerThumbnail: layerMgr.updateLayerThumbnail,
@@ -1875,13 +1878,22 @@ export function App() {
   );
 
   const handleRecordedReverseGradient = useCallback(() => {
+    const isMaskTarget = isMaskEditTargetActive(
+      useDocumentStore.getState().activeEditTarget,
+      layerMgr.activeLayer,
+      layerMgr.selectedLayerIds
+    );
+    const canInvert = isMaskTarget
+      ? !isLayerMaskDisabled(layerMgr.activeLayer)
+      : layerMgr.activeLayer?.type === 'raster';
     tonalActions.handleApplyReverseGradient();
-    if (layerMgr.activeLayer?.type === 'raster' && canRecordPixelStep()) {
+    if (canInvert && canRecordPixelStep()) {
       recordTonalStep('reverse-gradient');
     }
   }, [
     tonalActions.handleApplyReverseGradient,
     layerMgr.activeLayer,
+    layerMgr.selectedLayerIds,
     canRecordPixelStep,
     recordTonalStep,
   ]);

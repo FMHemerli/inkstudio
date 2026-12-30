@@ -4634,20 +4634,23 @@ export interface NativeLayerHistogram {
 export async function nativeImageOpPreview(
   op: NativeImageOpSpec,
   layerId?: string | null,
-  docId?: string | null
+  docId?: string | null,
+  targetMask?: boolean
 ): Promise<NativeRectI32 | null> {
   if (!isTauriDesktopRuntime()) return null;
   return invokeNative<NativeRectI32>('native_image_op_preview', {
     docId: docId ?? null,
     layerId: layerId ?? null,
     op,
+    targetMask: targetMask ?? false,
   });
 }
 
 export async function nativeImageOpApply(
   op: NativeImageOpSpec,
   layerId?: string | null,
-  docId?: string | null
+  docId?: string | null,
+  targetMask?: boolean
 ): Promise<{ modified: boolean; layerId: string; dirtyRect: NativeRectI32 } | null> {
   if (!isTauriDesktopRuntime()) return null;
   return inVectorRasterOrder(() =>
@@ -4657,6 +4660,7 @@ export async function nativeImageOpApply(
         docId: docId ?? null,
         layerId: layerId ?? null,
         op,
+        targetMask: targetMask ?? false,
       }
     )
   );
@@ -4664,12 +4668,14 @@ export async function nativeImageOpApply(
 
 export async function nativeLayerHistogram(
   layerId?: string | null,
-  docId?: string | null
+  docId?: string | null,
+  targetMask?: boolean
 ): Promise<NativeLayerHistogram | null> {
   if (!isTauriDesktopRuntime()) return null;
   const raw = await invokeNative<Partial<NativeLayerHistogram>>('native_layer_histogram', {
     docId: docId ?? null,
     layerId: layerId ?? null,
+    targetMask: targetMask ?? false,
   });
   if (!raw) return null;
   const rgb = Array.isArray(raw.rgb)

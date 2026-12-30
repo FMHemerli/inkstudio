@@ -3275,6 +3275,18 @@ mod win_host {
         }
     }
 
+    pub fn set_tool_preview_mask8(rect: RectI32, mask8: Vec<u8>, layer_id: String) {
+        if let Ok(guard) = RUNTIME.lock() {
+            if let Some(rt) = guard.as_ref() {
+                rt.engine.send_command(EngineCommand::SetToolPreviewMask8 {
+                    rect,
+                    mask8,
+                    layer_id,
+                });
+            }
+        }
+    }
+
     pub fn clear_tool_preview() {
         if let Ok(guard) = RUNTIME.lock() {
             if let Some(rt) = guard.as_ref() {
@@ -3525,6 +3537,7 @@ mod win_host {
         _replaced_layer_id: Option<String>,
     ) {
     }
+    pub fn set_tool_preview_mask8(_rect: RectI32, _mask8: Vec<u8>, _layer_id: String) {}
     pub fn clear_tool_preview() {}
     pub fn remote_stroke_start(_params: RemoteStrokeStartParams) {}
     pub fn remote_stroke_chunk(
@@ -3558,7 +3571,7 @@ pub use win_host::{
     set_collab_points_enabled, set_cursor, set_cursor_pro_options, set_cursor_shape,
     set_display_config, set_document, set_full_brush, set_mask_mode, set_occluded_rects,
     quick_shape_apply, set_policy, set_pressure_curve, set_quick_shape_enabled, set_rulers, set_stabilizer_mode, set_symmetry_ruler,
-    set_tool_preview_rgba8, set_viewport, set_vram_budget, shutdown, sync_active_document,
+    set_tool_preview_mask8, set_tool_preview_rgba8, set_viewport, set_vram_budget, shutdown, sync_active_document,
     transform_begin, transform_cancel, transform_commit, transform_switch_mode, transform_update,
     upload_brush_texture,
 };
@@ -3587,7 +3600,7 @@ pub use macos_host::{
     set_collab_points_enabled, set_cursor, set_cursor_pro_options, set_cursor_shape,
     set_display_config, set_document, set_full_brush, set_mask_mode, set_occluded_rects,
     quick_shape_apply, set_policy, set_pressure_curve, set_quick_shape_enabled, set_rulers, set_stabilizer_mode, set_symmetry_ruler,
-    set_tool_preview_rgba8, set_viewport, set_vram_budget, shutdown, sync_active_document,
+    set_tool_preview_mask8, set_tool_preview_rgba8, set_viewport, set_vram_budget, shutdown, sync_active_document,
     transform_begin, transform_cancel, transform_commit, transform_switch_mode, transform_update,
     upload_brush_texture,
 };
@@ -3623,7 +3636,7 @@ pub use linux_host::{
     set_collab_points_enabled, set_cursor, set_cursor_pro_options, set_cursor_shape,
     set_display_config, set_document, set_full_brush, set_mask_mode, set_occluded_rects,
     quick_shape_apply, set_policy, set_pressure_curve, set_quick_shape_enabled, set_rulers, set_stabilizer_mode, set_symmetry_ruler,
-    set_tool_preview_rgba8, set_viewport, set_vram_budget, shutdown, sync_active_document,
+    set_tool_preview_mask8, set_tool_preview_rgba8, set_viewport, set_vram_budget, shutdown, sync_active_document,
     transform_begin, transform_cancel, transform_commit, transform_switch_mode, transform_update,
     upload_brush_texture,
 };
