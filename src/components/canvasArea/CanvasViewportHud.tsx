@@ -24,6 +24,7 @@ import { CanvasDimensions, usesFillBrush } from '../../types/editor';
 import { CanvasAreaProps } from './types';
 import { QuickPalettePopover } from './QuickPalettePopover';
 import { useI18n } from '../../i18n';
+import { useLengthFormat } from '../../utils/lengthUnit';
 import type { NativeEngineDiagnostics } from '../../utils/nativeEngineBridge';
 import { nativeGpuBackendLabel } from '../../utils/nativeGpuApi';
 import { nativeEngineGenericName } from '../../utils/performanceManager';
@@ -557,6 +558,7 @@ export const CanvasViewportHud: React.FC<CanvasViewportHudProps> = ({
   onClearNativeCanvas: _onClearNativeCanvas,
 }) => {
   const { t } = useI18n();
+  const length = useLengthFormat();
   const [debugPerfHudEnabled, setDebugPerfHudEnabled] = useState<boolean>(readDebugPerfHudEnabled);
 
   useEffect(() => {
@@ -922,20 +924,20 @@ export const CanvasViewportHud: React.FC<CanvasViewportHudProps> = ({
           >
             <div className="flex items-center gap-2 text-[11px] font-ui-mono tabular-nums font-medium text-ui-primary">
               <span>
-                {t('Size {size}px', {
-                  size: liveResizePreview
+                {t('Size {size}', {
+                  size: length.format(liveResizePreview
                     ? tool === 'liquify' ||
                       tool === 'retouch' ||
                       usesFillBrush(tool, fillSettings)
-                      ? Math.round(liveResizePreview.size)
+                      ? length.roundPx(liveResizePreview.size)
                       : liveResizePreview.size
                     : tool === 'liquify' && liquifySettings
                       ? liquifySettings.size
                       : tool === 'retouch' && retouchSettings
                         ? retouchSettings.size
                         : usesFillBrush(tool, fillSettings)
-                          ? Math.round(fillSettings?.brushSize ?? 24)
-                          : brushSettings.size,
+                          ? (fillSettings?.brushSize ?? 24)
+                          : brushSettings.size),
                 })}
               </span>
               {!usesFillBrush(tool, fillSettings) &&

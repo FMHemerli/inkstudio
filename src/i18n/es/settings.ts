@@ -71,6 +71,11 @@ export const ES_SETTINGS: TranslationDictionary = {
   'Cursor Coordinates': 'Coordenadas del cursor',
   'Stylus Pressure Readout': 'Indicador de presión del lápiz',
   'Application': 'Aplicación',
+  'Units': 'Unidades',
+  'Pixels (px)': 'Píxeles (px)',
+  'Millimeters (mm)': 'Milímetros (mm)',
+  'Brush sizes, canvas size and cursor position, from the resolution of the canvas':
+    'Tamaño del pincel y del lienzo y posición del cursor, según la resolución del lienzo',
   'Confirm before deleting brushes': 'Confirmar antes de eliminar pinceles',
   'Deleting a whole group of brushes always asks':
     'Al eliminar un grupo entero de pinceles siempre se pregunta',

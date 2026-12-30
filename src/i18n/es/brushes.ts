@@ -1174,11 +1174,11 @@ export const ES_BRUSHES: TranslationDictionary = {
   'Brush Size': 'Tamaño del pincel',
   'Brush size [{name}]': 'Tamaño del pincel [{name}]',
   'Brush Size Options': 'Opciones del tamaño del pincel',
-  'Current: {size} px': 'Actual: {size} px',
+  'Current: {size}': 'Actual: {size}',
   'Reset Size to Default': 'Restablecer el tamaño al valor predeterminado',
-  'Brush Size ([ / ]): {size}px': 'Tamaño del pincel ([ / ]): {size}px',
-  'Brush Size: {size}px (Drag · Shift for fine · Double-click to reset)':
-    'Tamaño del pincel: {size}px (arrastra · Shift para ajuste fino · doble clic para restablecer)',
+  'Brush Size ([ / ]): {size}': 'Tamaño del pincel ([ / ]): {size}',
+  'Brush Size: {size} (Drag · Shift for fine · Double-click to reset)':
+    'Tamaño del pincel: {size} (arrastra · Shift para ajuste fino · doble clic para restablecer)',
   'Opacity: {pct}% (Drag · Shift for fine · Double-click to reset)':
     'Opacidad: {pct}% (arrastra · Shift para ajuste fino · doble clic para restablecer)',
   'Strength: {pct}% (Drag · Shift for fine · Double-click to reset)':

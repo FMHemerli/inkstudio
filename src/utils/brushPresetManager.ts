@@ -52,22 +52,27 @@ export const BRUSH_SIZE_PRESETS: number[] = [
 /**
  * Steps the given brush size down (-1) or up (+1) through BRUSH_SIZE_PRESETS cleanly.
  */
-export function stepBrushSizePreset(currentSize: number, direction: -1 | 1): number {
+export function stepBrushSizePreset(
+  currentSize: number,
+  direction: -1 | 1,
+  presets: number[] = BRUSH_SIZE_PRESETS
+): number {
   const eps = 0.04;
   if (direction > 0) {
-    for (let i = 0; i < BRUSH_SIZE_PRESETS.length; i++) {
-      if (BRUSH_SIZE_PRESETS[i] > currentSize + eps) {
-        return BRUSH_SIZE_PRESETS[i];
+    for (let i = 0; i < presets.length; i++) {
+      if (presets[i] > currentSize + eps) {
+        return presets[i];
       }
     }
-    return BRUSH_SIZE_PRESETS[BRUSH_SIZE_PRESETS.length - 1];
+    // A list in millimeters can end before the largest size
+    return Math.max(currentSize, presets[presets.length - 1]);
   } else {
-    for (let i = BRUSH_SIZE_PRESETS.length - 1; i >= 0; i--) {
-      if (BRUSH_SIZE_PRESETS[i] < currentSize - eps) {
-        return BRUSH_SIZE_PRESETS[i];
+    for (let i = presets.length - 1; i >= 0; i--) {
+      if (presets[i] < currentSize - eps) {
+        return presets[i];
       }
     }
-    return BRUSH_SIZE_PRESETS[0];
+    return Math.min(currentSize, presets[0]);
   }
 }
 

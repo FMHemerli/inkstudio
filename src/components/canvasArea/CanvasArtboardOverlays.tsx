@@ -1,4 +1,5 @@
 import React from 'react';
+import { useLengthFormat } from '../../utils/lengthUnit';
 import { buildShapeSvgPaths, isOpenShape, resolveShapeFillColor } from '../../utils/shapeEngine';
 import { SelectionOverlay } from '../SelectionOverlay';
 import { GradientOverlay } from '../GradientOverlay';
@@ -42,6 +43,7 @@ export const CanvasArtboardOverlays: React.FC<CanvasArtboardOverlaysProps> = ({
   liveFlipX,
   liveFlipY,
 }) => {
+  const length = useLengthFormat();
   const {
     dimensions,
     peers = [],
@@ -328,8 +330,8 @@ export const CanvasArtboardOverlays: React.FC<CanvasArtboardOverlaysProps> = ({
         const dashArray = s.dashed ? `${Math.max(1, s.dashLength)} ${Math.max(1, s.dashGap)}` : undefined;
         const invZoom = 1 / Math.max(0.05, liveZoom);
         const readoutText = open
-          ? `${Math.round(geom.length)}px · ${Math.round(geom.angleDeg)}°`
-          : `${Math.round(geom.width)} × ${Math.round(geom.height)}px`;
+          ? `${length.format(Math.round(geom.length))} · ${Math.round(geom.angleDeg)}°`
+          : `${length.toUnit(Math.round(geom.width))} × ${length.format(Math.round(geom.height))}`;
         return (
           <>
             <svg

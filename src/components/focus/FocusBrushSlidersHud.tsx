@@ -102,11 +102,11 @@ export const FocusBrushSlidersHud: React.FC<FocusBrushSlidersHudProps> = React.m
 
     const handleSizeChange = (nextSize: number) => {
       if (isLiquify) {
-        toolStoreActions.updateLiquifySettings({ size: Math.round(nextSize) });
+        toolStoreActions.updateLiquifySettings({ size: nextSize });
       } else if (isRetouch) {
-        toolStoreActions.updateRetouchSettings({ size: Math.round(nextSize) });
+        toolStoreActions.updateRetouchSettings({ size: nextSize });
       } else if (isFillBrush) {
-        toolStoreActions.updateFillSettings({ brushSize: Math.round(nextSize) });
+        toolStoreActions.updateFillSettings({ brushSize: nextSize });
       } else {
         toolStoreActions.updateBrushSettings({ size: nextSize });
       }
@@ -217,6 +217,7 @@ export const FocusBrushSlidersHud: React.FC<FocusBrushSlidersHudProps> = React.m
               step={minSize < 1 ? 0.5 : 1}
               defaultValue={defaultSize}
               unit="px"
+              isLength
               formatValue={(v) => `${v < 10 ? v.toFixed(1) : Math.round(v)}px`}
               value={currentSize}
               onChange={handleSizeChange}

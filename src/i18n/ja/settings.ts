@@ -71,6 +71,11 @@ export const JA_SETTINGS: TranslationDictionary = {
   'Cursor Coordinates': 'カーソル座標',
   'Stylus Pressure Readout': '筆圧インジケーター',
   'Application': 'アプリケーション',
+  'Units': '単位',
+  'Pixels (px)': 'ピクセル（px）',
+  'Millimeters (mm)': 'ミリメートル（mm）',
+  'Brush sizes, canvas size and cursor position, from the resolution of the canvas':
+    'ブラシサイズ、キャンバスサイズ、カーソル位置をキャンバスの解像度から計算します',
   'Confirm before deleting brushes': 'ブラシを削除する前に確認する',
   'Deleting a whole group of brushes always asks': 'グループごと削除するときは常に確認します',
   'Confirm before closing Ink Studio': 'Ink Studio を閉じる前に確認する',

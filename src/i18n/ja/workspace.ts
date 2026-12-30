@@ -629,7 +629,7 @@ export const JA_WORKSPACE: TranslationDictionary = {
   // =========================================================================
   // Canvas Viewport HUD (CanvasViewportHud.tsx)
   // =========================================================================
-  'Size {size}px': 'サイズ {size}px',
+  'Size {size}': 'サイズ {size}',
   'Hard {value}%': '硬さ {value}%',
   'Quick Palette': 'クイックパレット',
   'Drop 3D model (.glb, .gltf, .obj, .fbx) to load':
