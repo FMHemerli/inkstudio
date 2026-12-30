@@ -9,6 +9,7 @@ import {
   HistoryItemMeta,
   LayerColorLabel,
   LayerItem,
+  LayerStyles,
   MenuSection,
   NewCanvasOptions,
   TransformSession,
@@ -594,6 +595,7 @@ export interface AppShellProps {
   toggleTone: (id: string) => void;
   setToneSettings: (id: string, patch: ToneLayerSettings, isPreview?: boolean) => void;
   toggleLayerColor: (id: string) => void;
+  updateLayerStyles?: (id: string, styles: LayerStyles) => void;
   setLayerColor: (id: string, color: string) => void;
   setLayerSubColor: (id: string, color: string) => void;
   setLayerExpressionColor: (id: string, mode: ExpressionColor) => void;
@@ -699,6 +701,7 @@ export const AppShell: React.FC<AppShellProps> = React.memo(
     toggleTone,
     setToneSettings,
     toggleLayerColor,
+    updateLayerStyles,
     setLayerColor,
     setLayerSubColor,
     setLayerExpressionColor,
@@ -1035,6 +1038,7 @@ export const AppShell: React.FC<AppShellProps> = React.memo(
         onSetToneSettings: setToneSettings,
         onCreateToneLayer: canvasProps.onFillScreentone,
         onToggleLayerColor: toggleLayerColor,
+        onUpdateLayerStyles: updateLayerStyles,
         onSetLayerColor: setLayerColor,
         onSetLayerSubColor: setLayerSubColor,
         onSetLayerExpressionColor: setLayerExpressionColor,
@@ -1112,6 +1116,7 @@ export const AppShell: React.FC<AppShellProps> = React.memo(
         setToneSettings,
         canvasProps.onFillScreentone,
         toggleLayerColor,
+        updateLayerStyles,
         setLayerColor,
         setLayerSubColor,
         setLayerExpressionColor,

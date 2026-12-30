@@ -291,6 +291,7 @@ pub(crate) fn new_layer(id: String, name: &str, layer_type: &str) -> AssembledLa
         tone: None,
         color_label: None,
         is_reference: false,
+        styles: None,
     }
 }
 

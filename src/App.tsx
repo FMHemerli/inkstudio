@@ -10,6 +10,7 @@ import {
   FilterType,
   LayerColorLabel,
   LayerItem,
+  LayerStyles,
   LayerTreeDelta,
   isFolderLikeLayer,
   isPixelOnlyVectorLayer,
@@ -2278,6 +2279,14 @@ export function App() {
     showToast,
   ]);
 
+  const handleGuardedUpdateLayerStyles = useCallback(
+    (id: string, styles: LayerStyles) => {
+      if (!checkCollabLayerEdit(id)) return;
+      layerMgr.updateLayerStyles(id, styles);
+    },
+    [checkCollabLayerEdit, layerMgr.updateLayerStyles]
+  );
+
   const handleGuardedSetLayerColorLabel = useCallback(
     (id: string, colorLabel: LayerColorLabel) => {
       if (!checkCollabLayerEdit(id)) return;
@@ -3378,6 +3387,7 @@ export function App() {
       toggleTone={handleRecordedToggleTone}
       setToneSettings={layerMgr.setToneSettings}
       toggleLayerColor={handleRecordedToggleLayerColor}
+      updateLayerStyles={handleGuardedUpdateLayerStyles}
       setLayerColor={layerMgr.setLayerColor}
       setLayerSubColor={layerMgr.setLayerSubColor}
       setLayerExpressionColor={handleRecordedSetExpressionColor}

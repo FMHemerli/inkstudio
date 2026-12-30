@@ -45,6 +45,7 @@ import {
   HistoryItemMeta,
   LayerColorLabel,
   LayerItem,
+  LayerStyles,
   BlendMode,
   ToolType,
   CanvasColorMode,
@@ -54,6 +55,7 @@ import {
 import { ADJUSTMENT_TYPES } from '../utils/adjustmentTypes';
 import type { ToneLayerSettings } from '../types/editor';
 import { ToneSettingsPanel } from './tone/ToneSettingsPanel';
+import { LayerBorderControl } from './LayerBorderControl';
 import { BLEND_MODES } from '../utils/canvasUtils';
 import {
   areDeleteTargetsBlockedByLock,
@@ -228,6 +230,7 @@ export interface RightSidebarProps {
     initialType?: AdjustmentType
   ) => void;
   onOpenLayerStylesModal?: (layerId: string) => void;
+  onUpdateLayerStyles?: (layerId: string, styles: LayerStyles) => void;
   onEditVectorLayer?: (layer: LayerItem) => void;
   onRasterizeLayer?: (layerId: string) => void;
   onMergeFolder?: (folderId: string) => void;
@@ -423,6 +426,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
   onToggleMaskLinked,
   onOpenAdjustmentModal,
   onOpenLayerStylesModal,
+  onUpdateLayerStyles,
   onEditVectorLayer,
   onRasterizeLayer,
   onMergeFolder,
@@ -962,9 +966,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
   );
   const activeLayerProtectedFromFolderMerge = isLayerProtectedFromDelete(layers, activeLayer?.id);
   const activeLayerCanHaveMask = Boolean(activeLayer && !isFolderLikeLayer(activeLayer));
-  const activeLayerCanHaveStyles = Boolean(
-    activeLayer && !isFolderLikeLayer(activeLayer) && activeLayer.type !== 'adjustment'
-  );
+  const activeLayerCanHaveStyles = Boolean(activeLayer && activeLayer.type !== 'adjustment');
 
   // Build ancestor depth + collapsed visibility map for nested folder trees
   const layerMapById = new Map(displayLayers.map((l) => [l.id, l]));
@@ -2859,6 +2861,13 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                   })}
                 </div>
 
+                {activeLayer && activeLayerCanHaveStyles && onUpdateLayerStyles && (
+                  <LayerBorderControl
+                    styles={activeLayer.styles}
+                    lockTooltip={activeLayerLockTooltip}
+                    onChange={(styles) => onUpdateLayerStyles(activeLayer.id, styles)}
+                  />
+                )}
                 {/* Tucked Collapsible Accordions for Advanced Layer Settings */}
                 {activeLayer && !isFolderLikeLayer(activeLayer) && (
                   <div className="shrink-0 border-t border-ui-subtle bg-ui-panel max-h-[45%] overflow-y-auto">
@@ -3440,9 +3449,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                   </button>
                 )}
 
-              {!isFolderLikeLayer(targetLayer) &&
-                targetLayer.type !== 'adjustment' &&
-                onOpenLayerStylesModal && (
+              {targetLayer.type !== 'adjustment' && onOpenLayerStylesModal && (
                   <button
                     type="button"
                     onClick={() => {

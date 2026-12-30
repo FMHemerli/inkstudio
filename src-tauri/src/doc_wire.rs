@@ -150,6 +150,8 @@ pub struct AssembledLayer {
     pub tone: Option<LayerTone>,
     pub color_label: Option<ink_engine::LayerColorLabel>,
     pub is_reference: bool,
+    /// `LayerStyles` of the layer.
+    pub styles: Option<serde_json::Value>,
 }
 
 /// Complete parsed document ready for direct zero-copy hydration into `ink-engine`

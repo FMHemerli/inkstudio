@@ -947,6 +947,7 @@ pub fn parse_psd_assembled(bytes: &[u8]) -> Result<crate::doc_wire::ParsedDocume
                 tone: None,
                 color_label: None,
                 is_reference: false,
+                styles: None,
             });
         }
     }
@@ -1134,6 +1135,7 @@ fn assemble_layers(
                     tone: None,
                     color_label: None,
                     is_reference: false,
+                    styles: None,
                 });
             }
 
@@ -1182,6 +1184,7 @@ fn assemble_layers(
                 tone: None,
                 color_label: None,
                 is_reference: false,
+                styles: None,
             })
         })
         .collect()

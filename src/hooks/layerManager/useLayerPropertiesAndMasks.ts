@@ -6,7 +6,6 @@ import {
   LayerColorLabel,
   LayerItem,
   LayerStyles,
-  isFolderLikeLayer,
 } from '../../types/editor';
 import { ADJUSTMENT_LABELS, sliderAdjustment } from '../../utils/adjustmentTypes';
 
@@ -628,7 +627,7 @@ export function useLayerPropertiesAndMasks(
       if (!preview) {
         const prev = layersRef.current;
         const target = prev.find((l) => l.id === id);
-        if (!styles || !target || isFolderLikeLayer(target) || isLayerEffectivelyLocked(prev, target.id)) return;
+        if (!styles || !target || target.type === 'adjustment' || isLayerEffectivelyLocked(prev, target.id)) return;
         preview = { docId, layerId: target.id, original: target.styles, latest: undefined };
       }
       stylesPreviewRef.current = styles ? preview : null;
@@ -651,7 +650,7 @@ export function useLayerPropertiesAndMasks(
     (id: string, styles: LayerStyles) => {
       const prev = layersRef.current;
       const target = prev.find((l) => l.id === id);
-      if (!target || isFolderLikeLayer(target) || isLayerEffectivelyLocked(prev, id)) return;
+      if (!target || target.type === 'adjustment' || isLayerEffectivelyLocked(prev, id)) return;
       const docId = activeSessionIdRef.current;
       const preview = stylesPreviewRef.current;
       stylesPreviewRef.current = null;
@@ -677,6 +676,7 @@ export function useLayerPropertiesAndMasks(
   );
 
   return {
+    stylesPreviewRef,
     toggleVisibility,
     setOpacity,
     setBlendMode,
