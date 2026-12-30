@@ -95,8 +95,9 @@ import {
   interactiveToolBridge,
   useUiStore,
   uiStoreActions,
+  selectPaletteTool,
 } from '../stores';
-import { getActiveToolSubTool } from '../utils/subToolNavigation';
+import { getActiveToolSubTool, resolveSubToolDisplayName } from '../utils/subToolNavigation';
 import { PigmentBlendControl } from './PigmentBlendControl';
 import { LineToolPanel, VectorEraserOption } from './LineToolPanel';
 import { PenPressurePanel } from './PenPressurePanel';
@@ -322,6 +323,10 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
     const { t, tc, td } = useI18n();
     const currentTool = useToolStore((s) => s.tool);
     const brushSettings = useToolStore((s) => s.brushSettings);
+    // A held modifier keeps the settings of the brush, so it keeps its name too
+    const subToolId = useToolStore((s) =>
+      selectPaletteTool(s) === 'eraser' ? s.activeEraserPresetId : s.activePresetId
+    );
     const fillSettings = useToolStore((s) => s.fillSettings);
     const textSettings = useToolStore((s) => s.textSettings);
     const frameSettings = useToolStore((s) => s.frameSettings);
@@ -350,6 +355,7 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
     const previewHeight = appearance.design === 'simplified' ? 64 : 32;
     const previewStrokeColor = resolvedTheme.tokens['--ui-text-primary'];
     const previewBgColor = resolvedTheme.tokens['--ui-bg-input'];
+    const previewEraseGrey = resolvedTheme.tokens['--ui-text-muted'];
 
     const [openAccordion, setOpenAccordion] = useState<InspectorAccordionId | null>(null);
     const [warningsExpanded, setWarningsExpanded] = useState<boolean>(false);
@@ -414,7 +420,7 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
             color: previewStrokeColor,
             secondaryColor: secondaryColor || brushSettings.secondaryColor || '#60a5fa',
             backgroundColor: previewBgColor,
-            tool: currentTool === 'eraser' ? 'eraser' : 'brush',
+            tool: 'brush',
             customTipDataUrl: brushSettings.customTipDataUrl,
             customTipImage: resolvedTip,
             customTipAngle: brushSettings.customTipAngle,
@@ -504,6 +510,15 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
             watercolor: brushSettings.watercolor,
             surfaceTextureId: brushSettings.surfaceTextureId,
             grainMappingMode: brushSettings.grainMappingMode,
+            // Drawn as "erasing" a grey layer; both renderers would otherwise recolour an eraser
+            ...(currentTool === 'eraser' && {
+              color: previewBgColor,
+              secondaryColor: previewBgColor,
+              backgroundColor: previewEraseGrey,
+              brushCombineMode: 'normal' as const,
+              isColorTip: false,
+              isDualToneTip: false,
+            }),
           },
           true
         );
@@ -524,6 +539,7 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
       secondaryColor,
       previewStrokeColor,
       previewBgColor,
+      previewEraseGrey,
       nativeCanvasActive,
     ]);
 
@@ -536,6 +552,10 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
     const activeCustomBrush = isCustomBrushActive
       ? customBrushes.find((b) => b.id === activePreset)
       : null;
+
+    const subToolName =
+      customBrushes.find((b) => b.id === subToolId)?.name ??
+      td(resolveSubToolDisplayName(subToolId), 'brushName');
 
     const handleUpdateBrushSettings = (newSettings: Partial<BrushSettings>) => {
       toolStoreActions.updateBrushSettings(newSettings);
@@ -2639,6 +2659,14 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
       <>
         {/* Live S-Curve Stroke Preview + Quick Size/Opacity Bar */}
         <div className="shrink-0 bg-ui-header border-t border-ui-subtle px-2 py-1.5 space-y-1.5">
+          {currentTool !== 'decoration' && (
+            <div
+              data-testid="tool-property-sub-tool-name"
+              className="truncate text-[11px] font-medium text-ui-primary"
+            >
+              {subToolName}
+            </div>
+          )}
           <div data-brush-stroke-preview className="flex items-center gap-1">
             <canvas ref={previewCanvasRef} className="flex-1 h-8 rounded-ui-sm bg-ui-input block min-w-0" />
             <button
