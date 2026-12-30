@@ -531,18 +531,18 @@ export function useDocumentLifecycle({
       const rawName = (typeof options?.name === 'string' && options.name.trim() ? options.name : 'Untitled').trim();
       const name = rawName.replace(/\*+$/, '').trim() || 'Untitled';
 
-      const rawPrimaryColor = useToolStore.getState().primaryColor;
+      const rawPrimaryColor = useToolStore.getState().pickedPrimaryColor;
       const primaryColor =
         typeof rawPrimaryColor === 'string' && rawPrimaryColor.trim().length > 0
           ? rawPrimaryColor
           : '#000000';
       if (safeColorMode === 'monochrome') {
         const snapPrimary = enforceColorMode(primaryColor, 'monochrome');
-        toolStoreActions.setPrimaryColor(snapPrimary, false, 'monochrome');
+        toolStoreActions.setPrimaryColor(primaryColor, false, 'monochrome');
         toolStoreActions.updateBrushSettings({ color: snapPrimary, hardness: 1.0 });
       } else if (safeColorMode === 'grayscale') {
         const snapPrimary = enforceColorMode(primaryColor, 'grayscale');
-        toolStoreActions.setPrimaryColor(snapPrimary, false, 'grayscale');
+        toolStoreActions.setPrimaryColor(primaryColor, false, 'grayscale');
         toolStoreActions.updateBrushSettings({ color: snapPrimary });
       }
 

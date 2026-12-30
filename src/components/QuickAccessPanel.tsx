@@ -353,7 +353,7 @@ export const QuickAccessPanel: React.FC<QuickAccessPanelProps> = React.memo(({
   useSymmetryRulerState();
 
   const activeTool = useToolStore((s) => s.tool);
-  const primaryColor = useToolStore((s) => s.primaryColor);
+  const primaryColor = useToolStore((s) => s.pickedPrimaryColor);
   const activePresetId = useToolStore(selectActiveSubToolPresetId);
   const activeBrushName = useToolStore((s) => s.brushSettings.brushName);
 

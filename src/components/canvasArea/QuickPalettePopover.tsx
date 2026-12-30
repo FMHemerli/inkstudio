@@ -116,7 +116,7 @@ export const QuickPaletteEditor: React.FC<QuickPaletteEditorProps> = ({
   compact = false,
 }) => {
   const { t, td } = useI18n();
-  const primaryColor = useToolStore((s) => s.primaryColor);
+  const primaryColor = useToolStore((s) => s.pickedPrimaryColor);
   const [draftColor, setDraftColor] = useState<string>(primaryColor || '#3b82f6');
 
   const catalogById = useMemo(

@@ -230,8 +230,8 @@ const ColorSliderDockedContent: React.FC<{
   containerWidth: number;
   containerHeight?: number;
 }> = React.memo(({ colorMode, containerWidth, containerHeight }) => {
-  const primaryColor = useToolStore((s) => s.primaryColor);
-  const secondaryColor = useToolStore((s) => s.secondaryColor);
+  const primaryColor = useToolStore((s) => s.pickedPrimaryColor);
+  const secondaryColor = useToolStore((s) => s.pickedSecondaryColor);
   const tool = useToolStore((s) => s.tool);
 
   const handlePrimaryChange = useCallback(
@@ -264,7 +264,6 @@ const ColorSliderDockedContent: React.FC<{
         onPrimaryColorChange={handlePrimaryChange}
         onSecondaryColorChange={handleSecondaryChange}
         onSwapColors={handleSwapColors}
-        colorMode={colorMode}
         currentTool={tool}
         onSelectTool={handleSelectTool}
         recentColors={[]}

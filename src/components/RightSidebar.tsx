@@ -136,8 +136,8 @@ export const RightSidebarColorSection: React.FC<RightSidebarColorSectionProps> =
     currentTool: toolProp,
     onSelectTool,
   }) => {
-    const storePrimary = useToolStore((s) => s.primaryColor);
-    const storeSecondary = useToolStore((s) => s.secondaryColor);
+    const storePrimary = useToolStore((s) => s.pickedPrimaryColor);
+    const storeSecondary = useToolStore((s) => s.pickedSecondaryColor);
     const storeRecent = useToolStore((s) => s.recentColors);
     const storeTool = useToolStore((s) => s.tool);
 

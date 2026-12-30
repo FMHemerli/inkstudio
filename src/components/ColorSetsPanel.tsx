@@ -15,7 +15,6 @@ import {
   X,
 } from '../icons';
 import { CanvasColorMode } from '../types/editor';
-import { enforceColorMode } from '../utils/colorUtils';
 import {
   useColorSetsStore,
   colorSetsStoreActions,
@@ -73,7 +72,7 @@ export const ColorSetsPanel: React.FC<ColorSetsPanelProps> = React.memo(
     const sets = useColorSetsStore((s) => s.sets);
     const activeSetId = useColorSetsStore((s) => s.activeSetId);
     const columns = useColorSetsStore((s) => s.setsColumns);
-    const primaryColor = useToolStore((s) => s.primaryColor);
+    const primaryColor = useToolStore((s) => s.pickedPrimaryColor);
 
     const activeSet = sets.find((s) => s.id === activeSetId) ?? sets[0];
     const isNarrow = containerWidth < 138;
@@ -487,12 +486,8 @@ export const ColorSetsPanel: React.FC<ColorSetsPanelProps> = React.memo(
 
     const handleAddCurrentColor = useCallback(() => {
       if (!activeSet) return;
-      const effective =
-        colorMode && colorMode !== 'color'
-          ? enforceColorMode(primaryColor, colorMode)
-          : primaryColor;
-      colorSetsStoreActions.addSwatch(effective, { setId: activeSet.id });
-    }, [activeSet, colorMode, primaryColor]);
+      colorSetsStoreActions.addSwatch(primaryColor, { setId: activeSet.id });
+    }, [activeSet, primaryColor]);
 
     const handleSwatchClick = useCallback(
       (e: React.MouseEvent, swatch: ColorSwatch) => {
@@ -912,14 +907,10 @@ export const ColorSetsPanel: React.FC<ColorSetsPanelProps> = React.memo(
                 type="button"
                 data-testid="swatch-ctx-replace"
                 onClick={() => {
-                  const effective =
-                    colorMode && colorMode !== 'color'
-                      ? enforceColorMode(primaryColor, colorMode)
-                      : primaryColor;
                   colorSetsStoreActions.replaceSwatch(
                     activeSet.id,
                     swatchMenu.swatch.id,
-                    effective
+                    primaryColor
                   );
                   setSwatchMenu(null);
                 }}
