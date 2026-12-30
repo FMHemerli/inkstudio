@@ -7,6 +7,7 @@ import {
   TileDelta,
   isFolderLikeLayer,
 } from '../../types/editor';
+import { copiedRulers } from '../../utils/layerRulers';
 import { LayerInsertTarget, sanitizeImportedLayerName } from '../../utils/fileDropImport';
 import { HalftoneDotShape } from '../../utils/screentoneEngine';
 import type { ToneLayerSettings } from '../../types/editor';
@@ -21,8 +22,12 @@ import {
   nativeSelectionFillColor,
   nativeSelectionPaste,
   requestNativeThumbnails,
+  updateNativeLayer,
 } from '../../utils/nativeEngineBridge';
-import { createLayerTreeSnapshotDelta, resolveUnlockedInsertionTarget } from './layerTreeOps';
+import {
+  createLayerTreeSnapshotDelta,
+  resolveUnlockedInsertionTarget,
+} from './layerTreeOps';
 import { LayerManagerContext } from './types';
 import { useLiveLayers } from './useLiveLayers';
 import { t } from '../../i18n';
@@ -418,13 +423,25 @@ export function useLayerClipboard(ctx: LayerManagerContext) {
         const pasted = await tryNativeSelectionPaste(clip.name);
         if (pasted) return pasted;
       } else {
-        const sourceExistsInDoc = layersRef.current.some((l) => l.id === clip.sourceLayerId);
-        if (sourceExistsInDoc) {
+        const source = layersRef.current.find((l) => l.id === clip.sourceLayerId);
+        if (source) {
           const newId = `raster-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
           const newName = t('{name} Copy', { name: clip.name });
-          insertNewLayerItem(newId, newName, clip.blendMode, clip.opacity, '');
+          const target = resolveUnlockedInsertionTarget(layersRef.current, activeLayerIdRef.current);
+          const rulers = copiedRulers(layersRef.current, source, source.id, target.parentId);
+          insertNewLayerItem(newId, newName, clip.blendMode, clip.opacity, '', { rulers });
           setActiveLayerId(newId);
           await duplicateNativeLayer(docId, clip.sourceLayerId, newId, true);
+          // The engine makes its copy next to the source, where other rulers can apply
+          if (rulers?.length) {
+            try {
+              // The copy of a locked layer is unlocked here, but not in the engine
+              await updateNativeLayer(docId, newId, { locked: false, recordHistory: false });
+              await updateNativeLayer(docId, newId, { rulers, recordHistory: false });
+            } catch (err) {
+              console.warn('[Layers] Rulers of a pasted layer:', err);
+            }
+          }
           void requestNativeThumbnails(docId, [newId]);
           return { success: true, layerId: newId, layerName: newName };
         }

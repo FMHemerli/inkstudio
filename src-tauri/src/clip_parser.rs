@@ -3390,6 +3390,13 @@ pub fn parse_clip_with_skipped(
         }
     }
 
+    let mut rulers = crate::clip_rulers::ImportedRulers::default();
+    let ruler_tables = crate::clip_rulers::RulerTables::read(&conn, &tables);
+    for p in plans.iter().filter(|p| !p.is_frame_border_overlay) {
+        let image_origin = (p.offset_x, p.offset_y);
+        ruler_tables.add_layer(p.row, &p.id, p.balloon_origin, image_origin, &mut rulers);
+    }
+
     let is_visible_correction = |row: &SqlRow| is_csp_correction_layer(row) && is_csp_layer_visible(row);
     let skipped_correction_layers = layer_rows
         .iter()
@@ -3844,6 +3851,7 @@ pub fn parse_clip_with_skipped(
         color_mode: "color".to_string(),
         preview,
         layers: assembled,
+        rulers,
     };
     Ok((document, skipped_correction_layers))
 }
@@ -7246,6 +7254,11 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn build_synthetic_clip_fixture() -> Vec<u8> {
+        clip_from_sql("")
+    }
+
+    /// The fixture after the SQL ran in its database.
+    pub(crate) fn clip_from_sql(sql: &str) -> Vec<u8> {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch(
             "
@@ -7270,6 +7283,7 @@ pub(crate) mod tests {
             ",
         )
         .unwrap();
+        conn.execute_batch(sql).unwrap();
 
         let sqlite_bytes = conn.serialize(DatabaseName::Main).unwrap().to_vec();
 

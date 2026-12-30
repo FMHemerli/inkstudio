@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import type { KritaBrushSpec } from './kritaBrush';
 import type { MyPaintBrushSpec } from './mypaintBrush';
 import type { ProcreateBrushSpec } from './procreateBrush';
-import { PerspectiveRuler, StraightRuler } from './perspective';
+import { LayerRuler, PerspectiveRuler, StraightRuler } from './perspective';
 import type { TileSnapshotEntry } from '../utils/tauriEnv';
 export type {
   ShapeKind,
@@ -1846,6 +1846,7 @@ export interface LayerItem {
   comicFrames?: ComicFrame[];
   // Non-destructive Text Layer Data
   textData?: TextLayerData;
+  rulers?: LayerRuler[];
   // Collaborative Layer Ownership & Owner-Locking
   ownerPeerId?: string | number;
   ownerPeerName?: string;

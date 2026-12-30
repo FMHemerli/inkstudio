@@ -302,7 +302,7 @@ pub(crate) fn canvas_mask(width: u32, height: u32, gray: Vec<u8>, outside: u8) -
 
 pub(crate) fn document(width: u32, height: u32, dpi: f64, layers: Vec<AssembledLayer>) -> ParsedDocumentAssembled {
     let dpi = if dpi.is_finite() && (1.0..=9600.0).contains(&dpi) { dpi.round() as u32 } else { 72 };
-    ParsedDocumentAssembled { width, height, dpi, color_mode: "color".to_string(), preview: None, layers }
+    ParsedDocumentAssembled { width, height, dpi, color_mode: "color".to_string(), preview: None, layers, rulers: Default::default() }
 }
 
 /// The paper of programs that keep it apart from the layers.

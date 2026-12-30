@@ -7,6 +7,7 @@ import {
   LayerItem,
   LayerStyles,
 } from '../../types/editor';
+import { LayerRuler } from '../../types/perspective';
 import { ADJUSTMENT_LABELS, sliderAdjustment } from '../../utils/adjustmentTypes';
 
 export interface SetBlendModeOptions {
@@ -675,6 +676,27 @@ export function useLayerPropertiesAndMasks(
     [activeSessionIdRef, enqueuePreviewSync, layersRef, setStylesInState]
   );
 
+  const changeLayerRulers = useCallback(
+    (id: string, change: (rulers: LayerRuler[]) => LayerRuler[]) => {
+      const prev = layersRef.current;
+      const target = prev.find((l) => l.id === id);
+      if (!target || isLayerEffectivelyLocked(prev, id)) return;
+      const rulers = change(target.rulers ?? []);
+      const next = prev.map((l) => (l.id === id ? { ...l, rulers } : l));
+      layersRef.current = next;
+      setLayers(next);
+      const docId = activeSessionIdRef.current;
+      if (docId) {
+        void updateNativeLayer(docId, id, {
+          rulers,
+          recordHistory: true,
+          historyLabel: t('Layer Rulers'),
+        });
+      }
+    },
+    [activeSessionIdRef, layersRef, setLayers]
+  );
+
   return {
     stylesPreviewRef,
     toggleVisibility,
@@ -694,5 +716,6 @@ export function useLayerPropertiesAndMasks(
     updateAdjustmentData,
     updateLayerStyles,
     previewLayerStyles,
+    changeLayerRulers,
   };
 }

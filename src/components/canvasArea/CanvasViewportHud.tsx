@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { TipOutline } from '../../utils/brushOutline';
 import { useNativeDiagnostics, useToolStore } from '../../stores';
+import { LayerRulersOverlay } from '../LayerRulersOverlay';
 import { StraightRulerOverlay } from '../StraightRulerOverlay';
 import { PerspectiveRulerOverlay } from '../PerspectiveRulerOverlay';
 import { SymmetryRulerOverlay } from '../SymmetryRulerOverlay';
@@ -25,6 +26,7 @@ import { CanvasAreaProps } from './types';
 import { QuickPalettePopover } from './QuickPalettePopover';
 import { useI18n } from '../../i18n';
 import { useLengthFormat } from '../../utils/lengthUnit';
+import { useCelVisibility } from '../../hooks/useCelVisibility';
 import type { NativeEngineDiagnostics } from '../../utils/nativeEngineBridge';
 import { nativeGpuBackendLabel } from '../../utils/nativeGpuApi';
 import { nativeEngineGenericName } from '../../utils/performanceManager';
@@ -580,6 +582,7 @@ export const CanvasViewportHud: React.FC<CanvasViewportHudProps> = ({
     onUpdateStraightRuler,
     perspectiveRuler = null,
     onUpdatePerspectiveRuler,
+    onChangeLayerRulers,
     activeLockedAxis = null,
     isDrawing = false,
     tool = 'brush',
@@ -594,6 +597,7 @@ export const CanvasViewportHud: React.FC<CanvasViewportHudProps> = ({
     animationTimeline = null,
     onUpdateAnimationTimeline,
     layers,
+    activeLayerId,
     onAddAnimationCel,
     onAnimationCelAction,
     onSymbolAction,
@@ -605,6 +609,7 @@ export const CanvasViewportHud: React.FC<CanvasViewportHudProps> = ({
     isExternalFileDropActive = false,
     externalFileDropKind,
   } = canvasProps;
+  const celVisibility = useCelVisibility(animationTimeline, layers, activeLayerId);
 
   const resizeAngleRad = (totalAngleDeg * Math.PI) / 180;
   const resizePreviewHalfH =
@@ -679,6 +684,24 @@ export const CanvasViewportHud: React.FC<CanvasViewportHudProps> = ({
         viewportRef={viewportRef}
         offsetForStraightRuler={Boolean(straightRuler && straightRuler.enabled)}
       />
+
+      {/* Rulers of the layers */}
+      {onChangeLayerRulers && activeLayerId && (
+        <LayerRulersOverlay
+          layers={layers}
+          activeLayerId={activeLayerId}
+          celVisibility={celVisibility}
+          onChangeRulers={onChangeLayerRulers}
+          dimensions={dimensions}
+          pan={livePan}
+          zoom={liveZoom}
+          rotation={liveRotation}
+          flipX={liveFlipX}
+          flipY={liveFlipY}
+          navigation={navigation}
+          viewportRef={viewportRef}
+        />
+      )}
 
       {/* Interactive Straight Ruler Overlay */}
       {straightRuler && straightRuler.enabled && onUpdateStraightRuler && (

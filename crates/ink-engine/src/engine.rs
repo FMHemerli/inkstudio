@@ -2168,7 +2168,7 @@ impl EngineThreadState {
                 new_meta.mono_express_black = Some(true);
                 new_meta.mono_express_white = Some(true);
 
-                let added_meta = {
+                let (added_meta, layer_rulers) = {
                     let mut mgr_w = self.documents.write();
                     let Some(doc_mut) = mgr_w.get_document_mut(&doc_id_owned) else {
                         return;
@@ -2177,7 +2177,9 @@ impl EngineThreadState {
                     if let Some(renderer) = self.renderer.0.as_mut() {
                         renderer.sync_document_lazy(doc_mut);
                     }
-                    meta
+                    let layer_rulers = doc_mut
+                        .rulers_for_layer(&meta.id, &self.display_config.cel_visibility_overrides);
+                    (meta, layer_rulers)
                 };
                 self.display_config
                     .cel_visibility_overrides
@@ -2191,7 +2193,7 @@ impl EngineThreadState {
                     folder,
                 });
                 let is_mono = color_mode == CanvasColorMode::Monochrome;
-                (doc_id_owned, added_meta.id, doc_w, doc_h, is_mono, false, None)
+                (doc_id_owned, added_meta.id, doc_w, doc_h, is_mono, false, None, layer_rulers)
             } else {
                 let Some((layer_id, layer)) = active_layer_opt else {
                     return;
@@ -2216,6 +2218,8 @@ impl EngineThreadState {
                 } else {
                     None
                 };
+                let layer_rulers = doc
+                    .rulers_for_layer(&layer_id, &self.display_config.cel_visibility_overrides);
                 (
                     doc.id.clone(),
                     layer_id,
@@ -2224,6 +2228,7 @@ impl EngineThreadState {
                     is_mono,
                     is_mask_stroke,
                     layer_impasto_light,
+                    layer_rulers,
                 )
             }
         };
@@ -2236,6 +2241,7 @@ impl EngineThreadState {
             mono_layer,
             is_mask_stroke,
             layer_impasto_light,
+            layer_rulers,
         ) = target_info;
 
         let mut stroke_brush = self.full_brush.clone();
@@ -2478,6 +2484,7 @@ impl EngineThreadState {
             zoom: self.camera.zoom.max(0.05) as f64,
             straight_ruler: self.straight_ruler.clone().filter(|_| replay.is_none()),
             perspective_ruler: self.perspective_ruler.clone().filter(|_| replay.is_none()),
+            layer_rulers: if replay.is_none() { layer_rulers } else { Vec::new() },
         };
 
         let shift_anchor = if straight_line_anchor {
@@ -2549,6 +2556,13 @@ impl EngineThreadState {
         self.active_gpu_stroke = Some(active);
         self.sync_stroke_active_flag();
         self.dirty = true;
+    }
+
+    /// A stroke that ends before its direction picked a ruler is a dot.
+    fn draw_held_stroke_start(&mut self, active: &mut ActiveGpuStroke) {
+        let step = self.stroke_pipeline.release_held_start();
+        self.capture_collab_live_points(step.initial_point.as_ref(), &step.sealed_segments);
+        self.accumulate_stroke_step(active, step.initial_point, &step.sealed_segments);
     }
 
     /// Accumulates stabilized points/segments into per-frame scratch buffers WITHOUT submitting
@@ -3029,6 +3043,7 @@ impl EngineThreadState {
             return;
         };
 
+        self.draw_held_stroke_start(&mut active);
         let step = self.stroke_pipeline.end(lift_timestamp_ms);
         self.capture_collab_live_points(None, &step.sealed_segments);
         self.flush_collab_live_stroke();
@@ -5753,6 +5768,7 @@ impl EngineThreadState {
         // Wire Wave 2A's Pull-String ("Lazy Mouse") cursor tether line during active PullString strokes!
         if self.active_gpu_stroke.is_some()
             && self.pending_post_present_commit_ms.is_none()
+            && !self.stroke_pipeline.is_start_held()
             && self.stroke_pipeline.stabilizer().mode() == StabilizerMode::PullString
         {
             let (doc_w, doc_h) = self.renderer.doc_size();

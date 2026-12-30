@@ -2,6 +2,7 @@ mod camera_permission;
 mod clip_writer;
 mod clip_correction;
 pub mod clip_parser;
+mod clip_rulers;
 mod csp_fonts;
 mod csp_import;
 mod dcomp_host;
