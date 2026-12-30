@@ -5,6 +5,7 @@ export {
   useToolStore,
   selectActiveSubToolPresetId,
   getPaintBrushSettings,
+  selectPaletteTool,
   toolStoreActions,
   hydrateMissingBrushImages,
   hydrateStartupActiveBrush,

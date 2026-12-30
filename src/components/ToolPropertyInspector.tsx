@@ -372,6 +372,7 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
     const previewHeight = appearance.design === 'simplified' ? 64 : 32;
     const previewStrokeColor = resolvedTheme.tokens['--ui-text-primary'];
     const previewBgColor = resolvedTheme.tokens['--ui-bg-input'];
+    const previewEraseGrey = resolvedTheme.tokens['--ui-text-muted'];
 
     const [openAccordion, setOpenAccordion] = useState<InspectorAccordionId | null>(null);
     const [warningsExpanded, setWarningsExpanded] = useState<boolean>(false);
@@ -436,7 +437,7 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
             color: previewStrokeColor,
             secondaryColor: secondaryColor || brushSettings.secondaryColor || '#60a5fa',
             backgroundColor: previewBgColor,
-            tool: currentTool === 'eraser' ? 'eraser' : 'brush',
+            tool: 'brush',
             customTipDataUrl: brushSettings.customTipDataUrl,
             customTipImage: resolvedTip,
             customTipAngle: brushSettings.customTipAngle,
@@ -526,6 +527,15 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
             watercolor: brushSettings.watercolor,
             surfaceTextureId: brushSettings.surfaceTextureId,
             grainMappingMode: brushSettings.grainMappingMode,
+            // Drawn as "erasing" a grey layer; both renderers would otherwise recolour an eraser
+            ...(currentTool === 'eraser' && {
+              color: previewBgColor,
+              secondaryColor: previewBgColor,
+              backgroundColor: previewEraseGrey,
+              brushCombineMode: 'normal' as const,
+              isColorTip: false,
+              isDualToneTip: false,
+            }),
           },
           true
         );
@@ -546,6 +556,7 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
       secondaryColor,
       previewStrokeColor,
       previewBgColor,
+      previewEraseGrey,
       nativeCanvasActive,
     ]);
 

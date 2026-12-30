@@ -3261,7 +3261,7 @@ export const DockWorkspace: React.FC<DockWorkspaceProps> = React.memo(({
           );
         case 'subtool':
           return (
-            <div className="flex flex-col h-full min-h-0 overflow-hidden bg-ui-panel">
+            <div className="@container flex flex-col h-full min-h-0 overflow-hidden bg-ui-panel">
               <SubToolList
                 customBrushes={customBrushes}
                 setCustomBrushes={setCustomBrushes}
