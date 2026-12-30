@@ -14,9 +14,20 @@ export const COLOR_SETS_STORAGE_KEY = 'ink_studio_color_sets_v1';
 export const COLOR_SET_EXPORT_FORMAT = 'ink-studio-color-set' as const;
 export const COLOR_SET_EXPORT_VERSION = 1 as const;
 
-export type SwatchColumnCount = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8;
+export type SwatchColumnCount = number;
 
-export const SWATCH_COLUMN_OPTIONS: readonly SwatchColumnCount[] = [1, 2, 3, 4, 5, 6, 7, 8] as const;
+const MAX_SWATCH_COLUMNS = 20;
+
+export const SWATCH_COLUMN_OPTIONS: readonly SwatchColumnCount[] = Array.from(
+  { length: MAX_SWATCH_COLUMNS },
+  (_, i) => i + 1
+);
+
+/** Up to this many swatches per row. More than 8 wrap before one gets narrower than 10 px. */
+export function swatchGridColumns(columns: SwatchColumnCount): string {
+  if (columns <= 8) return `repeat(${columns}, minmax(0, 1fr))`;
+  return `repeat(auto-fill, minmax(max(10px, calc(100% / ${columns} - 0.01px)), 1fr))`;
+}
 
 export const MAX_COLOR_SETS = 64;
 export const MAX_SWATCHES_PER_SET = 512;
@@ -92,8 +103,7 @@ export function clampSwatchColumns(raw: unknown, fallback: SwatchColumnCount = 6
   if (typeof raw !== 'number' || !Number.isFinite(raw)) return fallback;
   const rounded = Math.round(raw);
   if (rounded < 1) return 1;
-  if (rounded > 8) return 8;
-  return rounded as SwatchColumnCount;
+  return Math.min(rounded, MAX_SWATCH_COLUMNS);
 }
 
 function makeSwatches(

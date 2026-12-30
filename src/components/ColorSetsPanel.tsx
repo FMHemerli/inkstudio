@@ -21,6 +21,7 @@ import {
   colorSetsStoreActions,
   SWATCH_COLUMN_OPTIONS,
   SwatchColumnCount,
+  swatchGridColumns,
   ColorSwatch,
   useToolStore,
   toolStoreActions,
@@ -49,7 +50,7 @@ export interface ColorSetsPanelProps {
 const ACTIVE_SWATCH_SHADOW = 'inset 0 0 0 1.5px #ffffff, inset 0 0 0 2.5px #111111';
 
 function getSwatchHeightClass(columns: SwatchColumnCount): string {
-  if (columns >= 5) return 'aspect-square min-h-[16px] max-h-[34px]';
+  if (columns >= 5) return 'aspect-square min-h-[10px] max-h-[34px]';
   if (columns >= 3) return 'h-7';
   return 'h-6';
 }
@@ -667,7 +668,7 @@ export const ColorSetsPanel: React.FC<ColorSetsPanelProps> = React.memo(
 
           <label
             className="flex items-center gap-1 shrink-0 text-ui-muted"
-            title={t('Swatches per row (1–8)')}
+            title={t('Swatches per row (1–20)')}
           >
             {!isNarrow && <LayoutGrid className="w-2.5 h-2.5 text-ui-icon-muted shrink-0" />}
             <select
@@ -707,7 +708,7 @@ export const ColorSetsPanel: React.FC<ColorSetsPanelProps> = React.memo(
             <div
               data-testid="color-sets-grid"
               data-columns={columns}
-              style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+              style={{ gridTemplateColumns: swatchGridColumns(columns) }}
               className="grid w-full border-t border-l border-ui-subtle"
             >
               {activeSet.swatches.map((swatch, idx) => {
