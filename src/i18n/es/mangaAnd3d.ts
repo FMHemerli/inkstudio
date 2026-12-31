@@ -920,6 +920,7 @@ export const ES_MANGA_AND_3D: TranslationDictionary = {
   'Choose or add a drawing of the symbol to draw here': 'Elige o añade un dibujo del símbolo para dibujar aquí',
   Cels: 'Cels',
   'Keep cels in a folder': 'Guardar los cels en una carpeta',
+  'Show drawings on cels': 'Mostrar los dibujos en los cels',
   'Collect Cels in Folder': 'Reunir cels en una carpeta',
   'Create Symbol': 'Crear símbolo',
   'Add Drawing': 'Añadir dibujo',

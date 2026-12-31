@@ -920,6 +920,7 @@ export const JA_MANGA_AND_3D: TranslationDictionary = {
   'Choose or add a drawing of the symbol to draw here': 'ここに描くには、シンボルの絵を選ぶか追加してください',
   Cels: 'セル',
   'Keep cels in a folder': 'セルをフォルダーにまとめる',
+  'Show drawings on cels': 'セルに絵を表示',
   'Collect Cels in Folder': 'セルをフォルダーにまとめる',
   'Create Symbol': 'シンボルを作成',
   'Add Drawing': '絵を追加',
