@@ -366,10 +366,20 @@ function brushOf(files: ProcreateBrushFiles): CspBrush {
   };
 }
 
-/** Reads a Procreate brush or a whole set. */
+/** Characters of brush pictures to collect before they are handed to `store`. */
+const STORE_CHARS = 16 * 1024 * 1024;
+
+const pictureChars = ({ shape, grain, dual }: ProcreateBrushSpec): number =>
+  shape.image.length + (grain?.image.length ?? 0) + (dual ? pictureChars(dual.brush) : 0);
+
+/**
+ * Reads a Procreate brush or a whole set. `store` gets the brushes in small batches while the file
+ * is read, and what it returns is kept in their place.
+ */
 export async function parseProcreateFile(
   fileBuffer: ArrayBuffer | Uint8Array,
-  fileName: string
+  fileName: string,
+  store: (brushes: CspBrush[]) => Promise<CspBrush[]> = async (brushes) => brushes
 ): Promise<ProcreateBrushGroup[]> {
   const bytes = fileBuffer instanceof Uint8Array ? fileBuffer : new Uint8Array(fileBuffer);
   let archive;
@@ -387,21 +397,32 @@ export async function parseProcreateFile(
     skippedCount: archive.damaged,
     notes: [],
   };
+  let batch: CspBrush[] = [];
+  let batchChars = 0;
+  const flush = async () => {
+    if (batch.length > 0) group.brushes.push(...(await store(batch)));
+    batch = [];
+    batchChars = 0;
+  };
   let busySince = Date.now();
   for (const files of archive.brushes) {
     try {
-      group.brushes.push(brushOf(files));
+      const brush = brushOf(files);
+      batch.push(brush);
+      batchChars += pictureChars(brush.procreate!);
     } catch (error) {
       console.warn('[procreate]', error);
       group.skippedCount++;
       const name = typeof files.settings.name === 'string' ? files.settings.name : '?';
       group.notes.push(interpolate(t(PROCREATE_IMPORT_WARNINGS.damaged), { name }));
     }
+    if (batchChars > STORE_CHARS) await flush();
     if (Date.now() - busySince > BUSY_MS) {
       await new Promise((resolve) => setTimeout(resolve, 0));
       busySince = Date.now();
     }
   }
+  await flush();
   if (group.brushes.length === 0 && group.skippedCount > 0) throw new Error(t('This Procreate brush file is damaged.'));
   return [group];
 }

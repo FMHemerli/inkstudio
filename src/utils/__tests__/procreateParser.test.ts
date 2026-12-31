@@ -139,4 +139,18 @@ describe('Procreate brushes', () => {
     expect(isBrushPackFileName('a.brush') && isBrushPackFileName('B.BRUSHSET')).toBe(true);
     expect(importBrushPack).toBeTypeOf('function');
   });
+
+  it('hands the brushes of a set over while reading and keeps what it gets back', async () => {
+    const file = zipSync({
+      ...folder('A/', SETTINGS, { 'Shape.png': png(8) }),
+      ...folder('B/', { ...SETTINGS, name: 'Second' }, { 'Shape.png': png(8) }),
+    });
+    const seen: string[] = [];
+    const [group] = await parseProcreateFile(file, 'x.brushset', async (brushes) => {
+      seen.push(...brushes.filter((b) => b.procreate?.shape.image).map((b) => b.name));
+      return brushes.map((b) => ({ ...b, procreate: undefined }));
+    });
+    expect(seen.sort()).toEqual(['Second', 'Test Ink']);
+    expect(group.brushes.map((b) => b.procreate)).toEqual([undefined, undefined]);
+  });
 });

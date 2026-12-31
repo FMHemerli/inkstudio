@@ -555,6 +555,8 @@ function buildRestoredBrushSettings(
     dualTipImage: effective.dualTipImage ?? snapshot?.dualTipImage,
     paperTextureImage: effective.paperTextureImage ?? snapshot?.paperTextureImage,
     subTipImages: effective.subTipImages ?? snapshot?.subTipImages,
+    krita: effective.krita ?? snapshot?.krita,
+    procreate: effective.procreate ?? snapshot?.procreate,
     color: state.primaryColor,
     secondaryColor: state.secondaryColor,
     isTransparentInk: state.isTransparentColor,
@@ -571,6 +573,8 @@ function isMissingCustomBrushAssetUrls(settings: BrushSettings, custom: CspBrush
     return true;
   }
   if (custom.paperTexture && !settings.paperTexture) return true;
+  if (custom.krita && !settings.krita) return true;
+  if (custom.procreate && !settings.procreate) return true;
   const customDualTipUrl = custom.secondaryTipDataUrl || custom.dualBrushConfig?.tipDataUrl;
   if (customDualTipUrl && !settings.dualTipDataUrl && !settings.dualBrushConfig?.tipDataUrl) {
     return true;
@@ -643,6 +647,8 @@ async function applyHydratedCustomBrushAssets(
   if (!cur.brushSettings.paperTextureImage && prepared.paperTextureImage) {
     patch.paperTextureImage = prepared.paperTextureImage;
   }
+  if (!cur.brushSettings.krita && prepared.krita) patch.krita = prepared.krita;
+  if (!cur.brushSettings.procreate && prepared.procreate) patch.procreate = prepared.procreate;
   const mergedDual = mergeDualBrushConfigPreservingAssets(
     prepared.dualBrushConfig,
     cur.brushSettings.dualBrushConfig
@@ -884,6 +890,8 @@ const ERASER_ASSET_KEYS = [
   'dualTipImage',
   'dualSubTips',
   'dualSubTipImages',
+  'krita',
+  'procreate',
 ] as const;
 
 function restoreEraserAssets(

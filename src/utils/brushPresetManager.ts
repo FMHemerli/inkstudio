@@ -342,8 +342,6 @@ export interface BrushPersistentSettings {
   cspRules?: boolean;
   photoshopRules?: boolean;
   tipNoise?: boolean;
-  krita?: BrushSettings['krita'];
-  procreate?: BrushSettings['procreate'];
   mypaint?: BrushSettings['mypaint'];
   blendTipsMode?: CspBlendTipsMode;
   brushCombineMode?: CspBrushCombineMode;
@@ -695,6 +693,15 @@ function sanitizePersistedBrushEntry(raw: unknown): BrushPersistentSettings | nu
   return copy as BrushPersistentSettings;
 }
 
+/** 2.5.0 saved the pictures of Krita and Procreate brushes here, which filled up localStorage. */
+function dropImportedPictures(entry: BrushPersistentSettings): boolean {
+  const old = entry as Record<string, unknown>;
+  const found = 'krita' in old || 'procreate' in old;
+  delete old.krita;
+  delete old.procreate;
+  return found;
+}
+
 export function loadAllSavedBrushSettings(): Record<string, BrushPersistentSettings> {
   if (_memorySettingsCache) return _memorySettingsCache;
   try {
@@ -702,9 +709,15 @@ export function loadAllSavedBrushSettings(): Record<string, BrushPersistentSetti
     const parsedRaw: unknown = raw ? JSON.parse(raw) : {};
     const parsed: Record<string, BrushPersistentSettings> = {};
     if (parsedRaw && typeof parsedRaw === 'object' && !Array.isArray(parsedRaw)) {
+      let hadPictures = false;
       for (const [id, entry] of Object.entries(parsedRaw as Record<string, unknown>)) {
         const clean = sanitizePersistedBrushEntry(entry);
-        if (clean) parsed[id] = clean;
+        if (!clean) continue;
+        hadPictures = dropImportedPictures(clean) || hadPictures;
+        parsed[id] = clean;
+      }
+      if (hadPictures) {
+        safeLocalStorageSetItem(STORAGE_KEY_SETTINGS, JSON.stringify(parsed), 'brush settings');
       }
     }
     if (typeof localStorage !== 'undefined') {
@@ -806,8 +819,6 @@ const PERSISTENT_KEYS: (keyof BrushPersistentSettings)[] = [
   'cspRules',
   'photoshopRules',
   'tipNoise',
-  'krita',
-  'procreate',
   'mypaint',
   'blendTipsMode',
   'brushCombineMode',
@@ -1043,15 +1054,16 @@ export function undoStudioEditsOfBuiltinBrush(presetId: string): Partial<BrushSe
   return getEffectiveBrushSettings(presetId);
 }
 
-export function deleteSavedBrushSettings(presetId: string): void {
-  if (!presetId) return;
-  _settingsBeforeStudioEdit.delete(presetId);
+export function deleteSavedBrushSettings(...presetIds: string[]): void {
   const all = loadAllSavedBrushSettings();
-  if (all[presetId]) {
-    delete all[presetId];
-    _memorySettingsCache = all;
-    flushMemoryCacheToStorage();
+  let changed = false;
+  for (const id of presetIds) {
+    _settingsBeforeStudioEdit.delete(id);
+    if (!all[id]) continue;
+    delete all[id];
+    changed = true;
   }
+  if (changed) flushMemoryCacheToStorage();
 }
 
 export function resetBrushSettingsToDefault(

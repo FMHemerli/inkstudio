@@ -1362,6 +1362,7 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
 
     /** Removes what still points to deleted brushes and picks another brush if one was in use. */
     const cleanUpDeletedBrushes = (presetIds: BrushPresetId[], remainingCustom: CspBrush[]) => {
+      deleteSavedBrushSettings(...presetIds);
       const pinned = new Set(useWorkspaceStore.getState().quickBrushPanel.brushIds);
       for (const id of presetIds) {
         if (pinned.has(id) || pinned.has(migrateLegacyPresetId(id))) {
@@ -1453,7 +1454,6 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
         setCustomBrushes(remainingCustom);
       } else {
         deleteBuiltinBrush(presetId);
-        deleteSavedBrushSettings(presetId);
       }
 
       cleanUpDeletedBrushes([presetId], remainingCustom);
@@ -1500,10 +1500,7 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
       if (!confirmed) return;
       setPickedIds(null);
       const remaining = customIds.length > 0 ? await deleteBrushesTogether(customIds) : customBrushes;
-      for (const id of builtinIds) {
-        deleteBuiltinBrush(id);
-        deleteSavedBrushSettings(id);
-      }
+      for (const id of builtinIds) deleteBuiltinBrush(id);
       cleanUpDeletedBrushes([...customIds, ...builtinIds], remaining);
       uiStoreActions.showToast(t('Deleted brushes: {count}', { count }));
     };

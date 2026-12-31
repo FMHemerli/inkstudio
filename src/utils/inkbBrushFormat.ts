@@ -26,7 +26,7 @@ import {
   NaturalPaintSettings,
   SurfaceTextureId,
 } from '../types/editor';
-import { getEffectiveBrushSettings } from './brushPresetManager';
+import { deleteSavedBrushSettings, getEffectiveBrushSettings } from './brushPresetManager';
 import { isBuiltinEraserPresetId } from './presetBrushes';
 import {
   deleteCustomBrush,
@@ -35,6 +35,8 @@ import {
   loadCustomBrushes,
   prepareBrushSettingsForCsp,
   saveCustomBrush,
+  saveCustomBrushes,
+  toDeferredBrush,
 } from './brushStorage';
 import { saveFileWithDialog } from './fileSaveDialog';
 import { normalizeDualBrushCompositeMode } from './dualBrushConfig';
@@ -671,8 +673,8 @@ export function buildExportableBrush(
     cspRules: merged.cspRules,
     photoshopRules: merged.photoshopRules,
     tipNoise: merged.tipNoise,
-    krita: merged.krita,
-    procreate: merged.procreate,
+    krita: merged.krita ?? existingCustom?.krita,
+    procreate: merged.procreate ?? existingCustom?.procreate,
     mypaint: merged.mypaint,
     blendTipsMode: merged.blendTipsMode,
     brushCombineMode: merged.brushCombineMode,
@@ -785,6 +787,8 @@ async function resolveDeferredBrushAssets(brush: CspBrush): Promise<CspBrush> {
   out.subTips ??= source.subTips;
   out.dualSubTips ??= source.dualSubTips;
   out.paperTexture ??= source.paperTexture;
+  out.krita ??= source.krita;
+  out.procreate ??= source.procreate;
   if (out.dualBrushConfig && source.dualBrushConfig) {
     out.dualBrushConfig = {
       ...out.dualBrushConfig,
@@ -1174,7 +1178,7 @@ export async function importBrushPack(file: File, together: File[] = [file]): Pr
       : KRITA_FILE_RE.test(lower)
         ? await (await import('./kritaParser')).parseKritaFiles(await readAll())
         : isProcreateFileName(lower)
-          ? await (await import('./procreateParser')).parseProcreateFile(new Uint8Array(bytes), file.name)
+          ? await (await import('./procreateParser')).parseProcreateFile(new Uint8Array(bytes), file.name, storeAndLighten)
           : MYPAINT_FILE_RE.test(lower)
             ? (await import('./mypaintParser')).parseMyPaintFiles(await readAll())
             : (await import('./mokoParser')).parseMokoBrushes(bytes, file.name);
@@ -1185,7 +1189,7 @@ export async function importBrushPack(file: File, together: File[] = [file]): Pr
   }
 
   const groups: Array<{ id: string; name: string }> = [];
-  for (const pack of packs) groups.push(await savePackGroup(pack));
+  for (const pack of packs) groups.push(await savePackGroup(pack, isProcreateFileName(lower)));
   const brushes = packs.flatMap((pack) => pack.brushes);
   subToolGroupStoreActions.setActiveTab(groups[0].id);
   activateSubToolPreset(brushes[0].id, brushes);
@@ -1198,11 +1202,17 @@ export async function importBrushPack(file: File, together: File[] = [file]): Pr
   };
 }
 
+/** Saves brushes and returns them without their pictures, so a big set never sits in memory whole. */
+async function storeAndLighten(brushes: CspBrush[]): Promise<CspBrush[]> {
+  await saveCustomBrushes(brushes);
+  return brushes.map(toDeferredBrush);
+}
+
 /** Saves the brushes of one pack group and returns the sub tool group they are in. */
-async function savePackGroup(parsed: {
-  groupName: string;
-  brushes: CspBrush[];
-}): Promise<{ id: string; name: string }> {
+async function savePackGroup(
+  parsed: { groupName: string; brushes: CspBrush[] },
+  alreadyStored = false
+): Promise<{ id: string; name: string }> {
   const groupLabel = parsed.groupName.slice(0, 32).trim();
   const existingGroup = useSubToolGroupStore
     .getState()
@@ -1216,8 +1226,8 @@ async function savePackGroup(parsed: {
         .map((b) => b.id)
     : [];
 
-  for (const brush of parsed.brushes) {
-    await saveCustomBrush(brush);
+  if (!alreadyStored) {
+    for (const brush of parsed.brushes) await saveCustomBrush(brush);
   }
   const brushIds = parsed.brushes.map((b) => b.id);
   let group = existingGroup;
@@ -1231,6 +1241,7 @@ async function savePackGroup(parsed: {
     subToolGroupStoreActions.removeBrushFromAllGroups(id);
     await deleteCustomBrush(id).catch(() => {});
   }
+  if (replacedIds.length > 0) deleteSavedBrushSettings(...replacedIds);
   return { id: group.id, name: group.name };
 }
 
