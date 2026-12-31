@@ -263,6 +263,9 @@ export const JA_MENU: TranslationDictionary = {
   'Follow @inkstudio_app on X (Twitter)': 'X (Twitter) で @inkstudio_app をフォロー',
   'Ink Studio on GitHub': 'GitHub で Ink Studio を見る',
   'Visit Ink Studio Website': 'Ink Studio 公式サイトを開く',
+  'Support': '支援',
+  'Support Ink Studio': 'Ink Studio を支援',
+  'Support the development of Ink Studio': 'Ink Studio の開発を支援',
 
   // Header & WindowControls
   'App View': '表示切替',

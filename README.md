@@ -102,6 +102,10 @@ sudo apt-get install libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev patchelf pk
 
 </details>
 
+## Support
+
+Ink Studio is free and stays free, with every tool included. If it is useful to you, you can support the work on it on [Patreon](https://www.patreon.com/c/inkstudioapp).
+
 ## License
 
 [GPL-3.0](./LICENSE). Copyright (c) 2026 Sora. Network use is described in [PRIVACY.md](./PRIVACY.md), signing of the Windows files in the [code signing policy](./CODE_SIGNING.md).

@@ -263,6 +263,9 @@ export const ES_MENU: TranslationDictionary = {
   'Follow @inkstudio_app on X (Twitter)': 'Seguir a @inkstudio_app en X (Twitter)',
   'Ink Studio on GitHub': 'Ink Studio en GitHub',
   'Visit Ink Studio Website': 'Visitar el sitio web de Ink Studio',
+  'Support': 'Apoyar',
+  'Support Ink Studio': 'Apoyar a Ink Studio',
+  'Support the development of Ink Studio': 'Apoyar el desarrollo de Ink Studio',
 
   // Header & WindowControls
   'App View': 'Vista de la aplicación',

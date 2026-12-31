@@ -224,6 +224,10 @@ kbd {
   text-decoration: underline;
 }
 
+[hidden] {
+  display: none !important;
+}
+
 main {
   overflow-x: clip;
 }

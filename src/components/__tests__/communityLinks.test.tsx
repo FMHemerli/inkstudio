@@ -9,6 +9,7 @@ import { uiStoreActions } from '../../stores';
 import { DEFAULT_APPEARANCE_CONFIG } from '../../types/appearance';
 import {
   DISCORD_INVITE_URL,
+  SUPPORT_URL,
   GITHUB_ISSUES_URL,
   GITHUB_REPO_URL,
   TWITTER_X_URL,
@@ -282,7 +283,13 @@ describe('Community & Social Links across surfaces and styles', () => {
 
   it('exports valid community links and preserves DiscordIcon re-export', () => {
     expect(typeof DiscordIcon).toBe('function');
-    expect(COMMUNITY_LINKS.map((l) => l.id)).toEqual(['discord', 'twitter', 'github', 'website']);
+    expect(COMMUNITY_LINKS.map((l) => l.id)).toEqual([
+      'discord',
+      'twitter',
+      'github',
+      'website',
+      ...(SUPPORT_URL ? ['support'] : []),
+    ]);
     expect(COMMUNITY_LINKS.find((l) => l.id === 'discord')?.url).toBe(DISCORD_INVITE_URL);
     expect(COMMUNITY_LINKS.find((l) => l.id === 'twitter')?.url).toBe(TWITTER_X_URL);
     expect(COMMUNITY_LINKS.find((l) => l.id === 'github')?.url).toBe(GITHUB_REPO_URL);

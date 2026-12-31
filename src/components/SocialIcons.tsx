@@ -3,6 +3,7 @@ import { Globe } from '../icons';
 import {
   DISCORD_INVITE_URL,
   GITHUB_REPO_URL,
+  SUPPORT_URL,
   TWITTER_X_URL,
   WEBSITE_URL,
 } from '../utils/externalLinks';
@@ -44,7 +45,18 @@ export const GitHubIcon: React.FC<SocialIconProps> = ({ className = 'w-3.5 h-3.5
   </svg>
 );
 
-export type CommunityLinkId = 'discord' | 'twitter' | 'github' | 'website';
+export const HeartIcon: React.FC<SocialIconProps> = ({ className = 'w-3.5 h-3.5' }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="currentColor"
+    aria-hidden="true"
+    className={className}
+  >
+    <path d="M12 21.2 3.4 12.7a5.7 5.7 0 0 1 8.1-8l.5.5.5-.5a5.7 5.7 0 0 1 8.1 8z" />
+  </svg>
+);
+
+export type CommunityLinkId = 'discord' | 'twitter' | 'github' | 'website' | 'support';
 
 export interface CommunityLinkDefinition {
   id: CommunityLinkId;
@@ -88,4 +100,16 @@ export const COMMUNITY_LINKS: readonly CommunityLinkDefinition[] = [
     url: WEBSITE_URL,
     renderIcon: (className) => <Globe className={className} />,
   },
-] as const;
+  ...(SUPPORT_URL
+    ? [
+        {
+          id: 'support' as const,
+          label: 'Support',
+          menuLabel: 'Support Ink Studio',
+          title: 'Support the development of Ink Studio',
+          url: SUPPORT_URL,
+          renderIcon: (className?: string) => <HeartIcon className={className} />,
+        },
+      ]
+    : []),
+];

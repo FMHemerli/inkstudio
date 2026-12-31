@@ -5,8 +5,18 @@
   const RELEASES_PAGE_URL = `https://github.com/${REPO}/releases`;
   const API_URL = `https://api.github.com/repos/${REPO}/releases?per_page=8`;
   const DOWNLOAD_PREFIX = `https://github.com/${REPO}/releases/`;
+  // Donation pages. A link shows up on the site only when its address is filled in.
+  const SUPPORT_URLS = { patreon: 'https://www.patreon.com/c/inkstudioapp', donatello: '' };
   const CACHE_KEY = 'inkstudio_releases_v1';
   const CACHE_TTL_MS = 10 * 60 * 1000;
+
+  document.querySelectorAll('[data-support]').forEach((link) => {
+    const url = SUPPORT_URLS[link.dataset.support];
+    if (!url) return;
+    link.href = url;
+    link.hidden = false;
+    document.getElementById('support').hidden = false;
+  });
 
   /* --------------------------------------------------------------------------
    * Utilities

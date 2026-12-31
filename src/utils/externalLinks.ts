@@ -6,6 +6,8 @@ export const GITHUB_REPO_URL = 'https://github.com/praisesora/inkstudio';
 export const GITHUB_ISSUES_URL = 'https://github.com/praisesora/inkstudio/issues';
 export const GITHUB_LICENSE_URL = 'https://github.com/praisesora/inkstudio/blob/main/LICENSE';
 export const WEBSITE_URL = 'https://praisesora.github.io/inkstudio/';
+/** Page for donations. While it is empty, the app shows no support links. */
+export const SUPPORT_URL: string = 'https://www.patreon.com/c/inkstudioapp';
 
 /**
  * Safely opens an external http/https URL in the user's default browser
