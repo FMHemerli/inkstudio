@@ -20,6 +20,7 @@ import {
 import type { CspBrush } from '../../types/editor';
 import type { BrushSettings } from '../../types/editor';
 import * as nativeBridge from '../../utils/nativeEngineBridge';
+import { WintabPen, type NativeTabletSample } from '../../utils/nativeTabletInput';
 
 (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -719,6 +720,13 @@ describe('Brush Studio Live Preview', () => {
         );
       });
 
+      // The engine drew the stroke under the pen as well. Late, so that picture is dropped.
+      expect(nativeSpy).toHaveBeenCalledTimes(2);
+      await act(async () => {
+        pendingResolvers.shift()?.({ rgba: new Uint8ClampedArray(560 * 440 * 4), width: 560, height: 440 });
+      });
+      expect(draftCanvas.mockDrawLog.putImageDatas).toBe(0);
+      nativeSpy.mock.calls.shift();
       expect(nativeSpy).toHaveBeenCalledTimes(1);
       expect(nativeSpy.mock.calls[0][1].size).toBe(16);
       expect(nativeSpy.mock.calls[0][4].length).toBe(1);
@@ -751,5 +759,72 @@ describe('Brush Studio Live Preview', () => {
     } finally {
       (globalThis as Record<string, unknown>).ImageData = origImageData;
     }
+  });
+
+  describe('pen that looks like a mouse (WinTab)', () => {
+    const sample = (phase: NativeTabletSample['phase'], pressure: number): NativeTabletSample => ({
+      clientX: 0, clientY: 0, pressure, tiltX: 0, tiltY: 0, twist: 0, timestamp: 0, buttons: 1, phase, backend: 1,
+    });
+    const mouse = (type: string, clientX: number) =>
+      makePointerEvent(type, { pointerId: 1, pointerType: 'mouse', clientX, clientY: 200, pressure: 0.5 });
+    const maxRadius = (canvas: MiniEl) => Math.max(...canvas.mockDrawLog.ellipses.map((e) => e.rx));
+
+    let pen: WintabPen;
+    beforeEach(() => {
+      vi.spyOn(WintabPen.prototype, 'start').mockImplementation(function (this: WintabPen) {
+        pen = this;
+      });
+      root = createRoot(container as unknown as HTMLElement);
+      act(() => {
+        root!.render(
+          <BrushStudioScratchpad
+            brushSettings={makeTestBrush({ size: 100, usePressure: true, minSizeFactor: 0, pressureCurve: [[0, 0], [1, 1]] })}
+          />
+        );
+      });
+    });
+
+    it('takes the pressure from the tablet, also for what came before its first sample', async () => {
+      const base = byTestId(container, 'scratchpad-base-canvas')!;
+      const draft = byTestId(container, 'scratchpad-draft-canvas')!;
+      await act(async () => {
+        pen.take([sample(0, 0)]);
+        draft.dispatchEvent(mouse('pointerdown', 80));
+        draft.dispatchEvent(mouse('pointermove', 120));
+        pen.take([sample(1, 0.2)]);
+        await Promise.resolve();
+        draft.dispatchEvent(mouse('pointermove', 260));
+        pen.take([sample(3, 0)]);
+        draft.dispatchEvent(mouse('pointermove', 270));
+        draft.dispatchEvent(mouse('pointerup', 270));
+      });
+      expect(base.mockDrawLog.ellipses.length).toBeGreaterThan(0);
+      expect(maxRadius(base)).toBeLessThan(15);
+    });
+
+    it('waits for the pressure of a quick tap', async () => {
+      const base = byTestId(container, 'scratchpad-base-canvas')!;
+      const draft = byTestId(container, 'scratchpad-draft-canvas')!;
+      await act(async () => {
+        pen.take([sample(0, 0)]);
+        draft.dispatchEvent(mouse('pointerdown', 80));
+        draft.dispatchEvent(mouse('pointerup', 80));
+        pen.take([sample(1, 0.2)]);
+        await Promise.resolve();
+      });
+      expect(base.mockDrawLog.ellipses.length).toBeGreaterThan(0);
+      expect(maxRadius(base)).toBeLessThan(15);
+    });
+
+    it('leaves a real mouse at the pressure it has on the canvas', async () => {
+      const base = byTestId(container, 'scratchpad-base-canvas')!;
+      const draft = byTestId(container, 'scratchpad-draft-canvas')!;
+      await act(async () => {
+        draft.dispatchEvent(mouse('pointerdown', 80));
+        draft.dispatchEvent(mouse('pointermove', 260));
+        draft.dispatchEvent(mouse('pointerup', 260));
+      });
+      expect(maxRadius(base)).toBeGreaterThan(30);
+    });
   });
 });

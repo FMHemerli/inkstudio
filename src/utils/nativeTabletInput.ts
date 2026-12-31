@@ -118,6 +118,9 @@ export interface PenState {
   isEraser: boolean;
 }
 
+/** The app sends the samples to one listener only, so all pens share it */
+const listeningPens = new Set<WintabPen>();
+
 /**
  * Pressure and tilt of a pen that reaches the page as a mouse, which it does when the tablet works
  * through WinTab. For places that draw by themselves instead of leaving the stroke to the engine.
@@ -126,26 +129,31 @@ export class WintabPen {
   private last: NativeTabletSample | null = null;
   private seenAt = -Infinity;
   private waiting: Array<() => void> = [];
-  private stopped = false;
 
   /** Does nothing outside of the Windows app. */
   start(): void {
     if (!isNativeCanvasActive()) return;
+    listeningPens.add(this);
+    if (listeningPens.size > 1) return;
     void import('@tauri-apps/api/core')
       .then(({ Channel, invoke }) => {
-        if (this.stopped) return;
+        if (!listeningPens.size) return;
         const channel = new Channel<ArrayBuffer | number[]>();
-        channel.onmessage = (raw) => this.take(unpackTabletSampleBatch(raw));
+        channel.onmessage = (raw) => {
+          const samples = unpackTabletSampleBatch(raw);
+          listeningPens.forEach((pen) => pen.take(samples));
+        };
         return invoke('tablet_listen', { onSamples: channel });
       })
       .catch((err) => console.warn('[Tablet] Pen pressure is not available here:', err));
   }
 
   stop(): void {
-    this.stopped = true;
     this.release();
-    if (!isNativeCanvasActive()) return;
-    void import('@tauri-apps/api/core').then(({ invoke }) => invoke('tablet_stop_listening')).catch(() => {});
+    if (!listeningPens.delete(this) || listeningPens.size) return;
+    void import('@tauri-apps/api/core')
+      .then(({ invoke }) => (listeningPens.size ? undefined : invoke('tablet_stop_listening')))
+      .catch(() => {});
   }
 
   take(samples: readonly NativeTabletSample[]): void {

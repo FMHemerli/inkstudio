@@ -8,11 +8,11 @@ import {
   isNativeCanvasActive,
   renderNativeScratchpadPreview,
 } from '../../utils/nativeEngineBridge';
+import { WintabPen } from '../../utils/nativeTabletInput';
 import {
   buildDefaultSampleStroke,
   RecordedScratchpadStroke,
   renderScratchpadStrokes2D,
-  renderSingleScratchpadStroke2D,
   ScratchpadSamplePoint,
   toNativeScratchpadStrokes,
 } from '../../utils/scratchpadRenderer';
@@ -52,6 +52,15 @@ export interface BrushStudioScratchpadProps {
   brushSettings: BrushSettings;
   onPatchSettings?: (patch: Partial<BrushSettings>) => void;
   onLivePressureChange?: (rawPressure: number | null) => void;
+}
+
+interface DrawSession {
+  pointerId: number;
+  stroke: RecordedScratchpadStroke;
+  /** Looks like a mouse and has shown no pen pressure so far */
+  isMouse: boolean;
+  /** Set while the first sample of a WinTab pen is on its way */
+  penReady: Promise<void> | null;
 }
 
 /** Largest brush that still shows something on the small sheet */
@@ -97,17 +106,21 @@ export const BrushStudioScratchpad: React.FC<BrushStudioScratchpadProps> = ({
     strokes: RecordedScratchpadStroke[];
   } | null>(null);
 
-  const sessionRef = useRef<{
-    drawing: boolean;
-    pointerId: number;
-    activeStroke: RecordedScratchpadStroke | null;
-    clearedSampleOnDown: boolean;
-  }>({
-    drawing: false,
-    pointerId: -1,
-    activeStroke: null,
-    clearedSampleOnDown: false,
-  });
+  const sessionRef = useRef<DrawSession | null>(null);
+  const penRef = useRef<WintabPen | null>(null);
+  const draftBusyRef = useRef<boolean>(false);
+  const draftAgainRef = useRef<boolean>(false);
+
+  // A tablet without Windows Ink reaches the page as a mouse, its pressure comes separately
+  useEffect(() => {
+    const pen = new WintabPen();
+    penRef.current = pen;
+    pen.start();
+    return () => {
+      pen.stop();
+      penRef.current = null;
+    };
+  }, []);
 
   const paintRgbaToBase = useCallback((rgba: Uint8ClampedArray<ArrayBuffer>, w: number, h: number) => {
     const base = baseCanvasRef.current;
@@ -132,7 +145,7 @@ export const BrushStudioScratchpad: React.FC<BrushStudioScratchpadProps> = ({
   }, []);
 
   const clearDraftIfIdle = useCallback(() => {
-    if (sessionRef.current.drawing) return;
+    if (sessionRef.current) return;
     const draft = draftCanvasRef.current;
     draft?.getContext('2d')?.clearRect(0, 0, draft.width, draft.height);
   }, []);
@@ -360,8 +373,9 @@ export const BrushStudioScratchpad: React.FC<BrushStudioScratchpadProps> = ({
     const scaleY = canvas.height / Math.max(1, rect.height);
     const x = (e.clientX - rect.left) * scaleX;
     const y = (e.clientY - rect.top) * scaleY;
+    // The same as brushes do on the canvas
     const pressure =
-      e.pointerType === 'mouse' ? 0.72 : Math.max(0.05, Math.min(1, e.pressure || 0.5));
+      e.pointerType === 'mouse' ? 0.8 : Math.max(0.02, Math.min(1, e.pressure || 0.5));
     return {
       x,
       y,
@@ -373,12 +387,101 @@ export const BrushStudioScratchpad: React.FC<BrushStudioScratchpadProps> = ({
     };
   };
 
-  const repaintActiveDraft = (stroke: RecordedScratchpadStroke) => {
+  /** One stroke with the real brush, or null without the native engine */
+  const renderStrokeNative = (stroke: RecordedScratchpadStroke) =>
+    renderNativeScratchpadPreview(
+      'brush',
+      shownBrush,
+      activeColor,
+      shownBrush.secondaryColor || '#ffffff',
+      toNativeScratchpadStrokes([stroke], activeColor),
+      draftCanvasRef.current?.width ?? SCRATCHPAD_W,
+      draftCanvasRef.current?.height ?? SCRATCHPAD_H,
+      SCRATCHPAD_MAX_SIDE
+    );
+
+  const paintDraft = (
+    stroke: RecordedScratchpadStroke,
+    img: Awaited<ReturnType<typeof renderStrokeNative>> = null
+  ) => {
     const draft = draftCanvasRef.current;
     const dCtx = draft?.getContext('2d');
     if (!draft || !dCtx) return;
-    dCtx.clearRect(0, 0, draft.width, draft.height);
-    renderSingleScratchpadStroke2D(dCtx, stroke, shownBrush, activeColor, globalPressureCurve);
+    if (img) {
+      dCtx.clearRect(0, 0, draft.width, draft.height);
+      dCtx.putImageData(new ImageData(img.rgba, img.width, img.height), 0, 0);
+    } else {
+      renderScratchpadStrokes2D(
+        dCtx,
+        draft.width,
+        draft.height,
+        [stroke],
+        shownBrush,
+        activeColor,
+        globalPressureCurve
+      );
+    }
+  };
+
+  /** The engine draws the stroke under the pen too, so it doesn't change when the pen is lifted. */
+  const repaintActiveDraft = () => {
+    const s = sessionRef.current;
+    if (!s || s.penReady) return;
+    if (!isNativeCanvasActive()) {
+      paintDraft(s.stroke);
+      return;
+    }
+    if (draftBusyRef.current) {
+      draftAgainRef.current = true;
+      return;
+    }
+    draftBusyRef.current = true;
+    draftAgainRef.current = false;
+    void renderStrokeNative(s.stroke)
+      .then((img) => {
+        // The finished stroke is painted on the sheet itself
+        if (sessionRef.current === s) paintDraft(s.stroke, img);
+      })
+      .finally(() => {
+        draftBusyRef.current = false;
+        if (draftAgainRef.current) repaintActiveDraft();
+      });
+  };
+
+  /** Adds points to the stroke, with the pressure of the pen if it only looks like a mouse. */
+  const addPoints = (s: DrawSession, points: ScratchpadSamplePoint[], pointerType: string) => {
+    const strokePoints = s.stroke.points;
+    const before = strokePoints[strokePoints.length - 1];
+    strokePoints.push(...points);
+    if (pointerType !== 'mouse') return;
+    const pen = penRef.current?.contact;
+    if (pen) {
+      const { tiltX, tiltY, twist } = pen;
+      const pressure = Math.max(0.02, Math.min(1, pen.pressure));
+      if (s.isMouse) {
+        // What came before the first sample
+        s.isMouse = false;
+        strokePoints.forEach((p) => Object.assign(p, { pressure, tiltX, tiltY, twist }));
+      } else {
+        points.forEach((p, i) => {
+          const k = (i + 1) / points.length;
+          Object.assign(p, {
+            pressure: before.pressure + (pressure - before.pressure) * k,
+            tiltX,
+            tiltY,
+            twist,
+          });
+        });
+      }
+    } else if (!s.isMouse) {
+      // The tip has just left the tablet, or a sample is late
+      const { pressure, tiltX, tiltY, twist } = before;
+      points.forEach((p) => Object.assign(p, { pressure, tiltX, tiltY, twist }));
+    }
+  };
+
+  const reportPressure = (s: DrawSession) => {
+    onLivePressureChange?.(s.stroke.points[s.stroke.points.length - 1].pressure);
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
@@ -386,8 +489,6 @@ export const BrushStudioScratchpad: React.FC<BrushStudioScratchpadProps> = ({
     e.preventDefault();
     const draft = draftCanvasRef.current;
     if (!draft) return;
-    const dCtx = draft.getContext('2d');
-    if (!dCtx) return;
 
     try {
       draft.setPointerCapture(e.pointerId);
@@ -396,72 +497,99 @@ export const BrushStudioScratchpad: React.FC<BrushStudioScratchpadProps> = ({
     }
 
     // Clear the starter sample stroke from base canvas the moment the user starts drawing
-    let clearedSample = false;
     if (strokesRef.current.length === 0 && showSampleStrokeRef.current) {
-      clearedSample = true;
       showSampleStrokeRef.current = false;
       setShowSampleStroke(false);
       const base = baseCanvasRef.current;
       base?.getContext('2d')?.clearRect(0, 0, base.width, base.height);
     }
 
-    const pt = extractSamplePoint(e);
-    onLivePressureChange?.(pt.pressure);
     const id = nextStrokeIdRef.current++;
-    const stroke: RecordedScratchpadStroke = {
-      id,
-      points: [pt],
-      color: activeColor,
-      followActiveColor: useActiveColor,
-      seed: ((id * 2654435761) ^ 0x2468ace1) >>> 0,
-    };
-
-    sessionRef.current = {
-      drawing: true,
+    const isMouse = e.pointerType === 'mouse';
+    const s: DrawSession = {
       pointerId: e.pointerId,
-      activeStroke: stroke,
-      clearedSampleOnDown: clearedSample,
+      stroke: {
+        id,
+        points: [extractSamplePoint(e)],
+        color: activeColor,
+        followActiveColor: useActiveColor,
+        seed: ((id * 2654435761) ^ 0x2468ace1) >>> 0,
+      },
+      isMouse,
+      penReady: null,
     };
+    sessionRef.current = s;
 
-    repaintActiveDraft(stroke);
+    const pen = penRef.current;
+    if (isMouse && pen?.isNear) {
+      s.penReady = pen.firstContact().then(() => {
+        s.penReady = null;
+        addPoints(s, [], 'mouse');
+        if (sessionRef.current !== s) return;
+        reportPressure(s);
+        repaintActiveDraft();
+      });
+      return;
+    }
+    reportPressure(s);
+    repaintActiveDraft();
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const s = sessionRef.current;
-    if (!s.drawing || e.pointerId !== s.pointerId || !s.activeStroke) return;
+    if (!s || e.pointerId !== s.pointerId) return;
 
     const nativeEv = e.nativeEvent as PointerEvent | undefined;
     const coalesced =
-      typeof nativeEv?.getCoalescedEvents === 'function' ? nativeEv.getCoalescedEvents() : null;
+      typeof nativeEv?.getCoalescedEvents === 'function' ? nativeEv.getCoalescedEvents() : [];
+    const points = coalesced.length > 0 ? coalesced.map(extractSamplePoint) : [extractSamplePoint(e)];
+    addPoints(s, points, e.pointerType);
+    if (!s.penReady) reportPressure(s);
+    repaintActiveDraft();
+  };
 
-    if (coalesced && coalesced.length > 0) {
-      let lastP = 0.5;
-      for (const ce of coalesced) {
-        const pt = extractSamplePoint(ce);
-        lastP = pt.pressure;
-        s.activeStroke.points.push(pt);
-      }
-      onLivePressureChange?.(lastP);
+  /** Live is off: the stroke goes onto the sheet once and stays as it is. */
+  const bakeStroke = async (stroke: RecordedScratchpadStroke) => {
+    const clearGen = clearGenRef.current;
+    const img = isNativeCanvasActive() ? await renderStrokeNative(stroke) : null;
+    const base = baseCanvasRef.current;
+    const bCtx = base?.getContext('2d');
+    if (!base || !bCtx || clearGen !== clearGenRef.current) return;
+    const sheet = document.createElement('canvas');
+    sheet.width = img?.width ?? base.width;
+    sheet.height = img?.height ?? base.height;
+    const sCtx = sheet.getContext('2d');
+    if (!sCtx) return;
+    if (img) {
+      sCtx.putImageData(new ImageData(img.rgba, img.width, img.height), 0, 0);
     } else {
-      const pt = extractSamplePoint(e);
-      s.activeStroke.points.push(pt);
-      onLivePressureChange?.(pt.pressure);
+      renderScratchpadStrokes2D(
+        sCtx,
+        sheet.width,
+        sheet.height,
+        [stroke],
+        shownBrush,
+        activeColor,
+        globalPressureCurve
+      );
     }
+    bCtx.drawImage(sheet, 0, 0);
+    clearDraftIfIdle();
+  };
 
-    repaintActiveDraft(s.activeStroke);
+  const commitStroke = (stroke: RecordedScratchpadStroke) => {
+    strokesRef.current = [...strokesRef.current, stroke].slice(-MAX_RECORDED_STROKES);
+    setStrokeCount(strokesRef.current.length);
+    if (livePreview) setRenderRevision((r) => r + 1);
+    else void bakeStroke(stroke);
   };
 
   const finishStroke = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const s = sessionRef.current;
-    if (!s.drawing || e.pointerId !== s.pointerId) return;
+    if (!s || e.pointerId !== s.pointerId) return;
     onLivePressureChange?.(null);
-    const finished = s.activeStroke;
-    s.drawing = false;
-    s.pointerId = -1;
-    s.activeStroke = null;
-    s.clearedSampleOnDown = false;
+    sessionRef.current = null;
 
-    const base = baseCanvasRef.current;
     const draft = draftCanvasRef.current;
     if (draft?.hasPointerCapture?.(e.pointerId)) {
       try {
@@ -471,33 +599,9 @@ export const BrushStudioScratchpad: React.FC<BrushStudioScratchpadProps> = ({
       }
     }
 
-    if (!finished || finished.points.length === 0) {
-      draft?.getContext('2d')?.clearRect(0, 0, draft.width, draft.height);
-      return;
-    }
-
-    if (!livePreview) {
-      // Frozen comparison mode: bake stroke straight onto base canvas
-      if (base && draft) {
-        const bCtx = base.getContext('2d');
-        const dCtx = draft.getContext('2d');
-        if (bCtx && dCtx) {
-          bCtx.save();
-          bCtx.globalAlpha = Math.max(0.01, Math.min(1, brushSettings.opacity ?? 1.0));
-          bCtx.drawImage(draft, 0, 0);
-          bCtx.restore();
-          dCtx.clearRect(0, 0, draft.width, draft.height);
-        }
-      }
-      strokesRef.current = [...strokesRef.current, finished].slice(-MAX_RECORDED_STROKES);
-      setStrokeCount(strokesRef.current.length);
-      return;
-    }
-
-    // Live Preview mode: record stroke and trigger real-time replay (DX12 GPU or 2D)
-    strokesRef.current = [...strokesRef.current, finished].slice(-MAX_RECORDED_STROKES);
-    setStrokeCount(strokesRef.current.length);
-    setRenderRevision((r) => r + 1);
+    // A quick tap can end before its pressure is here
+    if (s.penReady) void s.penReady.then(() => commitStroke(s.stroke));
+    else commitStroke(s.stroke);
   };
 
   return (
@@ -655,7 +759,6 @@ export const BrushStudioScratchpad: React.FC<BrushStudioScratchpadProps> = ({
             onPointerMove={handlePointerMove}
             onPointerUp={finishStroke}
             onPointerCancel={finishStroke}
-            style={{ opacity: Math.max(0.01, Math.min(1, brushSettings.opacity ?? 1.0)) }}
             className="absolute inset-0 w-full h-full cursor-crosshair"
           />
         </div>
