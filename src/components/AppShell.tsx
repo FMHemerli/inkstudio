@@ -72,6 +72,7 @@ import { DockWorkspace } from './DockWorkspace';
 import { WorkspaceCommandHandlers } from './CommandBar';
 import type { CollabRoomOverlayProps } from './CollabRoomOverlay';
 import { ToolOptionsBar } from './ToolOptionsBar';
+import { BrushCursorModal } from './BrushCursorModal';
 import { resolveCompactCommandShortcut } from '../utils/searchCommands';
 import { useI18n } from '../i18n';
 
@@ -1420,6 +1421,7 @@ export const AppShell: React.FC<AppShellProps> = React.memo(
         </div>
 
         <AppearanceStudioLazyHost showToast={showToast} />
+        <BrushCursorModal />
 
         <SearchCommandsLazyHost
           menuSections={menuSections}

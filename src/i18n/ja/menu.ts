@@ -268,7 +268,7 @@ export const JA_MENU: TranslationDictionary = {
   'Support the development of Ink Studio': 'Ink Studio の開発を支援',
 
   // Header & WindowControls
-  'App View': '表示切替',
+  'Back to Canvas': 'キャンバスに戻る',
   'Home': 'ホーム',
   'Home & Recent Documents': 'ホーム・最近のファイル',
   'Drawing Workspace': '制作ワークスペース',

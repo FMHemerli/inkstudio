@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { CustomizeMenu, MenuAnchor, MenuHeading, MenuToggle } from './customize/CustomizeMenu';
 import { HEADER_BUTTONS } from '../utils/workspacePresets';
 import {
+  ArrowLeft,
+  House,
   Minus,
   Plus,
   Users,
@@ -220,6 +222,8 @@ export const Header: React.FC<HeaderProps> = React.memo(({
     ]
   );
 
+  const isHome = appView === 'home';
+
   const handleBlockedInteraction = (e: React.SyntheticEvent) => {
     if (!isTransformActive) return;
     e.preventDefault();
@@ -235,7 +239,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
       data-transform-locked={isTransformActive ? 'true' : undefined}
       className="h-[36px] px-2 flex items-center justify-between gap-2 select-none z-40 shrink-0 bg-ui-header text-ui-primary border-b border-ui-subtle"
     >
-      {/* Left: Brand Mark + Compact Home | Workspace Switcher + Menu Bar */}
+      {/* Left: Brand Mark + Button to Home and Back + Menu Bar */}
       <div
         className={`relative flex items-center gap-1.5 min-w-0 shrink overflow-x-auto no-scrollbar transition-opacity ${
           isTransformActive ? 'opacity-45 cursor-not-allowed' : ''
@@ -253,43 +257,17 @@ export const Header: React.FC<HeaderProps> = React.memo(({
           />
         </div>
 
-        <div
-          role="tablist"
-          aria-label={t('App View')}
-          data-testid="header-view-switcher"
-          className="h-6 p-0.5 rounded-ui-sm bg-ui-input flex items-center gap-0.5 shrink-0"
+        <button
+          type="button"
+          data-testid={isHome ? 'header-view-workspace' : 'header-view-home'}
+          onClick={() => onSelectAppView?.(isHome ? 'workspace' : 'home')}
+          title={isHome ? t('Drawing Workspace') : t('Home & Recent Documents')}
+          className="h-6 px-1.5 rounded-ui-sm text-[11px] leading-none flex items-center gap-1.5 shrink-0 text-ui-secondary hover:text-ui-primary hover:bg-ui-control-hover transition-colors cursor-pointer"
         >
-          <button
-            type="button"
-            role="tab"
-            aria-selected={appView === 'home'}
-            data-testid="header-view-home"
-            onClick={() => onSelectAppView?.('home')}
-            title={t('Home & Recent Documents')}
-            className={`h-full px-2 rounded-ui-xs text-[10.5px] leading-none flex items-center transition-colors cursor-pointer ${
-              appView === 'home'
-                ? 'bg-ui-control-active text-ui-primary font-medium'
-                : 'text-ui-muted hover:text-ui-primary'
-            }`}
-          >
-            {t('Home')}
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={appView === 'workspace'}
-            data-testid="header-view-workspace"
-            onClick={() => onSelectAppView?.('workspace')}
-            title={t('Drawing Workspace')}
-            className={`h-full px-2 rounded-ui-xs text-[10.5px] leading-none flex items-center transition-colors cursor-pointer ${
-              appView === 'workspace'
-                ? 'bg-ui-control-active text-ui-primary font-medium'
-                : 'text-ui-muted hover:text-ui-primary'
-            }`}
-          >
-            {t('Workspace')}
-          </button>
-        </div>
+          {isHome ? <ArrowLeft className="w-3.5 h-3.5" /> : <House className="w-3.5 h-3.5" />}
+          {isHome ? (hasOpenDocument ? t('Back to Canvas') : t('Workspace')) : t('Home')}
+        </button>
+        <span className="h-4 shrink-0 border-l border-ui-subtle" />
 
         {!useNativeMacMenuBar && <MenuBar sections={menuSections} />}
       </div>

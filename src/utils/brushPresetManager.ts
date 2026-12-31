@@ -371,6 +371,7 @@ export interface BrushPersistentSettings {
   customTipRotationRandomScale?: number;
   rotateCursor?: boolean;
   hideCursor?: boolean;
+  cursor?: string;
   colorMixing?: boolean;
   perceptualMixing?: boolean;
   amountOfPaint?: number;
@@ -495,6 +496,7 @@ export const NEUTRAL_BRUSH_DEFAULTS: Partial<BrushSettings> = {
   customTipRotationRandomScale: 0,
   rotateCursor: undefined,
   hideCursor: undefined,
+  cursor: undefined,
   isColorTip: false,
   isDualToneTip: false,
   subTips: undefined,
@@ -848,6 +850,7 @@ const PERSISTENT_KEYS: (keyof BrushPersistentSettings)[] = [
   'customTipRotationRandomScale',
   'rotateCursor',
   'hideCursor',
+  'cursor',
   'colorMixing',
   'perceptualMixing',
   'amountOfPaint',
@@ -976,8 +979,8 @@ function mergeIntoMemoryCache(presetId: string, settings: Partial<BrushSettings>
       } else {
         (persistent as Record<string, unknown>)[key] = val;
       }
-    } else if (key === 'rotateCursor' && 'rotateCursor' in settings) {
-      delete persistent.rotateCursor;
+    } else if ((key === 'rotateCursor' || key === 'cursor') && key in settings) {
+      delete persistent[key];
     }
   }
 

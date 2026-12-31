@@ -464,7 +464,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
                   getCachedCustomBrushes(),
                   toolState.brushSettings
                 );
-                const result = await exportBrushToInkbFile(exportable);
+                const result = await exportBrushToInkbFile(exportable, presetId);
                 if (result.exported) {
                   showToast(t('Exported brush "{name}"', { name: result.fileName }));
                 }

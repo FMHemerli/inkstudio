@@ -790,6 +790,8 @@ export interface BrushSettings {
   rotateCursor?: boolean; // Optional per-brush override for rotating brush outline cursor
   /** No cursor over the canvas with this brush. A personal choice, so it is not exported with it. */
   hideCursor?: boolean;
+  /** Cursor picked for this brush, see `brushCursors.ts`. Goes before `hideCursor` */
+  cursor?: string;
   isColorTip?: boolean;
   isDualToneTip?: boolean;
   brushName?: string; // Custom display name

@@ -113,6 +113,8 @@ export interface UseNativeEngineViewportParams {
   rotation: number;
   flipX: boolean;
   flipY: boolean;
+  /** Off when the brush has a cursor without its outline, or none at all */
+  hasBrushOutline?: boolean;
 }
 
 const FOCUS_HUD_TESTIDS = new Set([
@@ -642,6 +644,7 @@ export function useNativeEngineViewport({
   rotation,
   flipX,
   flipY,
+  hasBrushOutline = true,
 }: UseNativeEngineViewportParams) {
   const [nativeActive, setNativeActive] = useState<boolean>(() => isNativeCanvasActive());
   const [textInputFocused, setTextInputFocused] = useState<boolean>(false);
@@ -1558,7 +1561,7 @@ export function useNativeEngineViewport({
       isRotateModifier ||
       isResizingBrush ||
       isCanvasKeyHeld ||
-      Boolean(isTipCursorTool && brushSettings.hideCursor) ||
+      (isTipCursorTool && !hasBrushOutline) ||
       !isNativeStrokeTool(tool);
 
     void setNativeCursor({
@@ -1581,7 +1584,7 @@ export function useNativeEngineViewport({
     hasOpenDocument,
     tool,
     isTipCursorTool,
-    brushSettings.hideCursor,
+    hasBrushOutline,
     brushSettings.size,
     thicknessRatio,
     thicknessVertical,

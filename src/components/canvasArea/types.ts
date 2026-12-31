@@ -473,6 +473,8 @@ export interface CursorStyleParams {
   selectionCombineMode?: SelectionCombineCursorMode;
   activeLayerLocked?: boolean;
   liquifyTarget?: 'current' | 'selected' | 'visible';
+  /** Cursor picked for the brush, `none` when only its outline shows */
+  brushCursorCss?: string;
 }
 
 /**
@@ -643,6 +645,7 @@ export function getCursorStyle({
   selectionCombineMode = 'replace',
   activeLayerLocked = false,
   liquifyTarget,
+  brushCursorCss = 'none',
 }: CursorStyleParams): React.CSSProperties {
   if (isResizingBrush || heldModifierAction === 'brush-size') {
     return { cursor: 'ew-resize' };
@@ -735,7 +738,7 @@ export function getCursorStyle({
     return { cursor: 'default' };
   }
   if (tool === 'brush' || tool === 'decoration' || tool === 'eraser') {
-    return { cursor: isOverCanvas ? 'none' : 'default' };
+    return { cursor: isOverCanvas ? brushCursorCss : 'default' };
   }
   return { cursor: isOverCanvas ? 'crosshair' : 'default' };
 }

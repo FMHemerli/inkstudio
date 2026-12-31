@@ -56,6 +56,7 @@ import {
   CspBrushCombineMode,
 } from '../types/editor';
 import { isOpenShape } from '../utils/shapeEngine';
+import { BrushCursorButton } from './BrushCursorModal';
 import { FontFamilySelect } from './FontFamilySelect';
 import {
   FILL_METHOD_LABELS,
@@ -3123,14 +3124,7 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
                 handleUpdateBrushSettings({ rotateCursor: checked })
               }
             />
-            <ToggleSwitch
-              size="xs"
-              data-testid="brush-hide-cursor-toggle"
-              label={t('Hide cursor')}
-              title={t('Show no cursor over the canvas with this brush. Useful on screen tablets')}
-              checked={Boolean(brushSettings.hideCursor)}
-              onChange={(checked) => handleUpdateBrushSettings({ hideCursor: checked })}
-            />
+            <BrushCursorButton />
             <div className="grid grid-cols-2 gap-1.5">
               <div className="space-y-0.5">
                 <span className="text-[10px] text-ui-muted">{t('Flip H')}</span>

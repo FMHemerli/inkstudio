@@ -46,6 +46,7 @@ import {
   RotateCcw,
   GripVertical,
   Eraser,
+  MousePointer2,
 } from '../icons';
 import {
   BrushCategory,
@@ -147,6 +148,7 @@ import {
   getSubToolCommandId,
   getSubToolGroupCommandId,
 } from '../utils/shortcutManager';
+import { brushCursorStoreActions } from '../stores/useBrushCursorStore';
 import { SubToolShortcutModal } from './SubToolShortcutModal';
 import { BrushPreview } from './BrushPreview';
 import { IconButton } from './ui';
@@ -1370,7 +1372,7 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
       try {
         const liveSettings = useToolStore.getState().brushSettings;
         const brush = buildExportableBrush(presetId, customBrushes, liveSettings);
-        const res = await exportBrushToInkbFile(brush);
+        const res = await exportBrushToInkbFile(brush, presetId);
         if (res.exported) {
           uiStoreActions.showToast(t('Saved brush "{fileName}"', { fileName: res.fileName }));
         }
@@ -4533,6 +4535,20 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
 
               <button
                 type="button"
+                data-testid="subtool-ctx-cursor"
+                onClick={() => {
+                  const { presetId, name } = brushContextMenu;
+                  setBrushContextMenu(null);
+                  brushCursorStoreActions.open({ kind: 'brush', presetId, name });
+                }}
+                className="w-full flex items-center gap-1.5 px-2 py-1 rounded-ui-sm hover:bg-ui-control-hover cursor-pointer text-left"
+              >
+                <MousePointer2 className="w-3 h-3 text-ui-muted" />
+                <span>{t('Cursor...')}</span>
+              </button>
+
+              <button
+                type="button"
                 onClick={() => {
                   const target = brushContextMenu;
                   setBrushContextMenu(null);
@@ -4698,6 +4714,20 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
                     )}
                   </span>
                 )}
+              </button>
+
+              <button
+                type="button"
+                data-testid="subtool-grp-ctx-cursor"
+                onClick={() => {
+                  const { id, name } = groupContextMenu.group;
+                  setGroupContextMenu(null);
+                  brushCursorStoreActions.open({ kind: 'group', groupId: id, name });
+                }}
+                className="w-full flex items-center gap-1.5 px-2 py-1 rounded-ui-sm hover:bg-ui-control-hover cursor-pointer text-left"
+              >
+                <MousePointer2 className="w-3 h-3 text-ui-muted" />
+                <span>{t('Cursor...')}</span>
               </button>
 
               <div className="px-2 py-1 space-y-1">
@@ -4906,6 +4936,19 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
                     {formatShortcutLabel(shortcuts[getSubToolGroupCommandId(sectionMenu.id)])}
                   </span>
                 )}
+              </button>
+              <button
+                type="button"
+                data-testid="subtool-section-ctx-cursor"
+                onClick={() => {
+                  const { id, label } = sectionMenu;
+                  setSectionMenu(null);
+                  brushCursorStoreActions.open({ kind: 'group', groupId: id, name: label });
+                }}
+                className="w-full flex items-center gap-1.5 px-2 py-1 rounded-ui-sm hover:bg-ui-control-hover cursor-pointer text-left"
+              >
+                <MousePointer2 className="w-3 h-3 text-ui-muted" />
+                <span>{t('Cursor...')}</span>
               </button>
               {sectionMenu.id === 'custom' && (
                 <button

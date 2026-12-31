@@ -251,7 +251,7 @@ export const BrushStudioModal: React.FC<BrushStudioModalProps> = ({
         category: isEraser ? 'eraser' : category,
         desc: description,
       };
-      const res = await exportBrushToInkbFile(exportBrush);
+      const res = await exportBrushToInkbFile(exportBrush, activePreset);
       if (res.exported) showToast?.(t('Exported {fileName}', { fileName: res.fileName }));
     } catch (err) {
       showToast?.(err instanceof Error ? err.message : t('Export failed'));

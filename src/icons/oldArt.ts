@@ -276,6 +276,7 @@ export const OLD_ART: Record<string, string> = {
   Boxes: 'yk:M8 .8l3.3 1.7L8 4.2 4.7 2.5z|ok:M4.7 2.5L8 4.2v3.5L4.7 6z|Yk:M11.3 2.5L8 4.2v3.5L11.3 6z|yk:M4.3 7.3L7.5 9l-3.2 1.7L1 9z|ok:M1 9l3.3 1.7v3.8L1 12.8z|Yk:M7.5 9l-3.2 1.7v3.8l3.2-1.7z|yk:M11.7 7.3L15 9l-3.3 1.7L8.5 9z|ok:M8.5 9l3.2 1.7v3.8l-3.2-1.7z|Yk:M15 9l-3.3 1.7v3.8l3.3-1.7z',
   Layers: 'nk:M8 8.5l6.5 3-6.5 3-6.5-3z|yk:M8 5l6.5 3L8 11 1.5 8z|bk:M8 1.5l6.5 3-6.5 3-6.5-3z',
 
+  House: 'wk:M3.5 7.5h9v6.5h-9z|rk:M1.5 8L8 2l6.5 6z|mk:M6.5 10h3v4h-3z',
   LayoutGrid: 'rk:#1.5 1.5 5.5 5.5|nk:#9 1.5 5.5 5.5|bk:#1.5 9 5.5 5.5|yk:#9 9 5.5 5.5',
   Grid2x2: 'wk:#1.5 1.5 13 13|-k:M8 1.5v13M1.5 8h13',
   Grid3x3: 'wk:#1.5 1.5 13 13|-b:M6 2v12M10 2v12M2 6h12M2 10h12',

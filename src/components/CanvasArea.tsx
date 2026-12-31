@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { t } from '../i18n';
+import { useActiveBrushCursor } from '../stores/useBrushCursorStore';
 import { isSizeStripQuiet, useDocumentStore, useToolStore, useUiStore, useWorkspaceStore, uiStoreActions } from '../stores';
 import { resolveSelectionCombineMode } from '../utils/toolParams';
 import { getFrameForNewCel, isActiveLayerHiddenOnEmptyFrame } from '../utils/animationEngine';
@@ -165,6 +166,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
 
   const isNativeBrushOrEraser =
     effectiveTool === 'brush' || effectiveTool === 'decoration' || effectiveTool === 'eraser';
+  const brushCursor = useActiveBrushCursor(brushSettings, effectiveTool);
   const {
     nativeActive,
     nativeStrokeOwned,
@@ -196,6 +198,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
     rotation: liveRotation,
     flipX: liveFlipX,
     flipY: liveFlipY,
+    hasBrushOutline: brushCursor.hasOutline,
   });
 
   const isToolDisabled = isToolDisabledOnActiveTarget({
@@ -251,6 +254,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
     resizeStartSettingsRef,
     nativeCanvasActive: nativeActive,
     isToolDisabled,
+    hasBrushOutline: brushCursor.hasOutline,
   });
 
   useCompositorViewport({
@@ -367,6 +371,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
     selectionCombineMode,
     activeLayerLocked: activeLayerEffectivelyLocked,
     liquifyTarget: liquifySettings ? resolveLiquifyTarget(liquifySettings) : undefined,
+    brushCursorCss: brushCursor.css,
   };
 
   // Viewport bounds for positioning floating preview

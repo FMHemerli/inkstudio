@@ -23,6 +23,7 @@ import {
   getSurfaceTextureDataUrl,
   SURFACE_TEXTURE_CATALOG,
 } from '../../utils/proceduralBrushTips';
+import { BrushCursorButton } from '../BrushCursorModal';
 import { getPreloadedBuiltinTipImage } from '../../utils/presetBrushes';
 import { PressureCurveEditor } from '../PressureCurveEditor';
 import { resolveBrushCursorRotationSpec } from '../canvasArea/types';
@@ -411,12 +412,7 @@ export const ShapeBristlesTab: React.FC<BrushStudioTabProps> = ({ bs, onPatch })
           checked={resolveBrushCursorRotationSpec(bs, 'brush').enabled}
           onChange={(v) => onPatch({ rotateCursor: v })}
         />
-        <StudioToggle
-          label={t('Hide cursor')}
-          description={t('Show no cursor over the canvas with this brush. Useful on screen tablets')}
-          checked={Boolean(bs.hideCursor)}
-          onChange={(v) => onPatch({ hideCursor: v })}
-        />
+        <BrushCursorButton />
         <div className="grid grid-cols-2 gap-2">
           <StudioSegmented<CspTipFlipMode>
             label={t('Flip Horizontal')}

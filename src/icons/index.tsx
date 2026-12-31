@@ -103,6 +103,7 @@ export const HardDrive = /* @__PURE__ */ packIcon('HardDrive', Line.HardDrive);
 export const Hash = /* @__PURE__ */ packIcon('Hash', Line.Hash);
 export const HelpCircle = /* @__PURE__ */ packIcon('HelpCircle', Line.HelpCircle);
 export const History = /* @__PURE__ */ packIcon('History', Line.History);
+export const House = /* @__PURE__ */ packIcon('House', Line.House);
 export const Image = /* @__PURE__ */ packIcon('Image', Line.Image);
 export const ImagePlus = /* @__PURE__ */ packIcon('ImagePlus', Line.ImagePlus);
 export const Images = /* @__PURE__ */ packIcon('Images', Line.Images);

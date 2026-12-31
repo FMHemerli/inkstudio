@@ -268,7 +268,7 @@ export const ES_MENU: TranslationDictionary = {
   'Support the development of Ink Studio': 'Apoyar el desarrollo de Ink Studio',
 
   // Header & WindowControls
-  'App View': 'Vista de la aplicación',
+  'Back to Canvas': 'Volver al lienzo',
   'Home': 'Inicio',
   'Home & Recent Documents': 'Inicio y documentos recientes',
   'Drawing Workspace': 'Espacio de trabajo de dibujo',

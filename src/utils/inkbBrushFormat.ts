@@ -44,6 +44,8 @@ import { sanitizeKritaSpec } from './kritaSpec';
 import { sanitizeMyPaintSpec } from './mypaintSpec';
 import { sanitizeProcreateSpec } from './procreateSpec';
 import { subToolGroupStoreActions, toolStoreActions, useSubToolGroupStore } from '../stores';
+import { brushCursorStoreActions } from '../stores/useBrushCursorStore';
+import { type PackedCursor, sanitizePackedCursor } from './brushCursors';
 import { isDecorationCustomGroup } from './subToolGroups';
 import { activateSubToolPreset } from './subToolNavigation';
 import { t } from '../i18n';
@@ -803,7 +805,7 @@ async function resolveDeferredBrushAssets(brush: CspBrush): Promise<CspBrush> {
 /**
  * Serializes a brush into a compressed `.inkb` binary archive.
  */
-export function serializeInkbBrush(brush: CspBrush): Uint8Array {
+export function serializeInkbBrush(brush: CspBrush, cursor?: PackedCursor | null): Uint8Array {
   const payload: InkbArchivePayload = {
     format: INKB_FORMAT,
     version: INKB_VERSION,
@@ -813,15 +815,14 @@ export function serializeInkbBrush(brush: CspBrush): Uint8Array {
       dualBrushConfig: stripDomImagesFromDualConfig(brush.dualBrushConfig),
       badge: 'INKB',
     },
+    ...(cursor ? { cursor } : {}),
   };
   const jsonBytes = strToU8(JSON.stringify(payload));
   return zipSync({ 'brush.json': jsonBytes }, { level: 6 });
 }
 
-/**
- * Parses and strictly validates an `.inkb` brush file (ZIP-packed or raw JSON).
- */
-export function parseInkbFile(buffer: ArrayBuffer, fileName: string = 'Brush.inkb'): CspBrush {
+/** Unpacks an `.inkb` file (ZIP-packed or raw JSON) and checks its header. */
+function readInkbRoot(buffer: ArrayBuffer): Record<string, unknown> {
   if (!buffer || buffer.byteLength === 0) {
     throw new Error(t('Invalid .inkb file: file is empty.'));
   }
@@ -872,7 +873,19 @@ export function parseInkbFile(buffer: ArrayBuffer, fileName: string = 'Brush.ink
   if (typeof root.version !== 'number' || root.version < 1 || root.version > INKB_VERSION) {
     throw new Error(t('Unsupported .inkb brush version: {version}', { version: String(root.version) }));
   }
+  return root;
+}
 
+/** The cursor saved with a brush, or null when the file has none. */
+export function parseInkbCursor(buffer: ArrayBuffer): PackedCursor | null {
+  return sanitizePackedCursor(readInkbRoot(buffer).cursor);
+}
+
+/**
+ * Parses and strictly validates the brush of an `.inkb` file.
+ */
+export function parseInkbFile(buffer: ArrayBuffer, fileName: string = 'Brush.inkb'): CspBrush {
+  const root = readInkbRoot(buffer);
   const rawBrush = root.brush;
   if (!rawBrush || typeof rawBrush !== 'object' || Array.isArray(rawBrush)) {
     throw new Error(t('Invalid .inkb file: missing brush definition.'));
@@ -1099,12 +1112,14 @@ export function parseInkbFile(buffer: ArrayBuffer, fileName: string = 'Brush.ink
 
 /**
  * Triggers a native Save As dialog (or browser picker / download fallback) for a `[brush].inkb` file.
+ * `presetId` is the brush it was made from: built-in brushes get another id for the file.
  */
 export async function exportBrushToInkbFile(
-  brushInput: CspBrush
+  brushInput: CspBrush,
+  presetId: string
 ): Promise<{ exported: boolean; fileName: string; path?: string }> {
   const brush = await resolveDeferredBrushAssets(brushInput);
-  const bytes = serializeInkbBrush(brush);
+  const bytes = serializeInkbBrush(brush, brushCursorStoreActions.pack(presetId));
   const suggestedName = sanitizeBrushFileName(brush.name);
   const res = await saveFileWithDialog({
     data: bytes,
@@ -1263,7 +1278,9 @@ export function describeBrushPackImport(result: BrushPackImportResult): string {
 export async function importBrushFile(file: File): Promise<CspBrush> {
   const lower = file.name.toLowerCase();
   const buffer = await file.arrayBuffer();
-  const parsedBrush = lower.endsWith(INKB_EXTENSION)
+  const isInkb = lower.endsWith(INKB_EXTENSION);
+  const cursor = isInkb ? parseInkbCursor(buffer) : null;
+  const parsedBrush = isInkb
     ? parseInkbFile(buffer, file.name)
     : await (await import('./sutParser')).parseSutFile(buffer, file.name);
 
@@ -1278,10 +1295,12 @@ export async function importBrushFile(file: File): Promise<CspBrush> {
   if (parsedBrush.category === 'eraser') {
     subToolGroupStoreActions.moveBrushToGroup(parsedBrush.id, 'eraser');
     toolStoreActions.selectEraserPreset(parsedBrush.id);
+    if (cursor) brushCursorStoreActions.unpack(parsedBrush.id, cursor);
     return parsedBrush;
   }
   toolStoreActions.setToolRaw('brush');
   const fullSettings = await prepareBrushSettingsForCsp(parsedBrush);
   toolStoreActions.updateBrushSettings(fullSettings);
+  if (cursor) brushCursorStoreActions.unpack(parsedBrush.id, cursor);
   return parsedBrush;
 }

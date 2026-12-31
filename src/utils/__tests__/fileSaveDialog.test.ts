@@ -398,7 +398,7 @@ describe('fileSaveDialog', () => {
         importedAt: Date.now(),
       };
 
-      const res = await exportBrushToInkbFile(brush);
+      const res = await exportBrushToInkbFile(brush, brush.id);
       expect(res.exported).toBe(false);
       expect(mockTauriInvoke).toHaveBeenCalledTimes(1);
       expect(mockTauriInvoke.mock.calls[0][0]).toBe('native_save_file_with_dialog');
