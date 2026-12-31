@@ -247,7 +247,7 @@ export const Header: React.FC<HeaderProps> = React.memo(({
       >
         <div className="w-5 h-5 flex items-center justify-center shrink-0">
           <img
-            src="/app-icon.png"
+            src="/app-icon-small.png"
             alt="Ink Studio"
             className="w-3.5 h-3.5 object-contain pointer-events-none opacity-90"
           />
