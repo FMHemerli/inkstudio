@@ -25,7 +25,7 @@ function sanitizeEyedropperRadius(raw: unknown): EyedropperSampleRadiusOption {
   return 0;
 }
 
-function readEyedropperOptionsState(): EyedropperOptionsState {
+export function readEyedropperOptionsState(): EyedropperOptionsState {
   try {
     if (typeof localStorage !== 'undefined') {
       const raw = localStorage.getItem(EYEDROPPER_OPTIONS_STORAGE_KEY);
@@ -45,7 +45,7 @@ function readEyedropperOptionsState(): EyedropperOptionsState {
   return { sampleAllLayers: true, sampleRadius: 0 };
 }
 
-function writeEyedropperOptionsState(next: EyedropperOptionsState): EyedropperOptionsState {
+export function writeEyedropperOptionsState(next: EyedropperOptionsState): EyedropperOptionsState {
   const clean: EyedropperOptionsState = {
     sampleAllLayers: Boolean(next.sampleAllLayers),
     sampleRadius: sanitizeEyedropperRadius(next.sampleRadius),
