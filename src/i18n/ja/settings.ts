@@ -1593,7 +1593,6 @@ export const JA_SETTINGS: TranslationDictionary = {
   'Switch to the Bézier pen in this mode': 'このモードでベジェ曲線ペンに切り替え',
   'Switch to the frame tool in this mode': 'このモードでコマ枠ツールに切り替え',
   'Switch to the eyedropper with this source': 'この参照先でスポイトに切り替え',
-  '{tool} has no sub tools. Its settings are in Tool Property.': '{tool}にはサブツールがありません。設定はツールプロパティにあります。',
   'Show only the active layer, press again to bring the other layers back': '現在のレイヤーだけを表示し、もう一度押すと他のレイヤーを戻す',
   'Auto Actions': 'オートアクション',
   'Rename Layer: {name}': 'レイヤー名を変更: {name}',

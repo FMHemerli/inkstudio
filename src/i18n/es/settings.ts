@@ -1596,7 +1596,6 @@ export const ES_SETTINGS: TranslationDictionary = {
   'Switch to the Bézier pen in this mode': 'Cambia a la pluma Bézier en este modo',
   'Switch to the frame tool in this mode': 'Cambia a la herramienta Marco de viñeta en este modo',
   'Switch to the eyedropper with this source': 'Cambia al cuentagotas con este origen',
-  '{tool} has no sub tools. Its settings are in Tool Property.': '{tool} no tiene subherramientas. Sus ajustes están en Propiedades de la herramienta.',
   'Show only the active layer, press again to bring the other layers back': 'Muestra solo la capa activa; púlsalo otra vez para recuperar las demás',
   'Auto Actions': 'Acciones automáticas',
   'Rename Layer: {name}': 'Cambiar el nombre de la capa: {name}',

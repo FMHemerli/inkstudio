@@ -140,6 +140,7 @@ import {
   activateSubToolPreset,
   TOOL_DISPLAY_LABELS,
 } from '../utils/subToolNavigation';
+import { getToolSubTools } from '../utils/toolModes';
 import { useExtraCommandStore } from '../stores/useExtraCommandStore';
 import {
   DEFAULT_COMMANDS,
@@ -2445,10 +2446,11 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
       const name = custom ? custom.name : builtin ? builtin.name : presetId;
       const displayName = custom ? custom.name : builtin ? td(builtin.name, 'brushName') : td(presetId, 'brushName');
       const isSelected =
-        activePreset === presetId ||
-        (!activePreset &&
-          presetId ===
-            (isDecorationMode ? DEFAULT_DECORATION_PRESET_ID : DEFAULT_BRUSH_PRESET_ID));
+        isBrushLikeTool(paletteTool) &&
+        (activePreset === presetId ||
+          (!activePreset &&
+            presetId ===
+              (isDecorationMode ? DEFAULT_DECORATION_PRESET_ID : DEFAULT_BRUSH_PRESET_ID)));
       const isPicked = Boolean(pickedIds?.has(presetId));
       const pickedClass = isPicked ? ' ring-1 ring-inset ring-ui-accent' : '';
       const pickedMark = isPicked && (
@@ -5015,17 +5017,19 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
 
 SubToolListOfTool.displayName = 'SubToolListOfTool';
 
-/** The list of the Brush, Eraser or Decoration; nothing with another tool. */
+/** The list of the Brush, Eraser or Decoration; nothing with a tool that has modes. */
 export const SubToolList: React.FC<SubToolListProps> = (props) => {
   // A tool held with a modifier key must not change the list under the pointer
   // Deferred out here: a long list takes a while to draw, and must not hold up the keys
   const tool = useDeferredValue(useToolStore(selectPaletteTool));
+  // The tools without brushes and modes, such as Move, share the list of the Brush, with the erasers
+  const shownList = isBrushLikeTool(tool) ? tool : getToolSubTools(tool).length > 0 ? null : 'brush';
   // Lists that were open stay, hidden: drawing hundreds of brushes again on each change is slow
   const [openedLists, setOpenedLists] = useState<ToolType[]>([]);
-  if (isBrushLikeTool(tool) && !openedLists.includes(tool)) setOpenedLists([...openedLists, tool]);
+  if (shownList && !openedLists.includes(shownList)) setOpenedLists([...openedLists, shownList]);
   return openedLists.map((list) => (
-    <Activity key={list} mode={list === tool ? 'visible' : 'hidden'}>
-      <SubToolListOfTool {...props} tool={list} />
+    <Activity key={list} mode={list === shownList ? 'visible' : 'hidden'}>
+      <SubToolListOfTool {...props} tool={list === shownList ? tool : list} />
     </Activity>
   ));
 };

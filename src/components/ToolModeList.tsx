@@ -1,6 +1,6 @@
 import React, { useContext, useDeferredValue } from 'react';
 import { createPortal } from 'react-dom';
-import { isBrushLikeTool, ToolType } from '../types/editor';
+import type { ToolType } from '../types/editor';
 import { selectPaletteTool, useToolStore, useUiStore } from '../stores';
 import { useEyedropperOptions } from '../hooks/useEyedropperOptions';
 import { useI18n } from '../i18n';
@@ -159,11 +159,6 @@ const ToolModeList: React.FC<{ tool: ToolType }> = ({ tool }) => {
           </span>,
           headerSlot
         )}
-      {groups.length === 0 && (
-        <div className="px-2 py-4 text-[10px] text-ui-muted text-center border border-dashed border-ui-default rounded-ui-sm">
-          {t('{tool} has no sub tools. Its settings are in Tool Property.', { tool: toolName })}
-        </div>
-      )}
       {groups.map((group) => (
         <React.Fragment key={group.label ?? ''}>
           {group.label && (
@@ -190,14 +185,14 @@ const ToolModeList: React.FC<{ tool: ToolType }> = ({ tool }) => {
   );
 };
 
-/** Content of the Sub Tool panel: the brushes of a painting tool, or the modes of another one. */
+/** Content of the Sub Tool panel: the modes of a tool that has them, or else the brushes. */
 export const SubToolPanel: React.FC<React.ComponentProps<typeof SubToolList>> = (props) => {
   // Deferred like the tool of the brush list, so both change together
   const tool = useDeferredValue(useToolStore(selectPaletteTool));
   return (
     <>
       <SubToolList {...props} />
-      {!isBrushLikeTool(tool) && <ToolModeList tool={tool} />}
+      {getToolSubTools(tool).length > 0 && <ToolModeList tool={tool} />}
     </>
   );
 };

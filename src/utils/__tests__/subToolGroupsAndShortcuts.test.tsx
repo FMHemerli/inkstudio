@@ -2286,7 +2286,7 @@ describe('UI & GlobalShortcutListener Integration for Custom Groups, SubTool Sho
         ?.getAttribute('data-testid')
         ?.slice('tool-mode-'.length);
 
-    it('lists the sub tools of the other tools, or says that there are none', () => {
+    it('lists the sub tools of the other tools, or the brushes when there are none', () => {
       renderPanel();
       for (const tool of Object.keys(TOOL_DISPLAY_LABELS) as ToolType[]) {
         if (isBrushLikeTool(tool)) continue;
@@ -2296,7 +2296,9 @@ describe('UI & GlobalShortcutListener Integration for Custom Groups, SubTool Sho
           modes.map((mode) => `tool-mode-${mode.id}`)
         );
         if (modes.length === 0) {
-          expect(dom.container.textContent).toContain('has no sub tools. Its settings are in Tool Property.');
+          expect(byId('subtool-mode-list')).toBeNull();
+          expect(byId('subtool-row-g-pen')).not.toBeNull();
+          expect(byId('subtool-row-tool-eraser')).not.toBeNull();
           continue;
         }
         const last = modes[modes.length - 1];
@@ -2368,7 +2370,7 @@ describe('UI & GlobalShortcutListener Integration for Custom Groups, SubTool Sho
       for (const [tool, labels, triggers] of [
         ['eraser', menus ? [] : ['Eraser'], menus],
         ['fill', [TOOL_DISPLAY_LABELS.fill], 0],
-        ['move', [TOOL_DISPLAY_LABELS.move], 0],
+        ['move', [], menus],
         ['brush', [], menus],
         ['fill', [TOOL_DISPLAY_LABELS.fill], 0],
         ['eraser', menus ? [] : ['Eraser'], menus],
@@ -2524,6 +2526,27 @@ describe('UI & GlobalShortcutListener Integration for Custom Groups, SubTool Sho
         expect(useToolStore.getState().activeEraserPresetId).toBe(rubber.id);
         expect(rows()).toContain(rubber.id);
       }
+    });
+
+    it('keeps an eraser in its section when it is dropped on another one', () => {
+      act(() => toolStoreActions.selectTool('move'));
+      render();
+      for (const el of dom.container.querySelectorAll('[data-testid]')) {
+        const top = el.getAttribute('data-testid') === 'subtool-row-g-pen' ? 100 : -500;
+        const rect = { left: 0, top, width: 100, height: 20, right: 100, bottom: top + 20 };
+        (el as unknown as { getBoundingClientRect: () => unknown }).getBoundingClientRect = () => rect;
+      }
+      const drag = (id: string) => {
+        act(() => {
+          invokeReactProp(byId(`subtool-row-${id}`), 'onPointerDown', { button: 0, ctrlKey: true, clientX: 10, clientY: 200 });
+        });
+        for (const type of ['pointermove', 'pointerup']) {
+          act(() => void dom.window.dispatchEvent({ type, clientX: 10, clientY: 102 } as never));
+        }
+        return useSubToolGroupStore.getState().brushGroupOverrides[id];
+      };
+      expect(drag('tool-eraser')).toBeUndefined();
+      expect(drag('sketch-pencil-2b')).toBe('pen');
     });
 
     it('closes the menu of a group for good when the other list opens', () => {
