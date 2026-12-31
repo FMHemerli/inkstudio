@@ -1,4 +1,4 @@
-import { BrushPresetId, BrushSettings, CspBrush, ToolType } from '../types/editor';
+import { BrushPresetId, BrushSettings, CspBrush, isBrushLikeTool, ToolType } from '../types/editor';
 import {
   ALL_BUILTIN_BRUSHES,
   BUILTIN_BRUSH_SECTIONS,
@@ -20,10 +20,11 @@ import {
   type EyedropperOptionsState,
   writeEyedropperOptionsState,
 } from '../hooks/useEyedropperOptions';
-import { getToolSubTools, type ToolSubToolTarget } from './toolModes';
+import { getToolSubTools, type ToolSubTool, type ToolSubToolTarget } from './toolModes';
 import { getCachedCustomBrushes, prepareBrushSettingsForCsp } from './brushStorage';
 import {
   ActiveSubToolGroupTab,
+  ModeTabsMap,
   SubToolListKind,
   getEffectiveBrushGroupId,
   getNavigableDecorationSubToolGroups,
@@ -106,7 +107,8 @@ export interface MainToolStepResult {
 }
 
 export interface SubToolGroupActivationResult {
-  groupId: ActiveSubToolGroupTab;
+  /** Absent when the group holds modes of the tool instead of brushes */
+  groupId?: ActiveSubToolGroupTab;
   groupName: string;
   activatedBrushName?: string;
 }
@@ -209,12 +211,11 @@ export function activateSubToolPreset(
   return { presetId: targetId, name: displayName };
 }
 
-/** List, groups and tab the palette shows. Tools without brushes step through every brush. */
-function getShownList(customBrushes: readonly CspBrush[]) {
+/** Groups and tab the palette shows with the Brush or the Eraser. */
+function getShownList(customBrushes: readonly CspBrush[], listKind: SubToolListKind) {
   const toolState = useToolStore.getState();
   const { activeTab, groups, brushGroupOverrides, builtinGroupOrders } =
     useSubToolGroupStore.getState();
-  const listKind = toolState.tool === 'brush' || toolState.tool === 'eraser' ? toolState.tool : undefined;
   const navigable = getNavigableSubToolGroups(
     groups,
     customBrushes,
@@ -222,7 +223,6 @@ function getShownList(customBrushes: readonly CspBrush[]) {
     builtinGroupOrders,
     listKind
   );
-  if (!listKind) return { listKind, navigable, tab: activeTab };
   const tab = resolveShownTab(
     activeTab,
     listKind,
@@ -234,11 +234,37 @@ function getShownList(customBrushes: readonly CspBrush[]) {
       customBrushes
     )
   );
-  return { listKind, navigable, tab };
+  return { navigable, tab };
 }
 
+/** Tab of a tool with modes; "All" when it has no groups or the saved one is gone. */
+export function getShownModeTab(
+  tool: ToolType,
+  modeTabs: ModeTabsMap = useSubToolGroupStore.getState().modeTabs
+): string {
+  const tab = modeTabs[tool];
+  return tab && getToolSubTools(tool).some((group) => group.id === tab) ? tab : 'all';
+}
+
+// Mode last used in each group of Fill, however it was chosen. The mode itself is not saved either
+const lastFillModes: Record<string, ToolSubTool> = {};
+let lastFillMethod: string | undefined;
+const rememberFillMode = () => {
+  const { method } = useToolStore.getState().fillSettings;
+  if (method === lastFillMethod) return;
+  lastFillMethod = method;
+  const active = getActiveToolSubTool('fill');
+  const group = getToolSubTools('fill').find((g) => g.items.some((mode) => mode === active));
+  if (active && group?.id) lastFillModes[group.id] = active;
+};
+rememberFillMode();
+useToolStore.subscribe(rememberFillMode);
+
 function stepToolMode(tool: ToolType, direction: -1 | 1): SubToolActivationResult | null {
-  const modes = getToolSubTools(tool).flatMap((group) => group.items);
+  const groups = getToolSubTools(tool);
+  const tab = getShownModeTab(tool);
+  const modes = groups.filter((g) => tab === 'all' || g.id === tab).flatMap((g) => g.items);
+  if (modes.length === 0) return null;
   const active = getActiveToolSubTool(tool);
   const idx = active ? modes.indexOf(active) : -1;
   const nextIdx =
@@ -254,22 +280,22 @@ function stepToolMode(tool: ToolType, direction: -1 | 1): SubToolActivationResul
 /**
  * Switches to the previous (-1) or next (+1) sub tool within the currently active SubTool group
  * (wrapping cleanly around the edges, matching Clip Studio Paint's ',' and '.' workflow).
- * Brush and Eraser stay inside their own list; tools with modes step through them.
+ * Brush and Eraser stay inside their own list, a tool with modes steps through those of its open
+ * tab, and one without sub tools stays as it is.
  */
 export function stepSubTool(
   direction: -1 | 1,
   customBrushesInput?: readonly CspBrush[]
 ): SubToolActivationResult | null {
   const currentState = useToolStore.getState();
-  if (getToolSubTools(currentState.tool).length > 0) {
-    return stepToolMode(currentState.tool, direction);
-  }
+  const { tool } = currentState;
+  if (!isBrushLikeTool(tool)) return stepToolMode(tool, direction);
 
   const customBrushes = customBrushesInput ? [...customBrushesInput] : getCachedCustomBrushes();
   const { activeDecorationTab, groups, brushGroupOverrides, builtinGroupOrders } =
     useSubToolGroupStore.getState();
-  const shown =
-    currentState.tool === 'decoration' ? null : getShownList(customBrushes);
+  const listKind = tool === 'eraser' ? 'eraser' : 'brush';
+  const shown = tool === 'decoration' ? null : getShownList(customBrushes, listKind);
   const listTab = (tab: ActiveSubToolGroupTab) =>
     shown
       ? getOrderedSubToolIdsForTab(
@@ -278,7 +304,7 @@ export function stepSubTool(
           customBrushes,
           brushGroupOverrides,
           builtinGroupOrders,
-          shown.listKind
+          listKind
         )
       : getOrderedDecorationSubToolIdsForTab(
           tab,
@@ -514,19 +540,41 @@ export function getActiveToolSubTool(tool: ToolType, eyedropperOptions?: Eyedrop
     .find((mode) => isToolModeActive(mode.target, tool, eyedropperOptions));
 }
 
+function stepToolModeGroup(tool: ToolType, direction: -1 | 1): SubToolGroupActivationResult | null {
+  const groups = getToolSubTools(tool).filter((group) => group.id);
+  if (groups.length === 0) return null;
+  const idx = groups.findIndex((group) => group.id === getShownModeTab(tool));
+  // From "All" it enters the list at one of its ends, as with the brushes
+  const nextIdx =
+    idx < 0
+      ? direction > 0
+        ? 0
+        : groups.length - 1
+      : (idx + direction + groups.length) % groups.length;
+  const next = groups[nextIdx];
+  const mode = lastFillModes[next.id!] ?? next.items[0];
+  subToolGroupStoreActions.setModeTab(tool, next.id!);
+  activateToolMode(mode.target);
+  return { groupName: next.label ?? '', activatedBrushName: mode.label };
+}
+
 /**
  * Cycles to the previous (-1) or next (+1) SubTool group tab and selects its brush. Brush, Eraser
- * and Decoration stay in their own list.
+ * and Decoration stay in their own list; a tool with modes goes through its own
+ * tabs, and any other stays as it is.
  */
 export function stepSubToolGroup(
   direction: -1 | 1,
   customBrushesInput?: readonly CspBrush[]
 ): SubToolGroupActivationResult | null {
-  const customBrushes = customBrushesInput ? [...customBrushesInput] : getCachedCustomBrushes();
   const { tool } = useToolStore.getState();
+  if (!isBrushLikeTool(tool)) return stepToolModeGroup(tool, direction);
+
+  const customBrushes = customBrushesInput ? [...customBrushesInput] : getCachedCustomBrushes();
   const { activeDecorationTab, groups, brushGroupOverrides, builtinGroupOrders } =
     useSubToolGroupStore.getState();
-  const shown = tool === 'decoration' ? null : getShownList(customBrushes);
+  const listKind = tool === 'eraser' ? 'eraser' : 'brush';
+  const shown = tool === 'decoration' ? null : getShownList(customBrushes, listKind);
   const navigable = shown
     ? shown.navigable
     : getNavigableDecorationSubToolGroups(
@@ -546,5 +594,5 @@ export function stepSubToolGroup(
         : navigable.length - 1
       : (idx + direction + navigable.length) % navigable.length;
 
-  return activateSubToolGroup(navigable[nextIdx].id, customBrushes, shown?.listKind);
+  return activateSubToolGroup(navigable[nextIdx].id, customBrushes, shown ? listKind : undefined);
 }

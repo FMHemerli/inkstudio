@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MenuSection } from '../../types/editor';
-import { useToolStore } from '../../stores';
+import { toolStoreActions, useToolStore } from '../../stores';
 import {
   DEFAULT_COMMANDS,
   ShortcutManager,
@@ -15,7 +15,14 @@ import {
 } from '../extraShortcutCommands';
 import { createDefaultAutoActionSets } from '../autoActionEngine';
 import { TOOL_MODE_COMMANDS, getToolSubTools } from '../toolModes';
-import { activateToolMode, isToolModeActive, stepSubTool } from '../subToolNavigation';
+import {
+  activateToolMode,
+  getShownModeTab,
+  isToolModeActive,
+  stepSubTool,
+  stepSubToolGroup,
+} from '../subToolNavigation';
+import { subToolGroupStoreActions } from '../../stores/useSubToolGroupStore';
 import { FILL_METHOD_LABELS, LIQUIFY_MODE_OPTIONS, SHAPE_KIND_OPTIONS } from '../toolParams';
 import { buildSearchCommandCatalog, rankSearchCommands } from '../searchCommands';
 import { BUILTIN_SHORTCUT_PRESETS, resolvePresetSetup } from '../shortcutPresets';
@@ -196,6 +203,40 @@ describe('sub tools of the other tools', () => {
       }
       expect([...visited].sort()).toEqual([...modes].sort());
     }
+  });
+
+  it('steps through the tabs of Fill, back to the mode last used in each one', () => {
+    const [bucket, smart] = getToolSubTools('fill');
+    subToolGroupStoreActions.resetAllGroups();
+    // Chosen in Tool Property, which knows nothing of the tabs
+    toolStoreActions.selectTool('fill');
+    toolStoreActions.updateFillSettings({ method: 'lasso' });
+    toolStoreActions.updateFillSettings({ method: 'refer-reference' });
+    const steps = ([1, 1, 1, -1] as const).map((direction) => {
+      const { groupName, activatedBrushName } = stepSubToolGroup(direction, [])!;
+      return [groupName, activatedBrushName, getShownModeTab('fill')];
+    });
+    const inBucket = ['Bucket Fill', FILL_METHOD_LABELS['refer-reference'], bucket.id];
+    const inSmart = ['Smart Line Fill', FILL_METHOD_LABELS.lasso, smart.id];
+    expect(steps).toEqual([inBucket, inSmart, inBucket, inSmart]);
+    expect(useToolStore.getState()).toMatchObject({ tool: 'fill', fillSettings: { method: 'lasso' } });
+  });
+
+  it('steps only through the modes of the open tab of Fill, and through all of them in "All"', () => {
+    const groups = getToolSubTools('fill');
+    for (const tab of ['all', ...groups.map((group) => group.id!)]) {
+      const modes = groups.filter((g) => tab === 'all' || g.id === tab).flatMap((g) => g.items);
+      subToolGroupStoreActions.setModeTab('fill', tab);
+      activateToolMode(modes[0].target);
+      const names = modes.map(() => stepSubTool(1, [])?.name);
+      expect(names).toEqual([...modes.slice(1), modes[0]].map((mode) => mode.label));
+    }
+  });
+
+  it('stays put when stepping groups with a tool that has only one', () => {
+    activateToolMode({ tool: 'retouch', settings: { mode: 'burn' } });
+    expect(stepSubToolGroup(1, [])).toBeNull();
+    expect(useToolStore.getState()).toMatchObject({ tool: 'retouch', retouchSettings: { mode: 'burn' } });
   });
 });
 

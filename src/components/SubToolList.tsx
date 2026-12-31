@@ -59,6 +59,13 @@ import type { BrushListStyle, DensityPreset } from '../types/appearance';
 import { PanelHeaderSlot } from './panelHeaderSlot';
 import { ScrollableTabRow } from './ScrollableTabRow';
 import {
+  scrollTabStripByWheel,
+  SubToolGroupTab,
+  SubToolSectionHeader,
+  TAB_STRIP_CLASS,
+  useGroupMenu,
+} from './SubToolGroupParts';
+import {
   buildExportableBrush,
   exportBrushToInkbFile,
   describeBrushPackImport,
@@ -889,29 +896,7 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
       previewSecondaryColor,
     } = useBrushListLook();
     const headerSlot = useContext(PanelHeaderSlot);
-    const [isGroupMenuOpen, setIsGroupMenuOpen] = useState(false);
-    const groupMenuRef = useRef<HTMLDivElement>(null);
-    const groupMenuTriggerRef = useRef<HTMLButtonElement>(null);
-    useEffect(() => {
-      if (!isGroupMenuOpen) return;
-      const onPointerDown = (e: PointerEvent) => {
-        const target = e.target as Node;
-        const isInside =
-          groupMenuRef.current?.contains(target) || groupMenuTriggerRef.current?.contains(target);
-        if (!isInside) setIsGroupMenuOpen(false);
-      };
-      const onKeyDown = (e: KeyboardEvent) => {
-        if (e.key !== 'Escape') return;
-        setIsGroupMenuOpen(false);
-        groupMenuTriggerRef.current?.focus();
-      };
-      window.addEventListener('pointerdown', onPointerDown, true);
-      window.addEventListener('keydown', onKeyDown);
-      return () => {
-        window.removeEventListener('pointerdown', onPointerDown, true);
-        window.removeEventListener('keydown', onKeyDown);
-      };
-    }, [isGroupMenuOpen]);
+    const { groupMenuRef, groupMenuClass, setIsGroupMenuOpen, renderGroupMenuTrigger } = useGroupMenu();
     const isDecorationMode = paletteTool === 'decoration';
 
     const quickBrushSet = useMemo(
@@ -3287,21 +3272,8 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
         {t(TOOL_DISPLAY_LABELS[paletteTool])}
       </span>
     );
-    const groupMenuTrigger = isSimplified && (
-      <button
-        ref={groupMenuTriggerRef}
-        type="button"
-        data-testid="subtool-group-menu-trigger"
-        aria-haspopup="true"
-        aria-expanded={isGroupMenuOpen}
-        title={t('Brush groups and actions')}
-        onClick={() => setIsGroupMenuOpen((open) => !open)}
-        className="h-7 min-w-0 max-w-full px-2 rounded-ui-sm flex items-center gap-1.5 text-[11px] text-ui-secondary hover:text-ui-primary hover:bg-ui-control-hover cursor-pointer"
-      >
-        <span className="truncate">{shownGroupLabel}</span>
-        <ChevronDown className="w-3 h-3 shrink-0" />
-      </button>
-    );
+    const groupMenuTrigger =
+      isSimplified && renderGroupMenuTrigger(shownGroupLabel, t('Brush groups and actions'));
     const tabBarClass = `pb-0.5 shrink-0 bg-ui-header border-b transition-colors ${
       isCreateGroupDropActive ? 'border-ui-accent bg-ui-accent-subtle' : 'border-ui-subtle'
     }`;
@@ -3309,10 +3281,7 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
     const tabStripProps = {
       ref: tabStripRef,
       'data-testid': 'subtool-tab-strip',
-      onWheel: (e: React.WheelEvent<HTMLDivElement>) => {
-        // The browser itself scrolls by sideways movement
-        if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) e.currentTarget.scrollLeft += e.deltaY;
-      },
+      onWheel: scrollTabStripByWheel,
       onContextMenuCapture: (e: React.MouseEvent<HTMLDivElement>) => {
         // Holding also asks for the menu: not when the drag has begun
         if (!activeGroupDrag) return;
@@ -3324,8 +3293,7 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
         const tab = (e.target as Element).closest('[data-active-tab="false"]');
         stayingTabRef.current = e.detail && !suppressNextClickRef.current ? tab : null;
       },
-      className:
-        'flex-1 min-w-0 pl-2 pr-4 scroll-px-4 flex items-center gap-0.5 overflow-x-auto overflow-y-hidden no-scrollbar [mask-image:linear-gradient(to_right,transparent,black_8px,black_calc(100%-16px),transparent)]',
+      className: TAB_STRIP_CLASS,
     };
 
     // Quiet panels keep the brush buttons below the list; the group menu has its own place for them
@@ -3462,13 +3430,7 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
             if (suppressNextClickRef.current) return;
             if ((e.target as Element).closest('button')) setIsGroupMenuOpen(false);
           }}
-          className={
-            !isGroupMenu
-              ? 'contents'
-              : isGroupMenuOpen
-                ? 'absolute left-1.5 right-1.5 top-1 z-30 max-h-[calc(100%-8px)] overflow-y-auto p-1 rounded-ui-md bg-ui-elevated shadow-ui-popover'
-                : 'hidden'
-          }
+          className={isGroupMenu ? groupMenuClass : 'contents'}
         >
           {!isActionBarBelow && actionBar}
 
@@ -3481,23 +3443,14 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
             >
             <ScrollableTabRow stripRef={tabStripRef} enabled={!isGroupMenu}>
             <div {...tabStripProps}>
-              <button
-                type="button"
-                data-testid="subtool-deco-tab-all"
-                data-active-tab={effectiveActiveDecorationTab === 'all'}
+              <SubToolGroupTab
+                testId="subtool-deco-tab-all"
+                isActive={effectiveActiveDecorationTab === 'all'}
                 onClick={() => subToolGroupStoreActions.setActiveDecorationTab('all')}
-                className={`relative h-5 px-1.5 rounded-ui-xs text-[10px] shrink-0 transition-colors cursor-pointer border ${
-                  effectiveActiveDecorationTab === 'all'
-                    ? 'bg-ui-accent-subtle text-ui-primary font-medium border-ui-accent-border/45'
-                    : 'text-ui-muted hover:text-ui-primary hover:bg-ui-control-hover border-transparent'
-                }`}
                 title={t('Show all Decoration sub tools')}
               >
                 {t('All')}
-                {effectiveActiveDecorationTab === 'all' && (
-                  <span className="absolute bottom-0 left-1 right-1 h-[2px] bg-ui-accent rounded-full" />
-                )}
-              </button>
+              </SubToolGroupTab>
 
               {/* User Custom Decoration SubTool Group Tabs */}
               {decorationCustomGroups.map((group, idx) => {
@@ -3601,23 +3554,14 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
           >
           <ScrollableTabRow stripRef={tabStripRef} enabled={!isGroupMenu}>
             <div {...tabStripProps}>
-            <button
-              type="button"
-              data-testid="subtool-group-tab-all"
-              data-active-tab={effectiveActiveTab === 'all'}
+            <SubToolGroupTab
+              testId="subtool-group-tab-all"
+              isActive={effectiveActiveTab === 'all'}
               onClick={() => subToolGroupStoreActions.setActiveTab('all')}
-              className={`relative h-5 px-1.5 rounded-ui-xs text-[10px] shrink-0 transition-colors cursor-pointer border ${
-                effectiveActiveTab === 'all'
-                  ? 'bg-ui-accent-subtle text-ui-primary font-medium border-ui-accent-border/45'
-                  : 'text-ui-muted hover:text-ui-primary hover:bg-ui-control-hover border-transparent'
-              }`}
               title={t('Show all Sub Tool groups')}
             >
               {t('All')}
-              {effectiveActiveTab === 'all' && (
-                <span className="absolute bottom-0 left-1 right-1 h-[2px] bg-ui-accent rounded-full" />
-              )}
-            </button>
+            </SubToolGroupTab>
 
             {/* User Custom SubTool Group Tabs */}
             {tabCustomGroups.map((group, idx) => {
@@ -3954,40 +3898,13 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
                   }`}
                 >
                   {effectiveActiveDecorationTab === 'all' && (
-                    <button
-                      type="button"
+                    <SubToolSectionHeader
+                      label={td(section.label)}
+                      count={resolvedItems.length}
+                      isCollapsed={isCollapsed}
+                      isTips={brushListStyle === 'tips'}
                       onClick={() => toggleSection(section.id)}
-                      onContextMenu={
-                        isDecorationMode
-                          ? undefined
-                          : (e) => openSectionMenu(e, section.id, section.label)
-                      }
-                      className={`w-full flex items-center justify-between gap-1 px-1 select-none cursor-pointer ${
-                        brushListStyle === 'tips'
-                          ? 'pointer-coarse:py-1 text-[11px] leading-[15px] text-ui-secondary hover:text-ui-primary rounded-ui-xs hover:bg-ui-control-hover/40'
-                          : 'py-0.5 pointer-coarse:py-1 text-[9px] leading-[11px] uppercase tracking-[0.06em] text-ui-muted hover:text-ui-primary'
-                      }`}
-                    >
-                      <span className="flex items-center gap-1.5 min-w-0">
-                        {isCollapsed ? (
-                          <ChevronRight
-                            className={`${brushListStyle === 'tips' ? 'w-3 h-3' : 'w-2.5 h-2.5'} shrink-0 text-ui-icon-muted`}
-                          />
-                        ) : (
-                          <ChevronDown
-                            className={`${brushListStyle === 'tips' ? 'w-3 h-3' : 'w-2.5 h-2.5'} shrink-0 text-ui-icon-muted`}
-                          />
-                        )}
-                        <span className="truncate font-medium">{td(section.label)}</span>
-                      </span>
-                      <span
-                        className={`${
-                          brushListStyle === 'tips' ? 'text-[10px]' : 'text-[9px]'
-                        } text-ui-muted font-ui-mono tabular-nums shrink-0`}
-                      >
-                        {resolvedItems.length}
-                      </span>
-                    </button>
+                    />
                   )}
 
                   {!isCollapsed &&
@@ -4062,40 +3979,14 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
                   }`}
                 >
                   {effectiveActiveTab === 'all' && (
-                    <button
-                      type="button"
+                    <SubToolSectionHeader
+                      label={td(section.label)}
+                      count={resolvedItems.length}
+                      isCollapsed={isCollapsed}
+                      isTips={brushListStyle === 'tips'}
                       onClick={() => toggleSection(section.id)}
-                      onContextMenu={
-                        isDecorationMode
-                          ? undefined
-                          : (e) => openSectionMenu(e, section.id, section.label)
-                      }
-                      className={`w-full flex items-center justify-between gap-1 px-1 select-none cursor-pointer ${
-                        brushListStyle === 'tips'
-                          ? 'pointer-coarse:py-1 text-[11px] leading-[15px] text-ui-secondary hover:text-ui-primary rounded-ui-xs hover:bg-ui-control-hover/40'
-                          : 'py-0.5 pointer-coarse:py-1 text-[9px] leading-[11px] uppercase tracking-[0.06em] text-ui-muted hover:text-ui-primary'
-                      }`}
-                    >
-                      <span className="flex items-center gap-1.5 min-w-0">
-                        {isCollapsed ? (
-                          <ChevronRight
-                            className={`${brushListStyle === 'tips' ? 'w-3 h-3' : 'w-2.5 h-2.5'} shrink-0 text-ui-icon-muted`}
-                          />
-                        ) : (
-                          <ChevronDown
-                            className={`${brushListStyle === 'tips' ? 'w-3 h-3' : 'w-2.5 h-2.5'} shrink-0 text-ui-icon-muted`}
-                          />
-                        )}
-                        <span className="truncate font-medium">{td(section.label)}</span>
-                      </span>
-                      <span
-                        className={`${
-                          brushListStyle === 'tips' ? 'text-[10px]' : 'text-[9px]'
-                        } text-ui-muted font-ui-mono tabular-nums shrink-0`}
-                      >
-                        {resolvedItems.length}
-                      </span>
-                    </button>
+                      onContextMenu={(e) => openSectionMenu(e, section.id, section.label)}
+                    />
                   )}
 
                   {!isCollapsed &&

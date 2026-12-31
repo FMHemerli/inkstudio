@@ -1,18 +1,28 @@
-import React, { useContext, useDeferredValue } from 'react';
+import React, { useContext, useDeferredValue, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { isBrushLikeTool, ToolType } from '../types/editor';
 import { selectPaletteTool, useToolStore, useUiStore } from '../stores';
+import { subToolGroupStoreActions, useSubToolGroupStore } from '../stores/useSubToolGroupStore';
 import { useEyedropperOptions } from '../hooks/useEyedropperOptions';
 import { useI18n } from '../i18n';
 import {
   activateToolMode,
   getActiveToolSubTool,
+  getShownModeTab,
   TOOL_DISPLAY_LABELS,
 } from '../utils/subToolNavigation';
 import { formatShortcutLabel, resolveCommandShortcut, shortcutManager } from '../utils/shortcutManager';
 import { getToolSubTools, type ToolSubTool } from '../utils/toolModes';
 import { PanelHeaderSlot } from './panelHeaderSlot';
 import { RetouchPreview } from './RetouchPreview';
+import { ScrollableTabRow } from './ScrollableTabRow';
+import {
+  scrollTabStripByWheel,
+  SubToolGroupTab,
+  SubToolSectionHeader,
+  TAB_STRIP_CLASS,
+  useGroupMenu,
+} from './SubToolGroupParts';
 import { SubToolList, useBrushListLook } from './SubToolList';
 import { ToolModeIcon } from './ToolModeIcon';
 
@@ -157,56 +167,135 @@ const ToolModeRow: React.FC<{
  * Sub tools of a tool that has modes instead of brushes. Tool Property lists them by name only; here
  * each one also shows what it does and its shortcut.
  */
-const ToolModeList: React.FC<{ tool: ToolType }> = ({ tool }) => {
+const ToolModeList: React.FC<{
+  tool: ToolType;
+  collapsedGroups: Record<string, boolean>;
+  setCollapsedGroups: React.Dispatch<React.SetStateAction<Record<string, boolean>>>;
+}> = ({ tool, collapsedGroups, setCollapsedGroups }) => {
   const { t } = useI18n();
   const headerSlot = useContext(PanelHeaderSlot);
   // The eyedropper source lives outside the tool store
   const [eyedropperOptions] = useEyedropperOptions();
   const groups = getToolSubTools(tool);
   const activeId = useToolStore(() => getActiveToolSubTool(tool, eyedropperOptions)?.id);
+  const shownTab = useSubToolGroupStore((s) => getShownModeTab(tool, s.modeTabs));
   const look = useBrushListLook();
-  const { brushListStyle, listMetrics } = look;
+  const { brushListStyle, isSimplified, listMetrics } = look;
+  const { groupMenuRef, groupMenuClass, setIsGroupMenuOpen, renderGroupMenuTrigger } = useGroupMenu();
+  const tabStripRef = useRef<HTMLDivElement>(null);
   const toolName = t(TOOL_DISPLAY_LABELS[tool]);
+
+  const tabs = groups.flatMap(({ id, label }) => (id && label ? [{ id, label: t(label) }] : []));
+  const shownLabel = tabs.find((tab) => tab.id === shownTab)?.label ?? t('All');
+  const menuTrigger =
+    isSimplified && tabs.length > 0 && renderGroupMenuTrigger(shownLabel, t('Sub Tool Group'));
+
+  // When the list is shown, not on each click: open the group of the active mode, as with the brushes
+  useEffect(() => {
+    const active = getActiveToolSubTool(tool);
+    const id = getToolSubTools(tool).find((g) => g.items.some((mode) => mode === active))?.id;
+    if (id) setCollapsedGroups((prev) => (prev[id] ? { ...prev, [id]: false } : prev));
+  }, [tool, setCollapsedGroups]);
+  useEffect(() => {
+    tabStripRef.current
+      ?.querySelector?.('[data-active-tab="true"]')
+      ?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+  }, [shownTab]);
 
   return (
     <div
       data-testid="subtool-mode-list"
-      className="flex-1 min-h-0 overflow-y-auto px-1.5 py-1 space-y-1 bg-ui-panel text-ui-primary"
+      className="relative flex flex-col flex-1 min-h-0 overflow-hidden bg-ui-panel text-ui-primary"
     >
-      {headerSlot &&
-        createPortal(
-          <span data-testid="subtool-tool-label" className="truncate text-[11px] text-ui-muted">
-            {toolName}
-          </span>,
-          headerSlot
-        )}
-      {groups.length === 0 && (
-        <div className="px-2 py-4 text-[10px] text-ui-muted text-center border border-dashed border-ui-default rounded-ui-sm">
-          {t('{tool} has no sub tools. Its settings are in Tool Property.', { tool: toolName })}
+      {headerSlot
+        ? createPortal(
+            <div className="flex items-center gap-1 min-w-0">
+              <span data-testid="subtool-tool-label" className="truncate text-[11px] text-ui-muted">
+                {toolName}
+              </span>
+              {menuTrigger}
+            </div>,
+            headerSlot
+          )
+        : menuTrigger && <div className="px-1.5 pt-1 flex shrink-0">{menuTrigger}</div>}
+      {tabs.length > 0 && (
+        <div
+          ref={groupMenuRef}
+          onClick={(e) => {
+            if ((e.target as Element).closest('button')) setIsGroupMenuOpen(false);
+          }}
+          className={isSimplified ? groupMenuClass : 'contents'}
+        >
+          <div className="pb-0.5 shrink-0 bg-ui-header border-b border-ui-subtle" data-subtool-tab-bar>
+            <ScrollableTabRow stripRef={tabStripRef} enabled={!isSimplified}>
+              <div
+                ref={tabStripRef}
+                data-testid="subtool-tab-strip"
+                onWheel={scrollTabStripByWheel}
+                className={TAB_STRIP_CLASS}
+              >
+                {[{ id: 'all', label: t('All') }, ...tabs].map(({ id, label }) => (
+                  <SubToolGroupTab
+                    key={id}
+                    testId={`subtool-group-tab-${id}`}
+                    isActive={shownTab === id}
+                    title={id === 'all' ? t('Show all Sub Tool groups') : label}
+                    onClick={() => subToolGroupStoreActions.setModeTab(tool, id)}
+                  >
+                    {label}
+                  </SubToolGroupTab>
+                ))}
+              </div>
+            </ScrollableTabRow>
+          </div>
         </div>
       )}
-      {groups.map((group) => (
-        <React.Fragment key={group.label ?? ''}>
-          {group.label && (
-            <div className="text-[10px] uppercase tracking-wider text-ui-muted px-1 pt-1 pb-0.5">
-              {t(group.label)}
-            </div>
-          )}
-          <div
-            className={
-              brushListStyle === 'tips'
-                ? `grid gap-1 pb-0.5 ${listMetrics.tipGridClass}`
-                : brushListStyle === 'grid'
-                  ? 'grid grid-cols-2 gap-1'
-                  : 'space-y-px'
-            }
-          >
-            {group.items.map((mode) => (
-              <ToolModeRow key={mode.id} mode={mode} isSelected={activeId === mode.id} look={look} />
-            ))}
+      <div className="flex-1 min-h-0 overflow-y-auto px-1.5 py-1 space-y-1">
+        {groups.length === 0 && (
+          <div className="px-2 py-4 text-[10px] text-ui-muted text-center border border-dashed border-ui-default rounded-ui-sm">
+            {t('{tool} has no sub tools. Its settings are in Tool Property.', { tool: toolName })}
           </div>
-        </React.Fragment>
-      ))}
+        )}
+        {groups.map(({ id = '', label, items }) => {
+          if (shownTab !== 'all' && shownTab !== id) return null;
+          const hasHeader = Boolean(label) && shownTab === 'all';
+          const isCollapsed = hasHeader && Boolean(collapsedGroups[id]);
+          return (
+            <div
+              key={id}
+              data-testid={id && `subtool-mode-section-${id}`}
+              className={`space-y-0.5 ${
+                hasHeader ? 'border-t border-ui-subtle first:border-t-0 pt-1 first:pt-0' : ''
+              }`}
+            >
+              {hasHeader && (
+                <SubToolSectionHeader
+                  label={t(label!)}
+                  count={items.length}
+                  isCollapsed={isCollapsed}
+                  isTips={brushListStyle === 'tips'}
+                  onClick={() => setCollapsedGroups((prev) => ({ ...prev, [id]: !prev[id] }))}
+                />
+              )}
+              {!isCollapsed && (
+                <div
+                  className={
+                    brushListStyle === 'tips'
+                      ? `grid gap-1 pb-0.5 ${listMetrics.tipGridClass}`
+                      : brushListStyle === 'grid'
+                        ? 'grid grid-cols-2 gap-1'
+                        : 'space-y-px'
+                  }
+                >
+                  {items.map((mode) => (
+                    <ToolModeRow key={mode.id} mode={mode} isSelected={activeId === mode.id} look={look} />
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 };
@@ -215,10 +304,18 @@ const ToolModeList: React.FC<{ tool: ToolType }> = ({ tool }) => {
 export const SubToolPanel: React.FC<React.ComponentProps<typeof SubToolList>> = (props) => {
   // Deferred like the tool of the brush list, so both change together
   const tool = useDeferredValue(useToolStore(selectPaletteTool));
+  // Kept here: the list of modes goes away with a painting tool
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   return (
     <>
       <SubToolList {...props} />
-      {!isBrushLikeTool(tool) && <ToolModeList tool={tool} />}
+      {!isBrushLikeTool(tool) && (
+        <ToolModeList
+          tool={tool}
+          collapsedGroups={collapsedGroups}
+          setCollapsedGroups={setCollapsedGroups}
+        />
+      )}
     </>
   );
 };

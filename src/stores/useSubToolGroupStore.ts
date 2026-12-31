@@ -1,4 +1,4 @@
-import { BrushPresetId, CspBrush } from '../types/editor';
+import { BrushPresetId, CspBrush, ToolType } from '../types/editor';
 import { createStore } from './createStore';
 import {
   ActiveDecorationSubToolTab,
@@ -8,6 +8,7 @@ import {
   BuiltinGroupOrdersMap,
   BuiltinTargetGroupId,
   CustomSubToolGroup,
+  ModeTabsMap,
   SubToolGroupIconId,
   SubToolGroupScope,
   createSubToolGroupId,
@@ -26,6 +27,7 @@ export interface SubToolGroupStoreState {
   groups: CustomSubToolGroup[];
   activeTab: ActiveSubToolGroupTab;
   activeDecorationTab: ActiveDecorationSubToolTab;
+  modeTabs: ModeTabsMap;
   brushGroupOverrides: BrushGroupOverridesMap;
   builtinGroupOrders: BuiltinGroupOrdersMap;
   builtinGroupLastActive: BuiltinGroupLastActiveMap;
@@ -37,6 +39,7 @@ const createInitialSubToolGroupState = (): SubToolGroupStoreState => {
     groups: loaded.groups,
     activeTab: loaded.activeTab,
     activeDecorationTab: loaded.activeDecorationTab ?? 'all',
+    modeTabs: loaded.modeTabs ?? {},
     brushGroupOverrides: loaded.brushGroupOverrides ?? {},
     builtinGroupOrders: loaded.builtinGroupOrders ?? {},
     builtinGroupLastActive: loaded.builtinGroupLastActive ?? {},
@@ -54,6 +57,7 @@ function persistCurrentState(): void {
     groups: s.groups,
     activeTab: s.activeTab,
     activeDecorationTab: s.activeDecorationTab,
+    modeTabs: s.modeTabs,
     brushGroupOverrides: s.brushGroupOverrides,
     builtinGroupOrders: s.builtinGroupOrders,
     builtinGroupLastActive: s.builtinGroupLastActive,
@@ -111,6 +115,11 @@ export const subToolGroupStoreActions = {
 
   setActiveDecorationTab(tab: ActiveDecorationSubToolTab): void {
     useSubToolGroupStore.setState({ activeDecorationTab: tab });
+    persistCurrentState();
+  },
+
+  setModeTab(tool: ToolType, tab: string): void {
+    useSubToolGroupStore.setState((prev) => ({ modeTabs: { ...prev.modeTabs, [tool]: tab } }));
     persistCurrentState();
   },
 
@@ -474,6 +483,7 @@ export const subToolGroupStoreActions = {
       groups: loaded.groups,
       activeTab: loaded.activeTab,
       activeDecorationTab: loaded.activeDecorationTab ?? 'all',
+      modeTabs: loaded.modeTabs ?? {},
       brushGroupOverrides: loaded.brushGroupOverrides ?? {},
       builtinGroupOrders: loaded.builtinGroupOrders ?? {},
       builtinGroupLastActive: loaded.builtinGroupLastActive ?? {},
@@ -485,6 +495,7 @@ export const subToolGroupStoreActions = {
       groups: [],
       activeTab: 'all',
       activeDecorationTab: 'all',
+      modeTabs: {},
       brushGroupOverrides: {},
       builtinGroupOrders: {},
       builtinGroupLastActive: {},

@@ -2192,6 +2192,41 @@ describe('UI & GlobalShortcutListener Integration for Custom Groups, SubTool Sho
       }
     });
 
+    it('shows the groups of Fill as tabs, and as sections that fold in "All"', () => {
+      renderPanel();
+      act(() => toolStoreActions.selectTool('fill'));
+      const [bucket, smart] = getToolSubTools('fill');
+      const shown = () => modeRows().map((el) => el.getAttribute('data-testid')!.slice('tool-mode-'.length));
+      const ids = (...groups: (typeof bucket)[]) => groups.flatMap((g) => g.items.map((mode) => mode.id));
+      const foldBucket = () =>
+        act(() => invokeReactProp(byId('subtool-mode-section-bucket-fill')!.childNodes[0] as MiniEl, 'onClick'));
+      act(() => toolStoreActions.updateFillSettings({ method: 'lasso' }));
+
+      expect(shown()).toEqual(ids(bucket, smart));
+      foldBucket();
+      expect(shown()).toEqual(ids(smart));
+      // A tab shows its modes even when the section is folded, and does not choose one
+      click('subtool-group-tab-bucket-fill');
+      expect(shown()).toEqual(ids(bucket));
+      expect(useToolStore.getState().fillSettings.method).toBe('lasso');
+      click('subtool-group-tab-all');
+      for (const [method, listed] of [
+        ['lasso', ids(smart)],
+        ['refer-all', ids(bucket, smart)],
+      ] as const) {
+        // The section stays folded after another tool, unless it has the active mode
+        act(() => toolStoreActions.selectTool('brush'));
+        act(() => toolStoreActions.updateFillSettings({ method }));
+        act(() => toolStoreActions.selectTool('fill'));
+        expect(shown()).toEqual(listed);
+      }
+      click('subtool-group-tab-smart-line-fill');
+      act(() => subToolGroupStoreActions.reloadFromStorage());
+      expect(shown()).toEqual(ids(smart));
+      act(() => toolStoreActions.selectTool('retouch'));
+      expect(byId('subtool-tab-strip')).toBeNull();
+    });
+
     it.each(['stroke', 'compact', 'grid', 'tips'] as const)(
       'draws the modes like the brushes in the %s style, with strokes for Retouch and shortcuts',
       (brushListStyle) => {
@@ -2250,10 +2285,10 @@ describe('UI & GlobalShortcutListener Integration for Custom Groups, SubTool Sho
       const menus = design === 'simplified' ? 1 : 0;
       for (const [tool, labels, triggers] of [
         ['eraser', menus ? [] : ['Eraser'], menus],
-        ['fill', [TOOL_DISPLAY_LABELS.fill], 0],
+        ['fill', [TOOL_DISPLAY_LABELS.fill], menus],
         ['move', [TOOL_DISPLAY_LABELS.move], 0],
         ['brush', [], menus],
-        ['fill', [TOOL_DISPLAY_LABELS.fill], 0],
+        ['fill', [TOOL_DISPLAY_LABELS.fill], menus],
         ['eraser', menus ? [] : ['Eraser'], menus],
       ] as const) {
         act(() => toolStoreActions.selectTool(tool));

@@ -207,6 +207,8 @@ export interface ToolSubTool {
 }
 
 export interface ToolSubToolGroup {
+  /** Only a tool with several groups names them; each one is then a tab */
+  id?: string;
   label?: string;
   items: readonly ToolSubTool[];
 }
@@ -252,8 +254,13 @@ const TOOL_SUB_TOOLS: Partial<Record<ToolType, ToolSubToolGroup[]>> = {
     },
   ],
   fill: [
-    { label: 'Bucket Fill', items: fillSubTools('refer-all', 'refer-active', 'refer-reference') },
     {
+      id: 'bucket-fill',
+      label: 'Bucket Fill',
+      items: fillSubTools('refer-all', 'refer-active', 'refer-reference'),
+    },
+    {
+      id: 'smart-line-fill',
       label: 'Smart Line Fill',
       items: [
         ...fillSubTools('enclose-and-fill', 'paint-unfilled', 'lasso'),

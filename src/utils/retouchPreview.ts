@@ -24,61 +24,73 @@ export function renderRetouchPreview(
   const [dark, light] = isInkLight ? [secondary, ink] : [ink, secondary];
   const inkTone = isInkLight ? 1 : 0;
 
-  /** How much a point is inside a curved stroke with thin ends; `soft` blurs its edge. */
-  const strokeAt = (x: number, y: number, from: number, to: number, soft = 1) => {
+  /** Alpha down a column of a curved stroke with thin ends; `soft` blurs its edge. */
+  const strokeAt = (x: number, from: number, to: number, soft = 1) => {
     const t = (x - from) / (to - from);
-    if (t <= 0 || t >= 1) return 0;
+    if (t <= 0 || t >= 1) return () => 0;
     const half = height * 0.27 * Math.sin(Math.PI * t) ** 0.6;
     const center = height / 2 - Math.sin(t * Math.PI * 2) * height * 0.17;
-    return clamp01((half - Math.abs(y - center)) / soft + 0.5) * clamp01(half);
+    return (y: number) => clamp01((half - Math.abs(y - center)) / soft + 0.5) * clamp01(half);
   };
 
-  /** Tone from dark (0) to light (1), and alpha. */
-  const pointAt = (x: number, y: number): readonly [number, number] => {
+  const columnAt = (x: number) => {
     const t = x / width;
-    const stroke = strokeAt(x, y, 2, width - 2);
+    if (mode === 'blur') return strokeAt(x, 2, width - 2, 1 + clamp01((t - 0.3) * 2) * height * 0.5);
+    if (mode !== 'clone-stamp') return strokeAt(x, 2, width - 2);
+    // A stroke and its copy
+    const from = x >= width / 2 ? width / 2 + 1 : 2;
+    return strokeAt(x, from, from + width / 2 - 3);
+  };
+
+  /** Tone from dark (0) to light (1). */
+  const toneAt = (x: number, y: number): number => {
+    const t = x / width;
     switch (mode) {
       case 'smudge': {
         // Bristles drag the dark side into the light one, each a different way
         const bristle = Math.sin(Math.floor(y * 1.5) * 12.9) * 0.14;
-        return [(t - 0.45 + bristle) * 3, stroke];
+        return (t - 0.45 + bristle) * 3;
       }
-      case 'blur':
-        return [inkTone, strokeAt(x, y, 2, width - 2, 1 + clamp01((t - 0.3) * 2) * height * 0.5)];
       case 'dodge':
-        return [(t - 0.25) * 2, stroke];
+        return (t - 0.25) * 2;
       case 'burn':
-        return [1 - (t - 0.25) * 2, stroke];
+        return 1 - (t - 0.25) * 2;
       case 'sponge': {
         // Pores of a sponge
         const row = Math.round(y / 3.5);
         const px = x + (row % 2) * 3.5;
         const pore = 1.9 - Math.hypot(px - Math.round(px / 7) * 7, y - row * 3.5);
-        return [inkTone ? 1 - clamp01(pore) : pore, stroke];
+        return inkTone ? 1 - clamp01(pore) : pore;
       }
-      case 'clone-stamp': {
-        // A stroke and its copy
-        const gap = width / 2;
-        const isCopy = x >= gap;
-        const from = isCopy ? gap + 1 : 2;
-        return [isCopy ? 1 - inkTone : inkTone, strokeAt(x, y, from, from + gap - 3)];
-      }
-      case 'heal': {
-        // Scratches, gone where the brush passed
-        const scratch = Math.abs(((x + y * 0.7) % 9) - 4.5);
-        return [inkTone, stroke * (1 - clamp01(1.6 - scratch) * clamp01((0.5 - t) * width))];
-      }
+      case 'clone-stamp':
+        return x >= width / 2 ? 1 - inkTone : inkTone;
+      default:
+        return inkTone;
     }
+  };
+
+  /** How much of the stroke is left: Heal has scratches, gone where the brush passed. */
+  const coverAt = (x: number, y: number): number => {
+    if (mode !== 'heal') return 1;
+    const scratch = Math.abs(((x + y * 0.7) % 9) - 4.5);
+    return 1 - clamp01(1.6 - scratch) * clamp01((0.5 - x / width) * width);
   };
 
   const columns = width * scale;
   const rows = height * scale;
   const pixels = new Uint8ClampedArray(columns * rows * 4);
-  for (let py = 0, i = 0; py < rows; py++) {
-    for (let px = 0; px < columns; px++, i += 4) {
-      const [tone, alpha] = pointAt((px + 0.5) / scale, (py + 0.5) / scale);
-      for (let k = 0; k < 3; k++) pixels[i + k] = dark[k] + (light[k] - dark[k]) * clamp01(tone);
-      pixels[i + 3] = alpha * 255;
+  // By columns: the slow part, the shape of the stroke, is the same all the way down
+  for (let px = 0; px < columns; px++) {
+    const x = (px + 0.5) / scale;
+    const alphaAt = columnAt(x);
+    for (let py = 0; py < rows; py++) {
+      const y = (py + 0.5) / scale;
+      const alpha = alphaAt(y);
+      if (alpha === 0) continue;
+      const i = (py * columns + px) * 4;
+      const tone = clamp01(toneAt(x, y));
+      for (let k = 0; k < 3; k++) pixels[i + k] = dark[k] + (light[k] - dark[k]) * tone;
+      pixels[i + 3] = alpha * coverAt(x, y) * 255;
     }
   }
   return pixels;

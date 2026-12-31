@@ -19,6 +19,7 @@ describe('retouch preview', () => {
     for (const pixels of pictures) {
       expect(pixels).toHaveLength(width * height * 4);
       for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i + 3] === 0) continue;
         for (let k = 0; k < 3; k++) {
           expect(pixels[i + k] >= DARK[k] && pixels[i + k] <= LIGHT[k]).toBe(true);
         }

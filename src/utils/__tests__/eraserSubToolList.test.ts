@@ -133,16 +133,12 @@ describe('Brush and Eraser lists', () => {
     });
   });
 
-  it('steps through every brush, erasers included, with a tool that has no sub tools', () => {
-    subToolGroupStoreActions.setActiveTab('eraser');
+  it('keeps the tool when stepping with one that has no sub tools', () => {
     toolStoreActions.selectTool('move');
-    stepSubTool(1, []);
-    expect(useToolStore.getState().tool).toBe('eraser');
-    const { id } = subToolGroupStoreActions.createGroup({ initialBrushIds: ['g-pen'] });
-    toolStoreActions.selectTool('move');
-    const order = getNavigableSubToolGroups(groupsNow(), []).map((entry) => entry.id);
-    expect(order).toContain('eraser');
-    expect(stepSubToolGroup(1, [])?.groupId).toBe(order[(order.indexOf(id) + 1) % order.length]);
+    for (const step of [stepSubTool, stepSubToolGroup]) {
+      for (const direction of [1, -1] as const) expect(step(direction, [])).toBeNull();
+    }
+    expect(useToolStore.getState().tool).toBe('move');
   });
 
   it('opens an empty eraser group with the Eraser', () => {

@@ -1,4 +1,4 @@
-import { BrushCategory, BrushPresetId, CspBrush, DecorationCategory } from '../types/editor';
+import { BrushCategory, BrushPresetId, CspBrush, DecorationCategory, ToolType } from '../types/editor';
 import {
   ALL_BUILTIN_BRUSHES,
   ALL_BUILTIN_BRUSH_SECTIONS,
@@ -92,11 +92,15 @@ export type BrushGroupOverridesMap = Record<string, BuiltinTargetGroupId>;
 export type BuiltinGroupOrdersMap = Partial<Record<BuiltinTargetGroupId, BrushPresetId[]>>;
 export type BuiltinGroupLastActiveMap = Partial<Record<BuiltinTargetGroupId, BrushPresetId>>;
 
+export type ModeTabsMap = Partial<Record<ToolType, string>>;
+
 export interface PersistedSubToolGroupsState {
   version: 1;
   groups: CustomSubToolGroup[];
   activeTab: ActiveSubToolGroupTab;
   activeDecorationTab?: ActiveDecorationSubToolTab;
+  /** Open tab of the tools whose modes come in groups; without one it is "All" */
+  modeTabs?: ModeTabsMap;
   /** Maps any BrushPresetId moved into a built-in/Imported group to that target group ID */
   brushGroupOverrides?: BrushGroupOverridesMap;
   /** Optional user-reordered brush sequence inside built-in/Imported groups */
@@ -311,11 +315,18 @@ export function sanitizeSubToolGroupsState(raw: unknown): PersistedSubToolGroups
     }
   }
 
+  // A tab that does not exist any more shows "All", so its name is not checked here
+  const modeTabs: ModeTabsMap =
+    rec.modeTabs && typeof rec.modeTabs === 'object'
+      ? Object.fromEntries(Object.entries(rec.modeTabs).filter(([, tab]) => typeof tab === 'string'))
+      : {};
+
   return {
     version: 1,
     groups,
     activeTab,
     activeDecorationTab,
+    modeTabs,
     brushGroupOverrides,
     builtinGroupOrders,
     builtinGroupLastActive,
