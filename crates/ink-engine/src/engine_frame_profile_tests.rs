@@ -1161,3 +1161,69 @@ fn engine_20k_brush_1000_profile() {
         handle.diagnostics().total_allocated_vram_bytes as f64 / 1048576.0
     );
 }
+
+/// Frame times of the brushes in a `sheet.json` that `npm run brush-sheet` wrote for a brush pack.
+///
+/// `INK_PROF_JOB=<out>/sheet.json cargo test -p ink-engine --release engine_brush_pack_profile --
+/// --ignored --nocapture --test-threads=1`. `INK_PROF_SCALE=4` makes the brushes that much larger,
+/// `INK_PROF_ONLY=1,2` picks some of them.
+#[test]
+#[ignore]
+fn engine_brush_pack_profile() {
+    let _dx12_guard = crate::lock_dx12_test();
+    let Some(path) = std::env::var_os("INK_PROF_JOB").map(std::path::PathBuf::from) else {
+        eprintln!("Skipping brush pack profile (INK_PROF_JOB is not set)");
+        return;
+    };
+    let dir = path.parent().expect("job folder").to_path_buf();
+    let job: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).expect("job file")).expect("job json");
+    let Some((handle, mut producers)) = spawn_engine() else {
+        eprintln!("Skipping brush pack profile (no GPU adapter)");
+        return;
+    };
+    for tex in job["textures"].as_array().expect("textures") {
+        let text = |key: &str| tex[key].as_str().unwrap_or_default().to_string();
+        handle.send_command(EngineCommand::UploadBrushTexture {
+            hash: text("hash"),
+            kind: if text("kind") == "paper" {
+                crate::brush::BrushTextureKind::Paper
+            } else {
+                crate::brush::BrushTextureKind::Tip
+            },
+            is_png: text("format") == "png",
+            width: tex["width"].as_u64().unwrap_or(0) as u32,
+            height: tex["height"].as_u64().unwrap_or(0) as u32,
+            data: std::fs::read(dir.join(text("file"))).expect("texture file"),
+        });
+    }
+    std::thread::sleep(Duration::from_millis(1500));
+    let scale = env_u32("INK_PROF_SCALE", 1) as f32;
+    let only: Option<Vec<usize>> = std::env::var("INK_PROF_ONLY")
+        .ok()
+        .map(|v| v.split(',').filter_map(|n| n.trim().parse().ok()).collect());
+    handle.set_gpu_sync_profiling(true);
+    let _ = crate::shader_stall::take_stalls();
+    for (i, picture) in job["pictures"].as_array().expect("pictures").iter().enumerate() {
+        if only.as_ref().is_some_and(|o| !o.contains(&(i + 1))) {
+            continue;
+        }
+        let mut brush: NativeBrushConfig =
+            serde_json::from_value(picture["config"].clone()).expect("brush config");
+        brush.size *= scale;
+        let label = format!("#{} {:.0}px", i + 1, brush.size);
+        handle.send_command(EngineCommand::SetFullBrushConfig(Box::new(brush)));
+        std::thread::sleep(Duration::from_millis(30));
+        handle.reset_perf_stages();
+        let started = Instant::now();
+        let ok = play_stroke(&handle, &mut producers);
+        let samples = env_u32("INK_PROF_SAMPLES", 480).max(4);
+        let behind = started.elapsed().as_secs_f64() * 1e3 - f64::from(samples) * 4.167;
+        report(&label, &handle.perf_stages(), handle.diagnostics().input_to_present_ms);
+        for stall in crate::shader_stall::take_stalls() {
+            println!("compiled while drawing {label}: {stall:?}");
+        }
+        println!("[brush-pack] {label}: {behind:.0} ms behind the pen{}", if ok { "" } else { ", NO COMMIT IN 10 s" });
+    }
+    handle.set_gpu_sync_profiling(false);
+}

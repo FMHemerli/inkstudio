@@ -1,16 +1,15 @@
 //! Native Rust stroke input stabilizer & CSP Post-Correction.
 //!
-//! Zero-inertia, sample-rate-invariant input stabilizer:
+//! Sample-rate-invariant input stabilizer:
 //! - 1-Euro asymmetric attack/decay filter for pen pressure
 //! - Smooth zero-offset CSP stabilization curve (`0..50` -> `0..48 px`, no level-1 cliff)
-//! - Strictly 1st-order direct spatial tracking (`pos += (eff - pos) * k`): always steers
-//!   straight toward the current pen tip with zero directional inertia, zero rubber-band
-//!   velocity stretching, zero `inst_vel` gain pumping, and mathematically zero overshoot
-//! - Dwell-gated crisp stationary settle (only activates after genuine rest >= 12 ms)
+//! - Path following: the tip trails the pen along the way the pen really went, averaged over a
+//!   window centered on the tip. It is never pulled straight toward the pen, so a spot the pen
+//!   visited is not cut off, circles keep their size, and nothing can overshoot
+//! - A resting pen lets the tip catch up along the same path (after a genuine rest >= 60 ms)
 //! - Targeted stylus lift-off coil wobble guard (rejects near-zero-pressure pen-up hooks)
-//! - Confirmed sharp-corner snapping (`sharpCorners`, >= ~80 deg) with bounded
-//!   `CornerConvergencePlan` sub-steps
-//! - Curve-following pen-up catch-up (`flush_catch_up`) blended along recent raw geometry
+//! - Confirmed sharp corners (`sharpCorners`, >= ~80 deg): the averaging window stops at them
+//! - Pen-up catch-up (`flush_catch_up`) that keeps bending the way the line did
 //! - CSP Post-Correction (`apply_csp_post_correction`, 0..5 passes preserving sharp corners)
 
 use super::StrokePoint;
@@ -20,17 +19,21 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum StabilizerMode {
-    /// Crisp 0..50 single-stage isotropic direct spatial smoothing (zero inertial overshoot).
+    /// Follows the path of the pen, averaged over a window that grows with the level `0..50`.
     #[default]
     WeightedEma,
     /// True Pull-String ("Lazy Mouse") fixed-radius deadzone string for ultra-clean comic inking.
     PullString,
 }
 
-/// Raw samples kept for the pen-up catch-up (long enough to span the stabilizer lag on slow strokes).
-const RAW_HISTORY_LEN: usize = 96;
-/// Raw samples sharp-corner detection looks back over.
-const CORNER_HISTORY_LEN: usize = 32;
+/// Raw samples kept for sharp-corner detection and the speed at the pen lift.
+const RAW_HISTORY_LEN: usize = 32;
+/// Points of the averaging window. It spans up to about 60 screen px to each side.
+const WINDOW_POINTS: i32 = 20;
+/// A pen that stays within this many screen px for [`REST_MS`] rests. A slow or shaky stroke must
+/// not count as resting, or the tip is dragged to the pen while drawing.
+const REST_RADIUS_PX: f64 = 1.5;
+const REST_MS: f64 = 60.0;
 /// 1-Euro derivative cutoff for the pressure filter.
 const PRESSURE_DERIVATIVE_CUTOFF_HZ: f64 = 5.0;
 
@@ -169,13 +172,37 @@ pub struct CornerConvergencePlan {
 struct RawEntry {
     x: f64,
     y: f64,
-    /// Pressure the pen reported here (unfiltered, so the pen-up catch-up replays the release
-    /// exactly where it happened) and the smoothed tilt / twist.
+    ts_ms: f64,
+}
+
+/// A point of the pen's path at arc length `s`.
+#[derive(Debug, Clone, Copy)]
+struct PathNode {
+    x: f64,
+    y: f64,
+    s: f64,
     pressure: f32,
+    /// Unfiltered, for the pen-up catch-up.
+    raw_pressure: f32,
     tilt_x: f32,
     tilt_y: f32,
     twist: f32,
-    ts_ms: f64,
+}
+
+impl PathNode {
+    fn lerp(&self, b: &PathNode, t: f64) -> PathNode {
+        let f = t as f32;
+        PathNode {
+            x: self.x + (b.x - self.x) * t,
+            y: self.y + (b.y - self.y) * t,
+            s: self.s + (b.s - self.s) * t,
+            pressure: self.pressure + (b.pressure - self.pressure) * f,
+            raw_pressure: self.raw_pressure + (b.raw_pressure - self.raw_pressure) * f,
+            tilt_x: self.tilt_x + (b.tilt_x - self.tilt_x) * f,
+            tilt_y: self.tilt_y + (b.tilt_y - self.tilt_y) * f,
+            twist: (self.twist + wrap_angle_delta_deg(b.twist - self.twist) * f).rem_euclid(360.0),
+        }
+    }
 }
 
 /// CSP-calibrated input stabilizer matching `InputStabilizer.ts` plus Pull-String ("Lazy Mouse") mode.
@@ -198,6 +225,15 @@ pub struct InputStabilizer {
     pos_tilt_x: f32,
     pos_tilt_y: f32,
     pos_twist: f32,
+
+    // Path the pen went (`WeightedEma`), and how far the tip trails behind it along that path.
+    path: Vec<PathNode>,
+    path_lag: f64,
+    /// Arc lengths of confirmed sharp corners, oldest first.
+    path_corners: Vec<f64>,
+    rest_x: f64,
+    rest_y: f64,
+    rest_since_ms: f64,
 
     // Last emitted point & raw pointer tracking
     last_out_x: f64,
@@ -269,6 +305,12 @@ impl InputStabilizer {
             pos_tilt_x: 0.0,
             pos_tilt_y: 0.0,
             pos_twist: 0.0,
+            path: Vec::new(),
+            path_lag: 0.0,
+            path_corners: Vec::new(),
+            rest_x: 0.0,
+            rest_y: 0.0,
+            rest_since_ms: 0.0,
             last_out_x: 0.0,
             last_out_y: 0.0,
             out_dir: None,
@@ -337,6 +379,9 @@ impl InputStabilizer {
         self.pos_twist = 0.0;
         self.pressure_falling_streak = 0;
         self.recent_raw.clear();
+        self.path.clear();
+        self.path_lag = 0.0;
+        self.path_corners.clear();
         self.liftoff_hold_count = 0;
         self.sample_count = 0;
         self.last_corner_sample = 0;
@@ -457,8 +502,17 @@ impl InputStabilizer {
         24.0 * t + 24.0 * t * t
     }
 
+    /// How far the tip trails the pen in screen pixels, which is also half of the averaging window.
+    /// At the same distance the window steadies a shaky hand better than the plain follower that
+    /// `csp_base_length_px` was made for; a little more keeps the low levels as smooth as before.
+    #[inline]
+    pub fn path_window_px(stabilization: f32) -> f64 {
+        1.2 * Self::csp_base_length_px(stabilization)
+            + 1.5 * (stabilization as f64 / 5.0).clamp(0.0, 1.0)
+    }
+
     /// Stationary settle time constant (ms) used ONLY once the nib has come to genuine rest
-    /// (`dwell >= 12 ms`). Crisp single-stage decay (`~9 ms` at level 6, `~12 ms` at level 15,
+    /// ([`REST_MS`]). Crisp single-stage decay (`~9 ms` at level 6, `~12 ms` at level 15,
     /// `~17.5 ms` at level 30) so resting tips close promptly onto the cursor without oozing.
     #[inline]
     pub fn settle_tau_ms(stabilization: f32) -> f64 {
@@ -522,12 +576,24 @@ impl InputStabilizer {
             self.recent_raw.push(RawEntry {
                 x: raw_x,
                 y: raw_y,
+                ts_ms: timestamp_ms,
+            });
+            self.path.clear();
+            self.path.push(PathNode {
+                x: raw_x,
+                y: raw_y,
+                s: 0.0,
                 pressure: p_out,
+                raw_pressure: safe_p,
                 tilt_x,
                 tilt_y,
                 twist,
-                ts_ms: timestamp_ms,
             });
+            self.path_lag = 0.0;
+            self.path_corners.clear();
+            self.rest_x = raw_x;
+            self.rest_y = raw_y;
+            self.rest_since_ms = timestamp_ms;
             return StabilizedSample {
                 x: raw_x,
                 y: raw_y,
@@ -694,7 +760,7 @@ impl InputStabilizer {
             self.last_raw_y = eff_y;
             self.last_timestamp_ms = timestamp_ms;
             if !held_glitch {
-                self.push_raw_history(eff_x, eff_y, safe_p, smooth_tx, smooth_ty, smooth_twist, timestamp_ms);
+                self.push_raw_history(eff_x, eff_y, timestamp_ms);
             }
             return StabilizedSample {
                 x: if is_stationary_pressure_update {
@@ -783,7 +849,7 @@ impl InputStabilizer {
             self.last_raw_y = eff_y;
             self.last_timestamp_ms = timestamp_ms;
             if !held_glitch {
-                self.push_raw_history(eff_x, eff_y, safe_p, smooth_tx, smooth_ty, smooth_twist, timestamp_ms);
+                self.push_raw_history(eff_x, eff_y, timestamp_ms);
             }
             return StabilizedSample {
                 x: if is_stationary_pressure_update {
@@ -810,10 +876,34 @@ impl InputStabilizer {
             };
         }
 
-        // 2. Confirmed sharp-corner detection (before smoothing cascade swallows a genuine apex).
-        // Never snaps during initial touchdown travel or during lift-off pressure collapse,
-        // and requires either sustained multi-sample outgoing motion or a decisive large turn.
-        let mut corner_convergence: Option<CornerConvergencePlan> = None;
+        // 2. The pen's path grows by this sample.
+        let window = (Self::path_window_px(level) / safe_zoom).max(1e-4);
+        let tip_before = self.path_end() - self.path_lag;
+        if !held_glitch {
+            let node = PathNode {
+                x: eff_x,
+                y: eff_y,
+                s: 0.0,
+                pressure: filtered_p,
+                raw_pressure: safe_p,
+                tilt_x: smooth_tx,
+                tilt_y: smooth_ty,
+                twist: smooth_twist,
+            };
+            let grown = self.extend_path(node, 0.5 / safe_zoom);
+            // The lag builds up over the first stretch and then stays the same at any speed and
+            // sample rate, so the tip neither stretches away from the pen nor springs back.
+            let lag = self.path_lag / window;
+            self.path_lag = if lag > 1.0 {
+                window - (window - self.path_lag) * (-grown / window).exp()
+            } else {
+                let grow = (grown / window).tanh();
+                window * (lag + grow) / (1.0 + lag * grow)
+            };
+        }
+
+        // 3. Confirmed sharp corners: the window will stop there instead of rounding them. Never
+        //    during touchdown or while the pen lifts.
         if self.config.sharp_corners
             && !held_glitch
             && !is_liftoff_pressure
@@ -821,158 +911,100 @@ impl InputStabilizer {
             && self.recent_raw.len() >= 3
             && self.sample_count.saturating_sub(self.last_corner_sample) >= 3
         {
-            if let Some((apex_x, apex_y)) = self.detect_sharp_corner(eff_x, eff_y, safe_zoom) {
+            if let Some(apex) = self.detect_sharp_corner(eff_x, eff_y, safe_zoom) {
                 self.last_corner_sample = self.sample_count;
-                let dist_to_apex = (apex_x - self.last_out_x).hypot(apex_y - self.last_out_y);
-                let max_direct_step = (3.5 / safe_zoom).max(1.5);
-                if dist_to_apex > max_direct_step {
-                    // Smooth bounded midpoint convergence instead of hard teleport
-                    corner_convergence = Some(CornerConvergencePlan {
-                        mid_x: self.last_out_x + (apex_x - self.last_out_x) * 0.55,
-                        mid_y: self.last_out_y + (apex_y - self.last_out_y) * 0.55,
-                        apex_x,
-                        apex_y,
-                    });
-                }
-                // Re-anchor tracker at the detected apex so outgoing leg starts crisp. The stylus
-                // channels restart from what the pen had at the apex.
-                let apex_entry = self
-                    .recent_raw
+                let at = self
+                    .path
                     .iter()
                     .min_by(|a, b| {
-                        let da = (a.x - apex_x).powi(2) + (a.y - apex_y).powi(2);
-                        let db = (b.x - apex_x).powi(2) + (b.y - apex_y).powi(2);
-                        da.total_cmp(&db)
+                        let d = |n: &PathNode| (n.x - apex.x).powi(2) + (n.y - apex.y).powi(2);
+                        d(a).total_cmp(&d(b))
                     })
-                    .copied();
-                if let Some(e) = apex_entry {
-                    self.pos_pressure = e.pressure;
-                    self.pos_tilt_x = e.tilt_x;
-                    self.pos_tilt_y = e.tilt_y;
-                    self.pos_twist = e.twist;
+                    .map(|n| n.s);
+                // A corner the tip has already passed stays as it was drawn.
+                if let Some(s) = at.filter(|&s| s > tip_before) {
+                    self.path_corners.push(s);
                 }
-                let apex_pressure = self.pos_pressure;
-                let apex_tilt = (self.pos_tilt_x, self.pos_tilt_y, self.pos_twist);
-                self.pos_x = apex_x;
-                self.pos_y = apex_y;
-                // Update tangent to outgoing leg direction & advance onto outgoing leg
-                let out_dx = eff_x - apex_x;
-                let out_dy = eff_y - apex_y;
-                let out_len = out_dx.hypot(out_dy);
-                if out_len > 1e-4 {
-                    self.tangent_x = out_dx / out_len;
-                    self.tangent_y = out_dy / out_len;
-                    self.has_tangent = true;
-                }
-                let eff_len_doc = (Self::csp_base_length_px(level) / safe_zoom).max(1e-4);
-                let k_out = clamp_f64(out_len / (out_len + eff_len_doc), 0.15, 0.92);
-                self.pos_x += (eff_x - self.pos_x) * k_out;
-                self.pos_y += (eff_y - self.pos_y) * k_out;
-                self.advance_pos_channels(filtered_p, smooth_tx, smooth_ty, smooth_twist, k_out as f32);
-                let min_emit_doc = (0.35 / safe_zoom).max(0.05);
-                let post_out_dist = (self.pos_x - apex_x).hypot(self.pos_y - apex_y);
-                let corner_outgoing = if post_out_dist >= min_emit_doc {
-                    self.set_last_out(self.pos_x, self.pos_y);
-                    Some((self.pos_x, self.pos_y))
-                } else {
-                    self.set_last_out(apex_x, apex_y);
-                    None
-                };
-                self.last_emitted_pressure = self.pos_pressure;
-                self.last_raw_x = eff_x;
-                self.last_raw_y = eff_y;
-                self.motion_anchor_x = eff_x;
-                self.motion_anchor_y = eff_y;
-                self.last_timestamp_ms = timestamp_ms;
-                // Reset raw history to start cleanly from the snapped apex
+                // The next corner needs a straight leg of its own.
                 self.recent_raw.clear();
-                self.recent_raw.push(RawEntry {
-                    x: apex_x,
-                    y: apex_y,
-                    pressure: apex_pressure,
-                    tilt_x: apex_tilt.0,
-                    tilt_y: apex_tilt.1,
-                    twist: apex_tilt.2,
-                    ts_ms: (timestamp_ms - 1.0).max(0.0),
-                });
-                self.recent_raw.push(RawEntry {
-                    x: eff_x,
-                    y: eff_y,
-                    pressure: safe_p,
-                    tilt_x: smooth_tx,
-                    tilt_y: smooth_ty,
-                    twist: smooth_twist,
-                    ts_ms: timestamp_ms,
-                });
-                return StabilizedSample {
-                    x: apex_x,
-                    y: apex_y,
-                    pressure: apex_pressure,
-                    tilt_x: apex_tilt.0,
-                    tilt_y: apex_tilt.1,
-                    twist: apex_tilt.2,
-                    timestamp_ms,
-                    velocity: self.ema_vel_doc_per_ms,
-                    is_corner: true,
-                    should_emit: true,
-                    corner_convergence,
-                    corner_outgoing,
-                    is_stationary_pressure_update: false,
-                };
+                self.recent_raw.push(apex);
             }
         }
 
-        // 3. Single-stage zero-inertia direct spatial tracking:
-        // - Strictly 1st-order convex update: the brush tip ALWAYS moves straight toward the
-        //   current cursor `(eff_x, eff_y)` — zero inertial swing-out on turns/reversals and
-        //   mathematically impossible to overshoot.
-        // - Constant speed-independent spatial lag `L = csp_base_length_px(level)`: zero
-        //   rubber-band rope stretching when decelerating, zero unsmoothed `inst_vel` gain
-        //   pumping, and exact sample-rate invariance across 60 Hz, 240 Hz, and 1000 Hz.
-        // - Isotropic lateral-spike cap measured against the previous tether vector so a sudden
-        //   1-sample sideways digitizer spike cannot inflate scalar gain `k`.
-        let base_len_screen = Self::csp_base_length_px(level);
-        let eff_len_doc = (base_len_screen / safe_zoom).max(1e-4);
-
-        let mut effective_step_doc = step_dist_doc;
-        let prev_lag_dx = self.last_raw_x - self.pos_x;
-        let prev_lag_dy = self.last_raw_y - self.pos_y;
-        let prev_lag_dist = prev_lag_dx.hypot(prev_lag_dy);
-        if step_dist_doc > 1e-4 && prev_lag_dist > (0.5 / safe_zoom) {
-            let ux = prev_lag_dx / prev_lag_dist;
-            let uy = prev_lag_dy / prev_lag_dist;
-            let along = step_dx * ux + step_dy * uy;
-            effective_step_doc = step_dist_doc.min(along.max(0.0).max(0.55 * step_dist_doc));
+        // 4. A resting pen lets the tip catch up, along the path.
+        if (eff_x - self.rest_x).hypot(eff_y - self.rest_y) * safe_zoom > REST_RADIUS_PX {
+            self.rest_x = eff_x;
+            self.rest_y = eff_y;
+            self.rest_since_ms = timestamp_ms;
+        }
+        // Midpoint integration keeps 60/240/1000 Hz identical.
+        let rested_ms = timestamp_ms - self.rest_since_ms - 0.5 * dt_ms;
+        if rested_ms > REST_MS {
+            let ramp = clamp_f64((rested_ms - REST_MS) / 20.0, 0.0, 1.0);
+            self.path_lag *= (-dt_ms * ramp / Self::settle_tau_ms(level)).exp();
         }
 
-        // Exact sample-rate-invariant 1-stage steady-state lag:
-        // `lag = ds * (1 - k) / k = eff_len_doc` => `k_space = ds / (ds + eff_len_doc)`.
-        let k_space = effective_step_doc / (effective_step_doc + eff_len_doc);
-
-        // Dwell-gated stationary settle: strictly `0.0` while moving (zero tremor leakage or
-        // gain pumping on slow strokes), ramping in smoothly only after >= 12 ms of genuine rest.
-        // Midpoint integration (`dwell_ms - 0.5 * dt_ms`) keeps 60/240/1000 Hz settle identical.
-        let dwell_ms = (timestamp_ms - self.last_motion_ts_ms).max(0.0);
-        let mid_dwell_ms = (dwell_ms - 0.5 * dt_ms).max(0.0);
-        let k_time = if mid_dwell_ms > 12.0 {
-            let settle_ramp = clamp_f64((mid_dwell_ms - 12.0) / 12.0, 0.0, 1.0);
-            let settle_tau = Self::settle_tau_ms(level);
-            1.0 - (-dt_ms * settle_ramp / settle_tau).exp()
-        } else {
-            0.0
-        };
-
-        let k = clamp_f64(k_space.max(k_time), 0.0, 0.96);
-
-        // While the tip sits on the pen (touchdown, press-and-swell in place) the stylus channels
-        // follow the pen directly; once the tip trails the pen they move with the same gain `k`
-        // as the position.
-        let tip_on_pen = (eff_x - self.pos_x).hypot(eff_y - self.pos_y) * safe_zoom < 0.5
-            && step_dist_screen < 0.5;
-        self.pos_x += (eff_x - self.pos_x) * k;
-        self.pos_y += (eff_y - self.pos_y) * k;
-        let k_channels = if tip_on_pen { 1.0 } else { k as f32 };
-        self.advance_pos_channels(filtered_p, smooth_tx, smooth_ty, smooth_twist, k_channels);
+        // 5. The tip moves on along the path, through a corner on its way.
+        let tip = self.path_end() - self.path_lag;
+        let crossed = self
+            .path_corners
+            .iter()
+            .copied()
+            .find(|&s| s > tip_before && s <= tip);
+        if let Some(corner_s) = crossed {
+            let apex = self.corner_vertex(corner_s, 8.0 / safe_zoom);
+            let mut before = self.averaged_at((tip_before + corner_s) * 0.5, window);
+            if apex.s > corner_s {
+                // The tip already left the incoming leg: go straight to the turn.
+                before.x = (self.last_out_x + apex.x) * 0.5;
+                before.y = (self.last_out_y + apex.y) * 0.5;
+            }
+            let after = self.averaged_at(tip, window);
+            let far = |ax: f64, ay: f64, bx: f64, by: f64, px: f64| {
+                (ax - bx).hypot(ay - by) * safe_zoom >= px
+            };
+            let corner_convergence = far(self.last_out_x, self.last_out_y, apex.x, apex.y, 3.5)
+                .then_some(CornerConvergencePlan {
+                    mid_x: before.x,
+                    mid_y: before.y,
+                    apex_x: apex.x,
+                    apex_y: apex.y,
+                });
+            self.set_last_out(apex.x, apex.y);
+            let corner_outgoing =
+                far(after.x, after.y, apex.x, apex.y, 0.35).then_some((after.x, after.y));
+            if corner_outgoing.is_some() {
+                self.set_last_out(after.x, after.y);
+            }
+            if let Some((hx, hy)) = self.out_dir {
+                (self.tangent_x, self.tangent_y, self.has_tangent) = (hx, hy, true);
+            }
+            self.move_tip_to(&after);
+            self.last_emitted_pressure = apex.pressure;
+            self.last_raw_x = eff_x;
+            self.last_raw_y = eff_y;
+            self.last_timestamp_ms = timestamp_ms;
+            self.push_raw_history(eff_x, eff_y, timestamp_ms);
+            self.trim_path(tip - window);
+            return StabilizedSample {
+                x: apex.x,
+                y: apex.y,
+                pressure: apex.pressure,
+                tilt_x: apex.tilt_x,
+                tilt_y: apex.tilt_y,
+                twist: apex.twist,
+                timestamp_ms,
+                velocity: self.ema_vel_doc_per_ms,
+                is_corner: true,
+                should_emit: true,
+                corner_convergence,
+                corner_outgoing,
+                is_stationary_pressure_update: false,
+            };
+        }
+        let at_tip = self.averaged_at(tip, window);
+        self.move_tip_to(&at_tip);
+        self.trim_path(tip - window);
 
         let out_dx = self.pos_x - self.last_out_x;
         let out_dy = self.pos_y - self.last_out_y;
@@ -1023,7 +1055,7 @@ impl InputStabilizer {
         self.last_raw_y = eff_y;
         self.last_timestamp_ms = timestamp_ms;
         if !held_glitch {
-            self.push_raw_history(eff_x, eff_y, safe_p, smooth_tx, smooth_ty, smooth_twist, timestamp_ms);
+            self.push_raw_history(eff_x, eff_y, timestamp_ms);
         }
 
         StabilizedSample {
@@ -1066,12 +1098,9 @@ impl InputStabilizer {
         Some((self.last_raw_x, self.last_raw_y, dist))
     }
 
-    /// Generates pen-up catch-up samples from the lagging tip (`last_out`) to the exact lift
-    /// point (`last_raw`), replaying the real recent stylus path WITH the pressure, tilt and
-    /// twist the pen had along it. The tip starts from its own position and pressure and merges
-    /// onto the real path within the tail, so the line ends where the pen lifted and tapers the
-    /// way the hand released (no blunt end with a hair-thin "needle" behind it). Timestamps
-    /// never mask a pre-lift dwell pause.
+    /// Pen-up catch-up from the trailing tip to the exact lift point, WITH the pressure, tilt and
+    /// twist the pen had along the way, so the line ends where the pen lifted and tapers the way
+    /// the hand released. Timestamps never mask a pre-lift dwell pause.
     pub fn flush_catch_up(&mut self, final_timestamp_ms: f64) -> Vec<StabilizedSample> {
         let Some((tx, ty, dist)) = self.get_catch_up_target() else {
             return Vec::new();
@@ -1087,139 +1116,94 @@ impl InputStabilizer {
             final_timestamp_ms.max(start_t)
         };
         let dt_total = (end_t - start_t).max(0.0);
-        let start_ch = TailNode {
-            x: p0x,
-            y: p0y,
-            pressure: self.last_emitted_pressure,
-            tilt_x: self.pos_tilt_x,
-            tilt_y: self.pos_tilt_y,
-            twist: self.pos_twist,
-            arc_s: 0.0,
-        };
-        let p_end = self.last_raw_pressure;
-
-        // Cumulative arc-length polyline of the recent raw tail, starting at the raw sample
-        // closest to `last_out` (bounded to a recent suffix within 1.4*dist so loops never match
-        // an earlier crossing) and ending exactly on the target `(tx, ty)`.
-        let mut tail: Vec<TailNode> = Vec::new();
-        if self.recent_raw.len() >= 2 {
-            let n = self.recent_raw.len();
-            let mut best_idx = n - 1;
-            let mut best_d2 = (self.recent_raw[n - 1].x - p0x).powi(2)
-                + (self.recent_raw[n - 1].y - p0y).powi(2);
-            let mut back_arc = 0.0;
-            for i in (0..(n - 1)).rev() {
-                back_arc += (self.recent_raw[i + 1].x - self.recent_raw[i].x)
-                    .hypot(self.recent_raw[i + 1].y - self.recent_raw[i].y);
-                let d2 = (self.recent_raw[i].x - p0x).powi(2)
-                    + (self.recent_raw[i].y - p0y).powi(2);
-                if d2 < best_d2 {
-                    best_d2 = d2;
-                    best_idx = i;
-                }
-                if back_arc > dist * 1.4 + (4.0 / safe_zoom) {
-                    break;
-                }
-            }
-            if best_idx < n - 1 {
-                let mut acc = 0.0;
-                for i in best_idx..n {
-                    let cur = self.recent_raw[i];
-                    if i > best_idx {
-                        let prev = self.recent_raw[i - 1];
-                        acc += (cur.x - prev.x).hypot(cur.y - prev.y);
-                    }
-                    tail.push(TailNode {
-                        x: cur.x,
-                        y: cur.y,
-                        pressure: cur.pressure,
-                        tilt_x: cur.tilt_x,
-                        tilt_y: cur.tilt_y,
-                        twist: cur.twist,
-                        arc_s: acc,
-                    });
-                }
-                if let Some(last) = tail.last().copied() {
-                    let gap = (tx - last.x).hypot(ty - last.y);
-                    if gap > 1e-4 {
-                        tail.push(TailNode {
-                            x: tx,
-                            y: ty,
-                            arc_s: last.arc_s + gap,
-                            ..last
-                        });
-                    }
-                }
-            }
-        }
-        let tail_arc = tail.last().map(|p| p.arc_s).unwrap_or(0.0);
-        if tail_arc <= 1e-4 {
-            // No usable raw history: straight bridge to the lift point.
-            tail.clear();
-            tail.push(start_ch);
-            tail.push(TailNode {
+        self.extend_path(
+            PathNode {
                 x: tx,
                 y: ty,
-                pressure: p_end,
+                s: 0.0,
+                pressure: self.last_raw_pressure,
+                raw_pressure: self.last_raw_pressure,
                 tilt_x: self.last_tilt_x,
                 tilt_y: self.last_tilt_y,
                 twist: self.last_twist,
-                arc_s: dist,
-            });
-        }
-        let tail_arc = tail.last().map(|p| p.arc_s).unwrap_or(dist).max(1e-4);
-        // ~2 screen px knots so the real pressure release along the tail is reproduced.
-        let step_len = (2.0 / safe_zoom).clamp(0.5, 3.0);
-        let steps = ((tail_arc / step_len).ceil() as usize).clamp(1, 64);
-        let s0 = tail[0];
+            },
+            1e-4,
+        );
+        let end_s = self.path_end();
+        let from_s = (end_s - self.path_lag).min(end_s - 1e-4);
+        let length = end_s - from_s;
+        let window = (Self::path_window_px(self.config.stabilization) / safe_zoom).max(1e-4);
+        let start = self.path_at(from_s);
+        let start_pressure = self.last_emitted_pressure;
+        let corner = self.path_corners.iter().copied().find(|&s| s > from_s && s < end_s);
 
-        // The tail continues the line straight along the heading it already had, for as far as
-        // the lift point lies ahead (no kink where the live line meets it). It does not replay
-        // the raw path: as the hand lifts, the pen swings sideways over the last samples, and
-        // following that would draw a wiggle or hook on the tip, as the stabilized line had
-        // smoothed that swing away. Only the pressure, tilt and twist come from the real path.
-        // After a reversal (the lift point lies behind the heading) the tail eases onto the real
-        // path instead.
+        // As the hand lifts, the pen swings sideways over the last samples. Following that would
+        // draw a wiggle on the tip, so the tail bends evenly from the heading of the line to the
+        // lift point, like the arc of a circle, whenever the pen went roughly that way. After a
+        // turn it follows the pen.
         let (cx, cy) = (tx - p0x, ty - p0y);
-        let straight_end = self.out_dir.and_then(|(hx, hy)| {
-            let along = hx * cx + hy * cy;
-            (along > 0.0).then_some((p0x + hx * along, p0y + hy * along))
-        });
-        let (tx, ty) = straight_end.unwrap_or((tx, ty));
-        let (cx_end, cy_end) = (tx - p0x, ty - p0y);
-
-        let mut out = Vec::with_capacity(steps);
-        for i in 1..=steps {
-            let u = i as f64 / steps as f64;
-            let s = sample_tail_at_arc(&tail, u * tail_arc);
-            let w = (1.0 - u) * (1.0 - u) * (1.0 + 2.0 * u);
-            let wf = w as f32;
-            let (x, y) = if i == steps {
-                (tx, ty)
-            } else if straight_end.is_some() {
-                (p0x + cx_end * u, p0y + cy_end * u)
-            } else {
+        let bend = self.out_dir.filter(|_| corner.is_none()).and_then(|(hx, hy)| {
+            let cos = (hx * cx + hy * cy) / dist;
+            if cos < 0.5 {
+                return None;
+            }
+            let reach = dist / (2.0 * cos);
+            let (bx, by) = (p0x + hx * reach, p0y + hy * reach);
+            let at = move |u: f64| {
+                let v = 1.0 - u;
                 (
-                    s.x + (start_ch.x - s0.x) * w,
-                    s.y + (start_ch.y - s0.y) * w,
+                    v * v * p0x + 2.0 * v * u * bx + u * u * tx,
+                    v * v * p0y + 2.0 * v * u * by + u * u * ty,
                 )
             };
-            let pressure = if i == steps {
-                p_end
+            let near = (1..8).all(|i| {
+                let u = f64::from(i) / 8.0;
+                let real = self.averaged_at(from_s + length * u, window);
+                let (x, y) = at(u);
+                (real.x - x).hypot(real.y - y) < (dist * 0.25).max(2.0 / safe_zoom)
+            });
+            near.then_some(at)
+        });
+
+        // ~2 screen px knots so the real pressure release along the tail is reproduced.
+        let step_len = (2.0 / safe_zoom).clamp(0.5, 3.0);
+        let steps = ((length / step_len).ceil() as usize).clamp(1, 64);
+        let mut stops: Vec<(f64, bool)> =
+            (1..=steps).map(|i| (length * i as f64 / steps as f64, false)).collect();
+        if let Some(s) = corner {
+            let at = s - from_s;
+            stops.retain(|&(d, _)| (d - at).abs() > step_len * 0.4 || d >= length);
+            let i = stops.partition_point(|&(d, _)| d < at);
+            stops.insert(i, (at, true));
+        }
+
+        let mut out = Vec::with_capacity(stops.len());
+        for (d, is_corner) in stops {
+            let u = d / length;
+            let is_last = d >= length;
+            let real = self.path_at(from_s + d);
+            let (x, y) = if is_last {
+                (tx, ty)
+            } else if let Some(at) = &bend {
+                at(u)
             } else {
-                s.pressure + (start_ch.pressure - s0.pressure) * wf
+                let p = self.averaged_at(from_s + d, window);
+                (p.x, p.y)
             };
-            let d_tw = wrap_angle_delta_deg(start_ch.twist - s0.twist);
+            // The tail takes over at the pressure of the line and ends with the real release.
+            let w = ((1.0 - u) * (1.0 - u) * (1.0 + 2.0 * u)) as f32;
+            let pressure = real.raw_pressure + (start_pressure - start.raw_pressure) * w;
             out.push(StabilizedSample {
                 x,
                 y,
                 pressure: pressure.clamp(0.0, 1.0),
-                tilt_x: s.tilt_x + (start_ch.tilt_x - s0.tilt_x) * wf,
-                tilt_y: s.tilt_y + (start_ch.tilt_y - s0.tilt_y) * wf,
-                twist: (s.twist + d_tw * wf).rem_euclid(360.0),
+                tilt_x: real.tilt_x + (self.pos_tilt_x - start.tilt_x) * w,
+                tilt_y: real.tilt_y + (self.pos_tilt_y - start.tilt_y) * w,
+                twist: (real.twist + wrap_angle_delta_deg(self.pos_twist - start.twist) * w)
+                    .rem_euclid(360.0),
                 timestamp_ms: start_t + dt_total * u,
                 velocity: self.ema_vel_doc_per_ms,
-                is_corner: false,
+                is_corner,
                 should_emit: true,
                 corner_convergence: None,
                 corner_outgoing: None,
@@ -1227,17 +1211,128 @@ impl InputStabilizer {
             });
         }
 
-        self.pos_x = tx;
-        self.pos_y = ty;
+        let end = self.path_at(end_s);
+        self.path_lag = 0.0;
+        self.move_tip_to(&end);
         self.last_out_x = tx;
         self.last_out_y = ty;
-        self.pos_pressure = p_end;
-        self.pos_tilt_x = self.last_tilt_x;
-        self.pos_tilt_y = self.last_tilt_y;
-        self.pos_twist = self.last_twist;
-        self.last_pressure = p_end;
-        self.last_emitted_pressure = p_end;
+        self.last_pressure = end.raw_pressure;
+        self.last_emitted_pressure = end.raw_pressure;
         out
+    }
+
+    fn path_end(&self) -> f64 {
+        self.path.last().map_or(0.0, |n| n.s)
+    }
+
+    /// Adds a point to the pen's path if it is far enough from the last one, and returns how much
+    /// longer the path got. A pen that stays in place only updates the pressure there.
+    fn extend_path(&mut self, mut node: PathNode, min_step: f64) -> f64 {
+        let Some(last) = self.path.last_mut() else {
+            self.path.push(node);
+            return 0.0;
+        };
+        let step = (node.x - last.x).hypot(node.y - last.y);
+        if step < min_step {
+            *last = PathNode { x: last.x, y: last.y, s: last.s, ..node };
+            return 0.0;
+        }
+        node.s = last.s + step;
+        self.path.push(node);
+        step
+    }
+
+    fn path_at(&self, s: f64) -> PathNode {
+        let i = self.path.partition_point(|n| n.s < s);
+        if i == 0 {
+            return self.path[0];
+        }
+        let Some(b) = self.path.get(i) else {
+            return self.path[self.path.len() - 1];
+        };
+        let a = &self.path[i - 1];
+        a.lerp(b, (s - a.s) / (b.s - a.s).max(1e-9))
+    }
+
+    /// The path averaged around arc length `s`. The window is the same to both sides, so it pulls
+    /// the line neither back nor toward the pen, and it ends at the start of the stroke, at sharp
+    /// corners and at the pen.
+    fn averaged_at(&self, s: f64, window: f64) -> PathNode {
+        let first = self.path.first().map_or(0.0, |n| n.s);
+        let mut half = window.min(self.path_end() - s).min(s - first);
+        for &corner in &self.path_corners {
+            half = half.min((corner - s).abs());
+        }
+        let mut at = self.path_at(s);
+        if half <= 1e-6 {
+            return at;
+        }
+        let twist = at.twist;
+        let mut sum = [0.0f64; 6];
+        let mut total = 0.0;
+        for i in -WINDOW_POINTS + 1..WINDOW_POINTS {
+            let t = f64::from(i) / f64::from(WINDOW_POINTS);
+            let weight = 1.0 - t * t;
+            let n = self.path_at(s + half * t);
+            let values = [
+                n.x,
+                n.y,
+                f64::from(n.pressure),
+                f64::from(n.tilt_x),
+                f64::from(n.tilt_y),
+                f64::from(wrap_angle_delta_deg(n.twist - twist)),
+            ];
+            for (acc, v) in sum.iter_mut().zip(values) {
+                *acc += v * weight;
+            }
+            total += weight;
+        }
+        let [x, y, pressure, tilt_x, tilt_y, turn] = sum.map(|v| v / total);
+        at.x = x;
+        at.y = y;
+        at.pressure = pressure as f32;
+        at.tilt_x = tilt_x as f32;
+        at.tilt_y = tilt_y as f32;
+        at.twist = (twist + turn as f32).rem_euclid(360.0);
+        at
+    }
+
+    /// Where the line turns at the sharp corner at arc length `s`. A corner is confirmed only once
+    /// the pen is well past it, and by then the tip may already have started to round it. Going
+    /// back to the exact corner would draw a hook, so the turn moves along the outgoing leg by as
+    /// much as the tip has already moved that way.
+    fn corner_vertex(&self, s: f64, leg: f64) -> PathNode {
+        let apex = self.path_at(s);
+        let (a, b) = (self.path_at(s - leg), self.path_at(s + leg));
+        let (ix, iy) = (apex.x - a.x, apex.y - a.y);
+        let (ox, oy) = (b.x - apex.x, b.y - apex.y);
+        let (il, ol) = (ix.hypot(iy), ox.hypot(oy));
+        let cross = ix * oy - iy * ox;
+        // The pen came back almost the same way: nothing to measure the rounding against.
+        if cross.abs() < 0.17 * il * ol || il < 1e-6 || ol < 1e-6 {
+            return apex;
+        }
+        let (dx, dy) = (self.last_out_x - apex.x, self.last_out_y - apex.y);
+        let along = (ix * dy - iy * dx) / cross;
+        self.path_at(s + (along * ol).clamp(0.0, leg))
+    }
+
+    fn move_tip_to(&mut self, tip: &PathNode) {
+        self.pos_x = tip.x;
+        self.pos_y = tip.y;
+        self.pos_pressure = tip.pressure.clamp(0.0, 1.0);
+        self.pos_tilt_x = tip.tilt_x;
+        self.pos_tilt_y = tip.tilt_y;
+        self.pos_twist = tip.twist;
+    }
+
+    /// Forgets the path before arc length `s`, which no window reaches anymore.
+    fn trim_path(&mut self, s: f64) {
+        let old = self.path.partition_point(|n| n.s < s).saturating_sub(1);
+        if old > 64 {
+            self.path.drain(..old);
+        }
+        self.path_corners.retain(|&c| c >= s);
     }
 
     /// Moves the emitted tip to `(x, y)`, remembering the direction of that step.
@@ -1264,26 +1359,8 @@ impl InputStabilizer {
         self.pos_twist = (self.pos_twist + d_tw * k).rem_euclid(360.0);
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn push_raw_history(
-        &mut self,
-        x: f64,
-        y: f64,
-        pressure: f32,
-        tilt_x: f32,
-        tilt_y: f32,
-        twist: f32,
-        ts_ms: f64,
-    ) {
-        self.recent_raw.push(RawEntry {
-            x,
-            y,
-            pressure,
-            tilt_x,
-            tilt_y,
-            twist,
-            ts_ms,
-        });
+    fn push_raw_history(&mut self, x: f64, y: f64, ts_ms: f64) {
+        self.recent_raw.push(RawEntry { x, y, ts_ms });
         if self.recent_raw.len() > RAW_HISTORY_LEN {
             self.recent_raw.remove(0);
         }
@@ -1301,12 +1378,9 @@ impl InputStabilizer {
     ///   back with straight incoming & outgoing legs, sharp local vertex angle (>= ~75 deg right
     ///   at the apex), and no same-sense pre/post curvature indicating a smooth arc.
     ///
-    /// Returns a bump-free snap apex (projected forward onto the outgoing ray if `last_out` has
-    /// already progressed past `apex`, so snapping never backtracks into an "ink bump" / hook).
-    fn detect_sharp_corner(&self, cur_x: f64, cur_y: f64, zoom: f64) -> Option<(f64, f64)> {
-        // Corner detection keeps its original 32-sample view; the longer history only serves
-        // the pen-up catch-up.
-        let raw = &self.recent_raw[self.recent_raw.len().saturating_sub(CORNER_HISTORY_LEN)..];
+    /// Returns the raw sample at the corner.
+    fn detect_sharp_corner(&self, cur_x: f64, cur_y: f64, zoom: f64) -> Option<RawEntry> {
+        let raw = &self.recent_raw;
         let n = raw.len();
         if n < 3 {
             return None;
@@ -1326,7 +1400,7 @@ impl InputStabilizer {
         // Adjacent segments turning >= ~35 deg in the same winding direction indicate a smooth arc
         const MAX_ADJACENT_CURVE_COS: f64 = 0.82;
 
-        let check_candidate = |apex_idx: usize, min_out_doc: f64| -> Option<(f64, f64)> {
+        let check_candidate = |apex_idx: usize, min_out_doc: f64| -> Option<RawEntry> {
             let apex = raw[apex_idx];
             let odx = cur_x - apex.x;
             let ody = cur_y - apex.y;
@@ -1487,24 +1561,7 @@ impl InputStabilizer {
                 }
             }
 
-            // 6. Anti-backtrack / anti-bump projection: if `last_out` has already progressed past
-            // `apex` along the outgoing ray while waiting for confirmation samples, project the snap
-            // vertex forward along `u_out` so snapping never yanks backwards into a protruding hook.
-            let backtrack_out = (self.last_out_x - apex.x) * uox + (self.last_out_y - apex.y) * uoy;
-            let shift = backtrack_out.max(0.0);
-            if shift > olen * 0.55 {
-                return None;
-            }
-            let snap_x = apex.x + uox * shift;
-            let snap_y = apex.y + uoy * shift;
-            let to_sx = snap_x - self.last_out_x;
-            let to_sy = snap_y - self.last_out_y;
-            let d_snap = to_sx.hypot(to_sy);
-            if d_snap > (1.0 / zoom).max(0.5) && (to_sx * uix + to_sy * uiy) / d_snap < 0.15 {
-                return None;
-            }
-
-            Some((snap_x, snap_y))
+            Some(apex)
         };
 
         // Path A: Decisive single excursion from the most recent raw point
@@ -1522,56 +1579,6 @@ impl InputStabilizer {
 
         None
     }
-}
-
-/// One node of the pen-up catch-up tail: a point on the real stylus path plus the stylus
-/// channels the pen had there, at cumulative arc length `arc_s`.
-#[derive(Debug, Clone, Copy)]
-struct TailNode {
-    x: f64,
-    y: f64,
-    pressure: f32,
-    tilt_x: f32,
-    tilt_y: f32,
-    twist: f32,
-    arc_s: f64,
-}
-
-/// Samples a catch-up tail polyline at arc length `target_s` (linear in position and channels).
-#[inline]
-fn sample_tail_at_arc(pts: &[TailNode], target_s: f64) -> TailNode {
-    let Some(&first) = pts.first() else {
-        return TailNode {
-            x: 0.0,
-            y: 0.0,
-            pressure: 0.0,
-            tilt_x: 0.0,
-            tilt_y: 0.0,
-            twist: 0.0,
-            arc_s: 0.0,
-        };
-    };
-    if pts.len() == 1 || target_s <= first.arc_s {
-        return first;
-    }
-    for w in pts.windows(2) {
-        if target_s <= w[1].arc_s {
-            let span = (w[1].arc_s - w[0].arc_s).max(1e-9);
-            let frac = ((target_s - w[0].arc_s) / span).clamp(0.0, 1.0);
-            let ff = frac as f32;
-            let d_tw = wrap_angle_delta_deg(w[1].twist - w[0].twist);
-            return TailNode {
-                x: w[0].x + (w[1].x - w[0].x) * frac,
-                y: w[0].y + (w[1].y - w[0].y) * frac,
-                pressure: w[0].pressure + (w[1].pressure - w[0].pressure) * ff,
-                tilt_x: w[0].tilt_x + (w[1].tilt_x - w[0].tilt_x) * ff,
-                tilt_y: w[0].tilt_y + (w[1].tilt_y - w[0].tilt_y) * ff,
-                twist: (w[0].twist + d_tw * ff).rem_euclid(360.0),
-                arc_s: target_s,
-            };
-        }
-    }
-    pts[pts.len() - 1]
 }
 
 /// CSP Post-Correction (`postCorrection` 0..=5):

@@ -406,6 +406,45 @@ pub fn compute_elliptical_step_distance(
     (eff_diam * (spacing_ratio as f64).clamp(0.01, 4.0)).max(0.35)
 }
 
+/// Painted pixels per batch that an integrated GPU still blends within a frame.
+pub const DAB_BATCH_PIXELS: f64 = 12_000_000.0;
+
+/// Merges dabs that lie almost on top of each other when a batch would paint more than
+/// `budget_px` pixels. A large brush with 1 % spacing and several dabs per step asks for hundreds
+/// of full-size dabs per frame, and the whole window waits for the GPU. The dab that stays gets
+/// the opacity of all it replaces; dabs that are apart from each other always stay.
+pub fn merge_overlapping_dabs(dabs: &mut Vec<GpuBrushDab>, budget_px: f64, builds_up: bool) {
+    let painted: f64 = dabs
+        .iter()
+        .map(|d| 4.0 * f64::from(d.pos_size[2]) * f64::from(d.pos_size[3]))
+        .sum();
+    if painted <= budget_px || dabs.len() < 3 {
+        return;
+    }
+    let group = (painted / budget_px).ceil() as u32;
+    let mut kept = 0usize;
+    let mut last = [f32::INFINITY; 2];
+    let mut merged = 0u32;
+    let end = dabs.len() - 1;
+    for i in 0..dabs.len() {
+        let mut dab = dabs[i];
+        merged += 1;
+        let [x, y, half_w, half_h] = dab.pos_size;
+        let reach = (half_w.min(half_h) * 0.5).min(half_w.max(half_h) * 0.24);
+        if i < end && merged < group && (x - last[0]).hypot(y - last[1]) < reach {
+            continue;
+        }
+        if builds_up && merged > 1 {
+            dab.color_rgba[3] = 1.0 - (1.0 - dab.color_rgba[3].clamp(0.0, 1.0)).powi(merged as i32);
+        }
+        merged = 0;
+        last = [x, y];
+        dabs[kept] = dab;
+        kept += 1;
+    }
+    dabs.truncate(kept);
+}
+
 /// Computes CSP `adjustDensityByGap` per-dab alpha compensation.
 #[inline]
 pub fn compute_gap_adjusted_alpha(

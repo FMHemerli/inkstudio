@@ -229,6 +229,21 @@ const CMIX_STAMP_BATCH_BYTES: u64 =
     (NP_BATCH_HEADER_BYTES + NP_BATCH_TILES * std::mem::size_of::<ColorMixTileUniforms>()) as u64;
 const MAX_NP_PASSES_PER_ENCODER: usize = 24;
 
+/// Color mixing dabs per batch that even an integrated GPU paints within a frame.
+const CMIX_DABS_PER_BATCH: usize = 32;
+
+/// How far a color mixing dab moved the brush, and how many dabs it stands for.
+#[derive(Clone, Copy)]
+struct CmixStep {
+    /// Way since the previous dab, 1 at a spacing of 25 %.
+    norm: f32,
+    merged: f32,
+}
+
+fn cmix_step_norm(step_dist: f32, diam: f32) -> f32 {
+    ((step_dist / diam).clamp(0.02, 1.0) / 0.25).clamp(0.08, 2.5)
+}
+
 const _: () = assert!(std::mem::size_of::<RasterTileUniforms>() <= NP_UNIFORM_STRIDE as usize);
 const _: () = assert!(std::mem::size_of::<ColorMixTileUniforms>() <= NP_UNIFORM_STRIDE as usize);
 const _: () = assert!(std::mem::size_of::<ColorMixPickupUniforms>() <= NP_UNIFORM_STRIDE as usize);
@@ -2301,13 +2316,17 @@ fn cs_color_mix_stamp(
                 // Step-distance normalized deposition: keeps smooth mixing at tight spacing while giving
                 // pure blenders authoritative 60-100px carry and loaded oils rich single-stroke body!
                 let paint_boost = 1.0 + smoothstep(0.35, 0.85, u.bg_amount.w) * 0.85;
-                let s_dep = clamp(u.step_info.x * select(paint_boost, 2.1, is_smear_or_dry), 0.22, 1.5);
+                let s_dep = clamp(u.step_info.x * select(paint_boost, 2.1, is_smear_or_dry), min(0.22 * u.step_info.w, 1.5), 1.5);
                 var dep_a = clamp(raw_dep * s_dep / (1.0 - raw_dep * (1.0 - s_dep) * 0.76), 0.0, 1.0);
                 if (csp_deposit) {{
                     // Clip Studio: "Density of paint" only mixes the opacity of the brush with the
                     // canvas, "Amount of paint" only the color, and every dab lands in full.
                     let paint_a = mix(clamp(cur_col.a, 0.0, 1.0), 1.0, u.geom.w);
                     dep_a = clamp(mask_a * paint_a, 0.0, 1.0);
+                    // One dab standing for several at the same place.
+                    if (u.step_info.w > 1.5) {{
+                        dep_a = 1.0 - pow(1.0 - dep_a, u.step_info.w);
+                    }}
                 }}
                 if (dep_a > 1e-4) {{
                     let alpha_lock = (u.tile_info.w > 0.5);
@@ -4574,8 +4593,9 @@ impl GpuNaturalPaintEngine {
         //    `step_norm` in `cs_color_mix_pickup`/`cs_color_mix_stamp` is calibrated at 0.25×diam
         //    specifically so coalesced steps preserve identical lush coverage and color carry!
         let pending_tel = std::mem::take(&mut self.pending_cmix_telemetry);
-        let has_matching_tel = pending_tel.len() == dabs.len();
-        let mut active_dabs: Vec<(GpuBrushDab, f32, DabPaintTelemetry)> =
+        // Mirrored strokes follow the original one, dab by dab.
+        let has_matching_tel = !pending_tel.is_empty() && dabs.len() % pending_tel.len() == 0;
+        let mut active_dabs: Vec<(GpuBrushDab, CmixStep, DabPaintTelemetry)> =
             Vec::with_capacity(dabs.len().min(128));
         let mut est_tile_stamps: usize = 0;
         let mut max_dab_diam: f32 = 0.0;
@@ -4586,9 +4606,24 @@ impl GpuNaturalPaintEngine {
             est_tile_stamps = est_tile_stamps.saturating_add(span * span);
         }
         let coalesce = dabs.len() > 32 || (max_dab_diam > 280.0 && est_tile_stamps > 64);
-        // CSP dabs land in full instead of being scaled by their step, so skipping some would tear the
-        // stroke into separate stamps.
+        // Every dab costs a pickup, a stamp and a copy that cannot run in parallel, and imported
+        // brushes ask for thousands of them per frame (1 % spacing, several dabs per step). When
+        // that is too much, their dabs move apart just enough, and each one that stays paints as
+        // strongly as all it stands for (`CmixStep::merged`).
         let min_step_radii = if config.csp_rules { 0.03 } else { 0.08 };
+        let mut last_arc = f32::NAN;
+        let spread_step = if config.csp_rules && dabs.len() > CMIX_DABS_PER_BATCH && has_matching_tel {
+            let mut path = 0.0f32;
+            for t in &pending_tel {
+                if t.arc_distance != last_arc {
+                    path += t.spine_step_dist;
+                }
+                last_arc = t.arc_distance;
+            }
+            path * (dabs.len() / pending_tel.len()) as f32 / CMIX_DABS_PER_BATCH as f32
+        } else {
+            0.0
+        };
         let extra_scale = if dabs.len() > 32 && !config.csp_rules {
             (dabs.len() as f32 / 48.0).clamp(1.0, 2.25)
         } else {
@@ -4605,6 +4640,11 @@ impl GpuNaturalPaintEngine {
         };
         let mut prev_pos = self.last_cmix_dab_pos;
         let mut accum_step_dist = 0.0_f32;
+        // The same for the way along the stroke: dabs of one spacing step share their place on it.
+        let mut accum_path = 0.0_f32;
+        let mut last_arc = f32::NAN;
+        let mut merged = 0u32;
+        let mut merged_norm = 0.0_f32;
         let last_idx = dabs.len() - 1;
         for (i, &orig_dab) in dabs.iter().enumerate() {
             let cx = orig_dab.pos_size[0];
@@ -4612,7 +4652,7 @@ impl GpuNaturalPaintEngine {
             let radius = orig_dab.pos_size[2].max(orig_dab.pos_size[3]).max(0.5);
             let diam = (radius * 2.0).max(2.0);
             let tel = if has_matching_tel {
-                pending_tel[i]
+                pending_tel[i % pending_tel.len()]
             } else {
                 DabPaintTelemetry::default()
             };
@@ -4632,20 +4672,40 @@ impl GpuNaturalPaintEngine {
                 }
             };
             accum_step_dist += seg_dist;
+            if !(config.csp_rules && has_matching_tel && tel.arc_distance == last_arc) {
+                accum_path += seg_dist;
+            }
+            last_arc = tel.arc_distance;
+            merged += 1;
+            merged_norm += cmix_step_norm(seg_dist, diam);
             prev_pos = Some([cx, cy]);
 
             if coalesce && i > 0 && i < last_idx {
                 let min_step = (radius * min_step_radii * extra_scale)
                     .max(diam * huge_min_step_frac)
                     .max(if config.csp_rules { 0.5 } else { 1.0 });
-                if accum_step_dist < min_step {
+                let min_step = if config.csp_rules {
+                    // Never so far apart that the edge of the stroke shows single dabs.
+                    let short_side = orig_dab.pos_size[2].min(orig_dab.pos_size[3]) * 2.0;
+                    min_step.max(spread_step.min(diam * 0.12).min(short_side * 0.25))
+                } else {
+                    min_step
+                };
+                if accum_path < min_step {
                     continue;
                 }
             }
 
-            let step_dist = accum_step_dist;
+            let step = if config.csp_rules {
+                CmixStep { norm: merged_norm.min(2.5), merged: merged as f32 }
+            } else {
+                CmixStep { norm: cmix_step_norm(accum_step_dist, diam), merged: 1.0 }
+            };
             accum_step_dist = 0.0;
-            active_dabs.push((orig_dab, step_dist, tel));
+            accum_path = 0.0;
+            merged = 0;
+            merged_norm = 0.0;
+            active_dabs.push((orig_dab, step, tel));
         }
         self.last_cmix_dab_pos = prev_pos;
         if active_dabs.is_empty() {
@@ -4821,15 +4881,13 @@ impl GpuNaturalPaintEngine {
         let mut batch_subrect_pixels: u64 = 0;
         let mut batch_full_tile_pixels: u64 = 0;
 
-        for (&(dab, step_dist, tel), rects) in active_dabs.iter().zip(dab_tile_rects.iter()) {
+        for (&(dab, step, tel), rects) in active_dabs.iter().zip(dab_tile_rects.iter()) {
             if rects.is_empty() {
                 continue;
             }
             let pressure = dab.extra[2].clamp(0.002, 1.0);
             let angle_rad = dab.rot_tip[1].atan2(dab.rot_tip[0]);
-            let diam = (dab.pos_size[2].max(dab.pos_size[3]) * 2.0).max(2.0);
-            let step_ratio = (step_dist / diam).clamp(0.02, 1.0);
-            let step_norm = (step_ratio / 0.25).clamp(0.08, 2.5);
+            let step_norm = step.norm;
             let r_amt = self.sensor_rng.next_f32();
             let r_den = self.sensor_rng.next_f32();
             let r_str = self.sensor_rng.next_f32();
@@ -5006,7 +5064,7 @@ impl GpuNaturalPaintEngine {
                         step_norm,
                         dry_media_str,
                         if config.csp_rules { 1.0 } else { 0.0 },
-                        0.0,
+                        step.merged,
                     ],
                     blur_nb: pack_blur_neighbor_slots(coord, &self.pools.coord_to_slot),
                 });

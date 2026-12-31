@@ -1644,63 +1644,189 @@ fn brush_feel_no_overshoot_or_jelly_head_during_live_stroke() {
     }
 }
 
-#[test]
-fn brush_feel_zero_inertial_slip_on_sharp_turn_and_reversal() {
-    // 1. 90-degree turn with sharp_corners=false: single-stage tracker must IMMEDIATELY steer
-    //    into +Y on the very first downward step (zero 3-stage horizontal slide-out!).
-    let mut stab = InputStabilizer::new(StabilizerConfig {
-        stabilization: 15.0,
-        sharp_corners: false,
-        zoom: 1.0,
-        pressure_smoothing: 0.35,
-    });
-    let mut t = 0.0;
-    for i in 0..30 {
-        stab.process(100.0 + i as f64 * 4.0, 100.0, 0.7, 0.0, 0.0, 0.0, t);
-        t += DT;
-    }
-    let corner_x = 100.0 + 29.0 * 4.0;
-    let before = stab.last_output();
-    let s_turn = stab.process(corner_x, 104.0, 0.7, 0.0, 0.0, 0.0, t);
-    let dx = s_turn.x - before.0;
-    let dy = s_turn.y - before.1;
-    let lag_x = corner_x - before.0;
-    // Direction vector (dx, dy) must point directly toward (corner_x, 104.0) from `before`
-    let expected_slope = 4.0 / lag_x.max(1e-6);
-    let actual_slope = dy / dx.max(1e-6);
-    assert!(
-        dy > 0.3 && (actual_slope - expected_slope).abs() < 0.05,
-        "Turn step must steer straight toward pen (zero inertia): dy={dy:.3}, actual_slope={actual_slope:.3} vs expected={expected_slope:.3}"
-    );
+/// Distance from `p` to the polyline `path`.
+fn distance_to_path(p: (f64, f64), path: &[(f64, f64)]) -> f64 {
+    path.windows(2)
+        .map(|w| {
+            let (dx, dy) = (w[1].0 - w[0].0, w[1].1 - w[0].1);
+            let len2 = (dx * dx + dy * dy).max(1e-12);
+            let t = (((p.0 - w[0].0) * dx + (p.1 - w[0].1) * dy) / len2).clamp(0.0, 1.0);
+            (p.0 - w[0].0 - dx * t).hypot(p.1 - w[0].1 - dy * t)
+        })
+        .fold(f64::INFINITY, f64::min)
+}
 
-    // 2. 180-degree reversal: once cursor moves left of the stabilized tip, the tip must NEVER
-    //    keep sliding right away from the cursor (the classic 3-stage cascade jelly bug!).
-    let mut rev = InputStabilizer::new(StabilizerConfig {
-        stabilization: 20.0,
-        sharp_corners: false,
-        zoom: 1.0,
-        pressure_smoothing: 0.35,
-    });
-    let mut tr = 0.0;
-    for i in 0..30 {
-        rev.process(100.0 + i as f64 * 5.0, 100.0, 0.7, 0.0, 0.0, 0.0, tr);
-        tr += DT;
-    }
-    let peak_x = 100.0 + 29.0 * 5.0;
-    let mut prev_x = rev.last_output().0;
-    for k in 1..=20 {
-        let cur_raw_x = peak_x - k as f64 * 5.0;
-        let s = rev.process(cur_raw_x, 100.0, 0.7, 0.0, 0.0, 0.0, tr);
-        if cur_raw_x < prev_x {
-            assert!(
-                s.x <= prev_x + 1e-9,
-                "Stabilizer slid RIGHT (+X) away from reversing cursor at step {k}: prev={prev_x:.2} -> now={:.2} while cursor={cur_raw_x:.2}",
-                s.x
-            );
+#[test]
+fn brush_feel_sharp_turn_follows_the_pen_instead_of_cutting_across() {
+    // The pen goes right, turns by 90 or 180 degrees and goes on. The line must come close to the
+    // spot where the pen turned, not take a straight shortcut from where the tip was, and it must
+    // never leave the area the pen visited.
+    for level in [10.0f32, 20.0, 35.0, 50.0] {
+        let reach = InputStabilizer::path_window_px(level);
+        for back in [false, true] {
+            let trace: Vec<(f64, f64, f32, f64)> = (0..120)
+                .map(|i| {
+                    let s = i as f64 * 4.0;
+                    let (x, y) = match (s <= 240.0, back) {
+                        (true, _) => (s, 0.0),
+                        (false, false) => (240.0, s - 240.0),
+                        (false, true) => (480.0 - s, 0.0),
+                    };
+                    (100.0 + x, 100.0 + y, 0.6, i as f64 * DT)
+                })
+                .collect();
+            for sharp_corners in [false, true] {
+                let pts = run_trace(
+                    &trace,
+                    StrokePipelineConfig { sharp_corners, enable_flick_taper: false, ..gpen_cfg(level) },
+                );
+                let miss = pts
+                    .iter()
+                    .map(|p| (p.x - 340.0).hypot(p.y - 100.0))
+                    .fold(f64::INFINITY, f64::min);
+                let limit = if sharp_corners { 0.5 } else { reach * 0.42 };
+                assert!(miss <= limit, "level={level} back={back} sharp={sharp_corners}: missed the turn by {miss:.1} px");
+                assert!(
+                    pts.iter().all(|p| p.x < 340.01 && p.y > 99.99),
+                    "level={level} back={back}: the line slid past the turn"
+                );
+            }
         }
-        prev_x = s.x;
-        tr += DT;
     }
+}
+
+/// A circle drawn with an unsteady hand: `(x, y, pressure, t_ms)` around (400, 400).
+fn shaky_circle(speed_px_s: f64, radius: f64, shake: f64) -> Vec<(f64, f64, f32, f64)> {
+    let turn = std::f64::consts::TAU;
+    let n = (turn * radius / speed_px_s * HZ) as usize;
+    (0..=n)
+        .map(|i| {
+            let t = i as f64 / HZ;
+            let a = turn * i as f64 / n as f64;
+            let wave = |hz: f64, phase: f64| (turn * hz * t + phase).sin();
+            let dx = shake * (0.6 * wave(8.3, 0.4) + 0.5 * wave(5.1, 2.0) + 0.3 * wave(11.0, 4.0));
+            let dy = shake * (0.6 * wave(7.7, 1.3) + 0.5 * wave(4.6, 5.0) + 0.3 * wave(12.0, 3.1));
+            (400.0 + radius * a.cos() + dx, 400.0 + radius * a.sin() + dy, 0.6, t * 1000.0)
+        })
+        .collect()
+}
+
+#[test]
+fn brush_feel_shaky_hand_draws_a_round_circle() {
+    // (speed, radius, shake, level, most px the circle may shrink, most degrees of wobble)
+    for (speed, radius, shake, level, max_shrink, max_wobble) in [
+        (120.0, 60.0, 2.0, 20.0f32, 1.0, 4.0),
+        (120.0, 60.0, 2.0, 50.0, 6.0, 2.5),
+        (300.0, 100.0, 3.0, 35.0, 2.0, 3.0),
+        (300.0, 100.0, 3.0, 50.0, 4.5, 2.0),
+        (600.0, 150.0, 4.0, 50.0, 4.0, 3.0),
+    ] {
+        let trace = shaky_circle(speed, radius, shake);
+        let pts = run_trace(
+            &trace,
+            StrokePipelineConfig { sharp_corners: true, enable_flick_taper: false, ..gpen_cfg(level) },
+        );
+        assert!(pts.iter().all(|p| !p.is_corner), "level={level}: shaking made a sharp corner");
+        // The window is still small near both ends.
+        let skip = InputStabilizer::path_window_px(level) * 1.5;
+        let arcs = with_arc(&pts);
+        let total = arcs.last().unwrap().0;
+        let body: Vec<&StrokePoint> = pts
+            .iter()
+            .zip(&arcs)
+            .filter(|(_, (s, _))| *s > skip && total - *s > skip)
+            .map(|(p, _)| p)
+            .collect();
+        let mean = body.iter().map(|p| (p.x - 400.0).hypot(p.y - 400.0)).sum::<f64>() / body.len() as f64;
+        let mut errors = Vec::new();
+        let mut from = body[0];
+        for p in &body[1..] {
+            if (p.x - from.x).hypot(p.y - from.y) < 6.0 {
+                continue;
+            }
+            let along = (p.y - from.y).atan2(p.x - from.x);
+            let around = ((p.y + from.y) * 0.5 - 400.0).atan2((p.x + from.x) * 0.5 - 400.0)
+                + std::f64::consts::FRAC_PI_2;
+            errors.push((along - around).sin().asin().to_degrees());
+            from = p;
+        }
+        let wobble = (errors.iter().map(|e| e * e).sum::<f64>() / errors.len() as f64).sqrt();
+        eprintln!("[brush-feel] shaky circle v={speed} level={level}: shrink={:.2} wobble={wobble:.2}", radius - mean);
+        assert!(radius - mean < max_shrink, "level={level}: the circle shrank by {:.1} px", radius - mean);
+        assert!(wobble < max_wobble, "level={level}: the line wobbles by {wobble:.1} degrees");
+        let (end, lift) = (pts.last().unwrap(), trace.last().unwrap());
+        assert!((end.x - lift.0).hypot(end.y - lift.1) < 0.01, "the circle does not close");
+        // The end follows the circle too, not a straight line to the lift point.
+        for p in pts.iter().zip(&arcs).filter(|(_, (s, _))| total - *s < skip).map(|(p, _)| p) {
+            let off = (radius - (p.x - 400.0).hypot(p.y - 400.0)).abs();
+            assert!(off < 3.0 + 2.0 * shake, "level={level}: the end cuts across the circle by {off:.1} px");
+        }
+    }
+}
+
+#[test]
+fn brush_feel_pausing_after_a_turn_never_draws_a_shortcut() {
+    // The pen turns and stops. The tip catches up around the turn while the pen rests.
+    let mut trace: Vec<(f64, f64, f32, f64)> =
+        (0..=60).map(|i| (100.0 + i as f64 * 4.0, 100.0, 0.6, i as f64 * DT)).collect();
+    trace.extend((1..=10).map(|i| (340.0, 100.0 + i as f64 * 4.0, 0.6, (60 + i) as f64 * DT)));
+    trace.extend((1..=120).map(|i| (340.0, 140.0, 0.6, (70 + i) as f64 * DT)));
+    let way: Vec<(f64, f64)> = trace.iter().map(|p| (p.0, p.1)).collect();
+    for level in [10.0f32, 30.0, 50.0] {
+        let pts = run_trace(
+            &trace,
+            StrokePipelineConfig { enable_flick_taper: false, ..gpen_cfg(level) },
+        );
+        let off = pts.iter().map(|p| distance_to_path((p.x, p.y), &way)).fold(0.0, f64::max);
+        assert!(off < 7.5, "level={level}: cut the turn by {off:.1} px");
+        assert!((pts.last().unwrap().y - 140.0).abs() < 0.3);
+    }
+}
+
+#[test]
+fn brush_feel_slow_strokes_are_not_pulled_to_the_pen() {
+    // 40 px/s is slow, but the pen moves: the distance to the tip must stay the same.
+    for level in [10.0f32, 30.0] {
+        let mut stab = InputStabilizer::new(StabilizerConfig { stabilization: level, ..Default::default() });
+        let (mut near, mut far) = (f64::INFINITY, 0.0f64);
+        for i in 0..1600 {
+            let t = i as f64 * DT;
+            let x = 0.04 * t;
+            stab.process(x, 0.0, 0.6, 0.0, 0.0, 0.0, t);
+            if x > 5.0 * InputStabilizer::path_window_px(level) {
+                let lag = x - stab.last_output().0;
+                (near, far) = (near.min(lag), far.max(lag));
+            }
+        }
+        assert!(far - near < 1.5, "level={level}: the tip is {near:.1} to {far:.1} px behind the pen");
+    }
+}
+
+#[test]
+fn merged_dabs_paint_as_much_as_all_of_them() {
+    use crate::brush::dynamics::merge_overlapping_dabs;
+    let dab = |x: f32, half: f32, alpha: f32| crate::brush::GpuBrushDab {
+        pos_size: [x, 0.0, half, half],
+        color_rgba: [0.0, 0.0, 0.0, alpha],
+        ..bytemuck::Zeroable::zeroed()
+    };
+    let opacity = |dabs: &[crate::brush::GpuBrushDab]| 1.0 - dabs.iter().map(|d| 1.0 - d.color_rgba[3]).product::<f32>();
+    let dense: Vec<_> = (0..400).map(|i| dab(i as f32 * 2.0, 300.0, 0.01)).collect();
+    let mut merged = dense.clone();
+    merge_overlapping_dabs(&mut merged, 1.2e7, true);
+    assert!(merged.len() < 60, "still {} dabs", merged.len());
+    assert!((opacity(&merged) - opacity(&dense)).abs() < 1e-3);
+    assert_eq!(merged[0].pos_size, dense[0].pos_size);
+    assert_eq!(merged.last().unwrap().pos_size, dense.last().unwrap().pos_size);
+    assert!(merged.windows(2).all(|w| w[1].pos_size[0] - w[0].pos_size[0] <= 145.0));
+
+    // Small brushes and dabs with gaps between them are left alone.
+    let mut small: Vec<_> = (0..400).map(|i| dab(i as f32, 20.0, 0.5)).collect();
+    merge_overlapping_dabs(&mut small, 1.2e7, true);
+    assert_eq!(small.len(), 400);
+    let mut apart: Vec<_> = (0..100).map(|i| dab(i as f32 * 700.0, 300.0, 0.5)).collect();
+    merge_overlapping_dabs(&mut apart, 1.2e7, true);
+    assert_eq!(apart.len(), 100);
 }
 
 #[test]
@@ -2228,7 +2354,7 @@ fn brush_feel_easing_off_in_place_keeps_the_last_point() {
         // Let the stabilized tip settle on the pen, then release pressure without moving.
         let x = 175.0;
         let mut t = 26.0 * DT;
-        for _ in 0..20 {
+        for _ in 0..45 {
             pipe.push_move(x, 100.0, 0.8, 0.0, 0.0, 0.0, t, false);
             t += DT;
         }

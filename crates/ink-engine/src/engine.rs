@@ -2,8 +2,10 @@
 //! zero-IPC ring buffer ingestion, native camera navigation, Phase 4 native stroke &
 //! GPU instanced brush engine, sub-millisecond tile commits, and throttled event emission.
 
+use crate::brush::dynamics::{merge_overlapping_dabs, DAB_BATCH_PIXELS};
 use crate::brush::{
-    CspAngleDynamicsMode, GpuBrushDab, NativeBrushConfig, RibbonRepeatMode, StrokeDabEmitter,
+    CspAngleDynamicsMode, CspBlendTipsMode, GpuBrushDab, NativeBrushConfig, RibbonRepeatMode,
+    StrokeDabEmitter,
 };
 use crate::camera::{
     doc_to_viewport_css, sanitize_camera_state, viewport_css_to_doc, NativeCameraNavigator,
@@ -2749,6 +2751,12 @@ impl EngineThreadState {
                     && self.pending_stamp_secondary_dabs.is_empty()
                 {
                     return;
+                }
+                if active.brush.csp_rules && active.brush.wash().is_none() {
+                    let budget = DAB_BATCH_PIXELS / (1 + active.symmetry_branches.len()) as f64;
+                    let builds_up = active.brush.blend_tips_mode == CspBlendTipsMode::Normal;
+                    merge_overlapping_dabs(&mut self.pending_stamp_primary_dabs, budget, builds_up);
+                    merge_overlapping_dabs(&mut self.pending_stamp_secondary_dabs, budget, true);
                 }
                 if !active.symmetry_branches.is_empty() {
                     Self::expand_dabs_for_symmetry(

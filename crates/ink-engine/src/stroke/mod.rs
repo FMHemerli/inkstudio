@@ -890,7 +890,7 @@ impl NativeStrokePipeline {
                 twist: s.twist,
                 velocity: s.velocity,
                 timestamp_ms: s.timestamp_ms,
-                is_corner: false,
+                is_corner: s.is_corner,
             };
             self.committed_points.push(pt);
             sealed_segments.extend(self.spline.push_knot(pt));
@@ -1008,6 +1008,9 @@ const TIP_CURL_MAX_TURN_RAD: f64 = 0.2;
 /// px). On a thin line a few widths are only a few pixels, where the rounding of the pen position
 /// looks like a real bend and the tip of a straight hatch swerved off by several pixels.
 const TIP_HEADING_BASELINE_PX: f64 = 48.0;
+/// A tip whose estimated heading lags behind the last piece of the line by less than this takes the
+/// heading of that piece.
+const TIP_HEADING_CATCH_UP_RAD: f64 = 0.05;
 /// That longer stretch ends where the line turned more than this (radians) from its final heading,
 /// so a corner or a tight curve before the tip never steers it.
 const TIP_HEADING_MAX_TURN_RAD: f64 = 0.6;
@@ -1250,7 +1253,14 @@ fn straighten_release_curl(
     let bow_px = kappa.abs() * chord * chord / 8.0 * zoom;
     kappa *= (1.0 - TIP_STRAIGHT_BOW_PX / bow_px.max(1e-9)).max(0.0);
     // Heading of the line itself at the release start (its curvature carried to that point).
-    let theta0 = th2 + kappa * 0.5 * len2;
+    let mut theta0 = th2 + kappa * 0.5 * len2;
+    // The estimate may lag slightly behind the last piece of the line; the tip must not bend back.
+    if let Some((last, _)) = dir(r - 1, r).filter(|_| kappa != 0.0) {
+        let ahead = wrap(last - theta0) * kappa.signum();
+        if ahead > 0.0 && ahead < TIP_HEADING_CATCH_UP_RAD {
+            theta0 = last;
+        }
+    }
 
     // Tip length: how far the pen still went forward along the line.
     let (ox, oy) = (points[r].x, points[r].y);
