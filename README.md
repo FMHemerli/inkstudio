@@ -8,7 +8,7 @@ Painting, comics and animation software for Windows, macOS and Linux. Free, open
 
 ## Download
 
-Current version: [**2.4.1**](https://github.com/praisesora/inkstudio/releases/latest)
+Current version: [**2.5.0**](https://github.com/praisesora/inkstudio/releases/latest)
 
 | System | File | Updates |
 | --- | --- | --- |
@@ -43,9 +43,9 @@ xattr -cr "/Applications/Ink Studio.app"
 | --- | --- |
 | **Brushes** | 104 brushes, 40 decoration brushes, 3 erasers, Brush Studio, dual tips, custom tips from an image or the canvas, QuickShape. Import from Photoshop, Clip Studio, Krita, Procreate, MyPaint and Moko |
 | **Color** | Pigment mixing, impasto, color wheel, 3D color sphere, OKLCH disc, color sets |
-| **Editing** | Vector and adjustment layers, filters with live preview, Liquify, Puppet Warp, Mesh and Cage transforms, gap-closing fill |
-| **Comics** | Multi-page projects, reading mode, spreads, print guides, page numbers, panels, vertical text, screentones, perspective rulers, layer rulers |
-| **3D** | Poseable figures, hands and heads, face and body sliders, skeleton view, hand scanner for your camera, custom models posed by every joint, poses from files, ink outline, camera with perspective control, lighting studio |
+| **Editing** | Vector layers with lines you can reshape after drawing, adjustment layers, border effect, filters with live preview, Liquify, Puppet Warp, Mesh and Cage transforms, gap-closing fill |
+| **Comics** | Multi-page projects, reading mode, spreads, print guides, page numbers, panels, vertical text, screentones, perspective rulers, layer and symmetry rulers |
+| **3D** | Poseable figures, hands and heads, painting on models with your own brushes, 3D strokes for hair and folds, face and body sliders, skeleton view, hand scanner for your camera, custom models posed by every joint, poses from files, ink outline, camera with perspective control, lighting studio |
 | **Animation** | Tracks, onion skin, motion keys, symbols, camera, sound, motion blur |
 | **Collaboration** | Shared canvas by room code, live strokes, chat, roles, layer locking |
 | **Clip Studio** | Import of brushes, fonts, `.clip` files and `.cmc` projects, saving raster layers back to `.clip` |
