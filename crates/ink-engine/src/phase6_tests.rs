@@ -2194,3 +2194,57 @@ fn layer_mask_is_built_from_selection_and_edited_through_it() {
     .unwrap();
     assert_eq!((alpha(&doc, 260, 260), alpha(&doc, 300, 300)), (255, 0));
 }
+
+/// The whole mask follows a mode switch, also the part beside the pixels of the layer.
+#[test]
+fn a_mask_survives_switching_the_transform_mode() {
+    let _dx12_guard = crate::lock_dx12_test();
+    let Some(mut renderer) = make_headless_renderer(256, 256, 512, 512) else {
+        return;
+    };
+    let mut doc = make_doc("xform-mask-doc", 512, 512);
+    let lid = active_id(&doc);
+    fill_layer_rect(&mut doc, &lid, 100, 100, 80, 60, [20, 180, 240, 255]);
+    doc.add_layer_mask(&lid, 255, false).unwrap();
+    {
+        let grid = &mut doc.layer_mut(&lid).unwrap().grid;
+        grid.write_mask8_rect(&[0u8; 400], crate::tiles::RectI32::new(120, 120, 20, 20), None).unwrap();
+        grid.write_mask8_rect(&[0u8; 400], crate::tiles::RectI32::new(120, 260, 20, 20), None).unwrap();
+    }
+    let mask = |doc: &Document, x: i32, y: i32| {
+        let grid = &doc.layer(&lid).unwrap().grid;
+        grid.read_mask8_rect(crate::tiles::RectI32::new(x, y, 1, 1), None).unwrap()[0]
+    };
+    let places = [(130, 130), (130, 270), (230, 130), (230, 270)];
+    let all = |doc: &Document| places.map(|(x, y)| mask(doc, x, y));
+    let moved_by = |snap: &crate::tools::TransformSessionSnapshot, dx: f64| TransformUpdatePayload {
+        mode: TransformMode::Affine,
+        affine: Some(AffineState { x: snap.affine.x + dx, ..snap.affine }),
+        corners: None,
+        mesh: None,
+        puppet_pins: None,
+        cage: None,
+    };
+    let before = all(&doc);
+    assert_eq!(before, [0, 0, 255, 255]);
+
+    for warp in [TransformMode::Mesh, TransformMode::Cage] {
+        // Moved first, then warped.
+        let snap = renderer.transform_begin(&mut doc, TransformMode::Affine, None, None).unwrap();
+        renderer.transform_update(moved_by(&snap, 100.0)).unwrap();
+        renderer.transform_switch_mode(warp).unwrap();
+        assert!(renderer.transform_commit(&mut doc, None).unwrap().modified);
+        assert_eq!(all(&doc), [255, 255, 0, 0], "{warp:?} after a move");
+        doc.undo();
+        assert_eq!(all(&doc), before);
+
+        // Warped first, then moved.
+        renderer.transform_begin(&mut doc, warp, None, None).unwrap();
+        let snap = renderer.transform_switch_mode(TransformMode::Affine).unwrap();
+        renderer.transform_update(moved_by(&snap, 100.0)).unwrap();
+        assert!(renderer.transform_commit(&mut doc, None).unwrap().modified);
+        assert_eq!(all(&doc), [255, 255, 0, 0], "a move after {warp:?}");
+        doc.undo();
+        assert_eq!(all(&doc), before);
+    }
+}

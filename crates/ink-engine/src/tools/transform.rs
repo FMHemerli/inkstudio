@@ -1338,6 +1338,19 @@ pub(crate) fn resolve_transform_target_ids(
 // Active Transform Session & GPU Preview Engine
 // ============================================================================
 
+/// Copies `rect` out of a mask buffer over `src_rect`; outside of it the mask is `default_v`.
+fn crop_mask(src: &[u8], src_rect: RectI32, default_v: u8, rect: RectI32) -> Vec<u8> {
+    let mut out = vec![default_v; rect.width as usize * rect.height as usize];
+    let both = src_rect.intersect(rect);
+    let (sw, w, len) = (src_rect.width as usize, rect.width as usize, both.width as usize);
+    for y in both.y..both.bottom() {
+        let from = (y - src_rect.y) as usize * sw + (both.x - src_rect.x) as usize;
+        let to = (y - rect.y) as usize * w + (both.x - rect.x) as usize;
+        out[to..to + len].copy_from_slice(&src[from..from + len]);
+    }
+    out
+}
+
 struct MaskTransformSource {
     /// Original immutable `mask_tiles` snapshot BEFORE lifting selection / transforming.
     before_mask_tiles: HashMap<TileCoord, Arc<TileData>>,
@@ -2355,16 +2368,18 @@ impl GpuTransformEngine {
                 let new_mask_bounds = self
                     .compute_mask_deformed_bounds(ms)
                     .intersect(self.allowed_output_bounds_for_rect(ms.mask_bounds));
-                let eff_mb = if new_mask_bounds.is_empty() {
-                    new_bounds
+                let is_warp = !matches!(self.mode, TransformMode::Affine | TransformMode::Perspective);
+                let (eff_mb, baked_mb) = if is_warp && !self.from_selection {
+                    // The mask around the warped area has to survive the next mode too.
+                    self.warp_whole_mask(ms, new_mask_bounds)
                 } else {
-                    new_mask_bounds
+                    let eff_mb = if new_mask_bounds.is_empty() { new_bounds } else { new_mask_bounds };
+                    (eff_mb, self.bake_mask_u8(ms, eff_mb).0)
                 };
-                let (baked_mb, _) = self.bake_mask_u8(ms, eff_mb);
-                let (baked_in_b, _) = if eff_mb == new_bounds {
-                    (baked_mb.clone(), Vec::new())
+                let baked_in_b = if eff_mb == new_bounds {
+                    baked_mb.clone()
                 } else {
-                    self.bake_mask_u8(ms, new_bounds)
+                    crop_mask(&baked_mb, eff_mb, ms.mask_default_value, new_bounds)
                 };
                 let baked_sel = ms
                     .lift_sel
@@ -3420,9 +3435,46 @@ impl GpuTransformEngine {
         }
     }
 
+    /// The whole mask after a Mesh/Cage/Puppet warp: `source_bounds` is vacated, the warped pixels
+    /// land in `out_rect`, and everything around them stays as it is in `src_mask`.
+    fn warp_whole_mask(&self, ms: &MaskTransformSource, out_rect: RectI32) -> (RectI32, Vec<u8>) {
+        let whole = ms.mask_bounds.union(out_rect);
+        let (w, default_v) = (whole.width as usize, ms.mask_default_value);
+        let mut out = vec![default_v; w * whole.height as usize];
+        let start = |r: RectI32, y: i32| (y - whole.y) as usize * w + (r.x - whole.x) as usize;
+
+        let mb = ms.mask_bounds;
+        for (y, row) in (mb.y..mb.bottom()).zip(ms.src_mask.chunks_exact(mb.width.max(1) as usize)) {
+            out[start(mb, y)..][..row.len()].copy_from_slice(row);
+        }
+        let vacated = self.source_bounds.intersect(whole);
+        for y in vacated.y..vacated.bottom() {
+            out[start(vacated, y)..][..vacated.width as usize].fill(default_v);
+        }
+        if !out_rect.is_empty() {
+            let (warped, covered) = self.bake_mask_u8(ms, out_rect);
+            let ow = out_rect.width as usize;
+            for (i, y) in (out_rect.y..out_rect.bottom()).enumerate() {
+                let o = start(out_rect, y);
+                for x in 0..ow {
+                    if covered.get(i * ow + x).is_none_or(|&c| c > 0) {
+                        out[o + x] = warped[i * ow + x];
+                    }
+                }
+            }
+        }
+        (whole, out)
+    }
+
     /// The active transform for the lines of vector layers, and whether it moves only the selection.
     pub(crate) fn point_map(&self) -> Option<(PointMap, bool)> {
-        self.active.then(|| (PointMap::new(self.snapshot(), self.puppet_rest_verts.clone()), self.from_selection))
+        self.active.then(|| {
+            let mut shot = self.snapshot();
+            // A mask that moves alone leaves the lines where they are.
+            shot.target_layer_ids =
+                self.layers.iter().filter(|l| l.transform_raster).map(|l| l.layer_id.clone()).collect();
+            (PointMap::new(shot, self.puppet_rest_verts.clone()), self.from_selection)
+        })
     }
 
     /// Commits high-quality Lanczos-3 baked tiles across all transformed layers (and linked/targeted
@@ -3465,10 +3517,13 @@ impl GpuTransformEngine {
                 let m_out = self
                     .compute_mask_deformed_bounds(ms)
                     .intersect(self.allowed_output_bounds_for_rect(ms.mask_bounds));
-                let (m_buf, m_cov) = if m_out.is_empty() {
-                    (Vec::new(), Vec::new())
+                let is_warp = !matches!(self.mode, TransformMode::Affine | TransformMode::Perspective);
+                let (m_out, m_buf) = if is_warp && !self.from_selection {
+                    self.warp_whole_mask(ms, m_out)
+                } else if m_out.is_empty() {
+                    (m_out, Vec::new())
                 } else {
-                    self.bake_mask_u8(ms, m_out)
+                    (m_out, self.bake_mask_u8(ms, m_out).0)
                 };
                 let lift_sel_baked = if self.from_selection {
                     ms.lift_sel
@@ -3478,7 +3533,7 @@ impl GpuTransformEngine {
                 } else {
                     None
                 };
-                (m_out, m_buf, m_cov, lift_sel_baked)
+                (m_out, m_buf, lift_sel_baked)
             });
 
             let Some(layer) = doc.layer_mut(&ls.layer_id) else {
@@ -3530,7 +3585,7 @@ impl GpuTransformEngine {
                 }
             }
 
-            if let (Some(ms), Some((m_out, m_buf, m_cov, lift_sel_baked))) =
+            if let (Some(ms), Some((m_out, m_buf, lift_sel_baked))) =
                 (ls.mask, baked_mask_job)
             {
                 dirty_union = dirty_union
@@ -3553,28 +3608,10 @@ impl GpuTransformEngine {
                         }
                         let _ = layer.grid.write_mask8_rect(&dst, m_out, scratch);
                     }
-                } else if matches!(self.mode, TransformMode::Affine | TransformMode::Perspective) {
+                } else {
                     layer.grid.clear_mask_tiles();
                     if !m_out.is_empty() {
                         let _ = layer.grid.write_mask8_rect(&m_buf, m_out, scratch);
-                    }
-                } else {
-                    // Mesh / Cage / Puppet: vacate old `source_bounds` in mask, then write covered deformed pixels
-                    let clear_buf = vec![
-                        ms.mask_default_value;
-                        (self.source_bounds.width as usize) * (self.source_bounds.height as usize)
-                    ];
-                    let _ = layer
-                        .grid
-                        .write_mask8_rect(&clear_buf, self.source_bounds, scratch);
-                    if !m_out.is_empty() {
-                        let mut dst = layer.grid.read_mask8_rect(m_out, scratch)?;
-                        for i in 0..dst.len() {
-                            if m_cov.get(i).copied().unwrap_or(255) > 0 {
-                                dst[i] = m_buf[i];
-                            }
-                        }
-                        let _ = layer.grid.write_mask8_rect(&dst, m_out, scratch);
                     }
                 }
 

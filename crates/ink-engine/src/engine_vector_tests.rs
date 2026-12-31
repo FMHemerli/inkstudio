@@ -426,3 +426,54 @@ fn a_transform_moves_the_lines() {
 fn a_transform_moves_the_lines_on_the_cpu() {
     transformed(true);
 }
+
+/// Moves only the unlinked mask of the layer: the lines and pixels stay.
+fn mask_transformed(cpu: bool) {
+    let Some(_gpu) = gpu_turn(cpu) else { return };
+    use crate::tools::{TransformMode, TransformUpdatePayload};
+    let Some(mut rig) = Rig::new(true, cpu) else { return };
+    rig.brush(&plain());
+    rig.draw(150.0, 40.0);
+    {
+        let docs = rig.handle.documents();
+        let mut mgr = docs.write();
+        let doc = mgr.get_document_mut(DOC).unwrap();
+        doc.add_layer_mask(LAYER, 255, false).unwrap();
+        let layer = doc.layer_mut(LAYER).unwrap();
+        layer.meta.mask_linked = Some(false);
+        layer.grid.write_mask8_rect(&vec![0u8; 40 * 40], RectI32::new(300, 300, 40, 40), None).unwrap();
+    }
+    let (lines, drawn) = (rig.lines(), rig.pixels());
+    let ids = Some(vec![LAYER.to_string()]);
+    let shot = rig.handle.transform_begin_full(TransformMode::Affine, ids, true, true).unwrap();
+    assert_eq!(shot.target_layer_ids, [LAYER]);
+    let mut affine = shot.affine;
+    affine.x += 100.0;
+    let payload = TransformUpdatePayload {
+        mode: TransformMode::Affine,
+        affine: Some(affine),
+        corners: None,
+        mesh: None,
+        puppet_pins: None,
+        cage: None,
+    };
+    rig.handle.transform_update(payload).unwrap();
+    assert!(rig.handle.transform_commit().unwrap().modified);
+    assert!(rig.lines() == lines, "the lines moved with a mask that is not linked to them");
+    assert!(rig.pixels() == drawn);
+    let docs = rig.handle.documents();
+    let mgr = docs.read();
+    let grid = &mgr.get_document(DOC).unwrap().layer(LAYER).unwrap().grid;
+    let mask = |x: i32| grid.read_mask8_rect(RectI32::new(x, 320, 1, 1), None).unwrap()[0];
+    assert_eq!((mask(320), mask(420)), (255, 0));
+}
+
+#[test]
+fn moving_an_unlinked_mask_leaves_the_lines() {
+    mask_transformed(false);
+}
+
+#[test]
+fn moving_an_unlinked_mask_leaves_the_lines_on_the_cpu() {
+    mask_transformed(true);
+}

@@ -1404,8 +1404,8 @@ export function useShapeAndFillTools({
         liquifyChainRef.current = liquifyChainRef.current
           .then(() => nativeLiquifyBegin(isMulti, targetIds, targetMask))
           .catch((err) => {
-            if (!isCpuCompatibilityModeError(err)) return;
-            // The canvas runs on the CPU renderer: say so instead of silently doing nothing.
+            // Without a session the next step would start one on the pixels of the active layer,
+            // also when its mask was meant.
             liquifyBlockedRef.current = true;
             isLiquifyingRef.current = false;
             liquifyPendingStepRef.current = null;
@@ -1413,7 +1413,12 @@ export function useShapeAndFillTools({
               cancelAnimationFrame(liquifyRafIdRef.current);
               liquifyRafIdRef.current = null;
             }
-            showToast?.(liquifyNeedsGpuMessage());
+            if (isCpuCompatibilityModeError(err)) {
+              // The canvas runs on the CPU renderer: say so instead of silently doing nothing.
+              showToast?.(liquifyNeedsGpuMessage());
+            } else {
+              console.warn('[Liquify] nativeLiquifyBegin failed:', err);
+            }
           });
 
         const mode = liquifySettings.mode;

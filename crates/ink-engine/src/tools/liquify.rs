@@ -2828,7 +2828,8 @@ fn collect_folder_liquify_descendants(
                     warp_mask,
                     child.grid.mask_default_value,
                 );
-            } else if child.grid.has_mask
+            } else if !child.meta.layer_type.has_tiles()
+                && child.grid.has_mask
                 && child.meta.mask_linked.unwrap_or(true)
                 && !child.grid.mask_tiles.is_empty()
             {
@@ -2845,7 +2846,8 @@ fn collect_folder_liquify_descendants(
 }
 
 /// Resolves `(layer_id, warp_raster, warp_mask, mask_default)` specs for a Liquify session,
-/// honoring folder-group descendant & linked-mask inheritance.
+/// honoring folder-group descendant & linked-mask inheritance. A linked mask follows its layer, so
+/// vector layers whose lines cannot be warped keep their mask unless it is edited directly.
 pub(crate) fn resolve_liquify_targets(
     doc: &Document,
     multi_layer: bool,
@@ -2930,7 +2932,8 @@ pub(crate) fn resolve_liquify_targets(
                     warp_mask,
                     l.grid.mask_default_value,
                 );
-            } else if l.grid.has_mask
+            } else if !l.meta.layer_type.has_tiles()
+                && l.grid.has_mask
                 && l.meta.mask_linked.unwrap_or(true)
                 && !l.grid.mask_tiles.is_empty()
             {
@@ -2962,7 +2965,8 @@ pub(crate) fn resolve_liquify_targets(
                     warp_mask,
                     l.grid.mask_default_value,
                 );
-            } else if l.grid.has_mask
+            } else if !l.meta.layer_type.has_tiles()
+                && l.grid.has_mask
                 && l.meta.mask_linked.unwrap_or(true)
                 && !l.grid.mask_tiles.is_empty()
             {
@@ -3089,5 +3093,27 @@ mod folder_mask_liquify_tests {
         let multi_specs = resolve_liquify_targets(&doc, true, None, false).unwrap();
         assert!(multi_specs.iter().any(|(id, r, m, _)| id == "folder-1" && !r && *m));
         assert!(multi_specs.iter().any(|(id, r, m, _)| id == "adj-1" && !r && *m));
+    }
+
+    #[test]
+    fn a_vector_layer_with_lines_keeps_its_linked_mask() {
+        let mut doc = make_doc_with_masked_folder(true);
+        let child = doc.layers.iter_mut().find(|l| l.meta.id == "child-1").unwrap();
+        child.meta.layer_type = LayerType::Vector;
+        child.meta.vector_strokes = Some(serde_json::json!([]));
+        child.meta.has_mask = true;
+        child.meta.mask_linked = Some(true);
+        child.grid.init_mask(255);
+        child.grid.write_mask8_rect(&[0u8; 64], RectI32::new(0, 0, 8, 8), None).unwrap();
+
+        let ids = |id: &str| [id.to_string()];
+        let has_child = |specs: &[(LayerId, bool, bool, u8)]| specs.iter().any(|s| s.0 == "child-1");
+        assert!(!has_child(&resolve_liquify_targets(&doc, false, None, false).unwrap()));
+        assert!(!has_child(&resolve_liquify_targets(&doc, true, None, false).unwrap()));
+        assert!(!has_child(&resolve_liquify_targets(&doc, false, Some(&ids("folder-1")), true).unwrap()));
+        assert!(resolve_liquify_targets(&doc, false, Some(&ids("child-1")), false).is_err());
+        // Its mask can still be warped on purpose.
+        let own = resolve_liquify_targets(&doc, false, Some(&ids("child-1")), true).unwrap();
+        assert_eq!(own, vec![("child-1".to_string(), false, true, 255)]);
     }
 }

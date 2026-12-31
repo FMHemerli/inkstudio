@@ -14,7 +14,7 @@ import { useDrawingHistory } from '../../hooks/drawing/useDrawingHistory';
 import { useAppMenuSections } from '../../hooks/useAppMenuSections';
 import { RightSidebar } from '../../components/RightSidebar';
 import { getCursorStyle, isToolDisabledOnActiveTarget } from '../../components/canvasArea/types';
-import { DEFAULT_COMMANDS, ShortcutManager } from '../shortcutManager';
+import { adaptShortcutTextForPlatform, DEFAULT_COMMANDS, ShortcutManager } from '../shortcutManager';
 import { documentStoreActions, useDocumentStore, useUiStore } from '../../stores';
 import { multiplayerService } from '../../services/multiplayerService';
 
@@ -696,7 +696,7 @@ describe('Layer Mask Clear & Delete targeting', () => {
 
     const layerMenu = sections.find((s) => s.id === 'layer');
     const layerDelete = layerMenu?.items.find((i) => i.id === 'layer-delete');
-    expect(layerDelete?.label).toBe('Delete Layer');
+    expect(layerDelete?.label).toBe('Delete Layer Mask');
     expect(layerDelete?.disabled).toBe(false);
 
     act(() => {
@@ -1163,7 +1163,7 @@ describe('Layer Mask Clear & Delete targeting', () => {
       expect(applyIdx).toBeGreaterThanOrEqual(0);
       expect(deleteIdx).toBe(applyIdx + 1);
       expect(maskSub[applyIdx].label).toBe('Apply Layer Mask');
-      expect(maskSub[applyIdx].shortcut).toBe('Ctrl+Alt+M');
+      expect(maskSub[applyIdx].shortcut).toBe(adaptShortcutTextForPlatform('Ctrl+Alt+M'));
       expect(maskSub[applyIdx].disabled).toBe(false);
 
       act(() => {

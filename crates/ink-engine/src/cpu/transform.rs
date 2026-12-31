@@ -1247,24 +1247,40 @@ impl CpuTransformSession {
                 let mbounds = ms.deformed;
                 let mcoords: Vec<TileCoord> = tiles_of(mbounds).collect();
                 let default_v = ms.default_v;
-                let new_msrc: HashMap<TileCoord, Arc<TileData>> = mcoords
-                    .par_iter()
-                    .filter_map(|&c| {
-                        let px = self.bake_mask_tile(ms, c, map, false, scratch);
-                        px.iter().any(|&v| v != default_v).then(|| {
-                            (
-                                c,
-                                Arc::new(TileData::from_raw_auto_compact(
-                                    TileFormat::Grayscale8Bit,
-                                    TileKind::Mask,
-                                    px,
-                                )),
-                            )
+                // The mask and the coverage of its selection move separately, so the commit blends
+                // them only once.
+                let rebaked = |tiles: &HashMap<TileCoord, Arc<TileData>>, bounds: RectI32, default_v: u8| {
+                    let part = CpuMaskSource {
+                        before: HashMap::new(),
+                        source: tiles.clone(),
+                        remainder: HashMap::new(),
+                        lift_sel: HashMap::new(),
+                        default_v,
+                        bounds,
+                        deformed: mbounds,
+                    };
+                    mcoords
+                        .par_iter()
+                        .filter_map(|&c| {
+                            let px = self.bake_mask_tile(&part, c, map, false, scratch);
+                            px.iter().any(|&v| v != default_v).then(|| {
+                                (
+                                    c,
+                                    Arc::new(TileData::from_raw_auto_compact(
+                                        TileFormat::Grayscale8Bit,
+                                        TileKind::Mask,
+                                        px,
+                                    )),
+                                )
+                            })
                         })
-                    })
-                    .collect();
+                        .collect::<HashMap<TileCoord, Arc<TileData>>>()
+                };
+                let new_msrc = rebaked(&ms.source, ms.bounds, default_v);
+                let new_sel = rebaked(&ms.lift_sel, self.source_bounds, 0);
                 if let Some(ref mut ms_mut) = self.layers[li].mask {
                     ms_mut.source = new_msrc;
+                    ms_mut.lift_sel = new_sel;
                     if !mbounds.is_empty() {
                         ms_mut.bounds = mbounds;
                     }
@@ -1431,7 +1447,10 @@ impl CpuTransformSession {
 
     /// The transform for the lines of vector layers, and whether it moves only the selection.
     pub(crate) fn point_map(&self) -> (crate::tools::transform::PointMap, bool) {
-        (crate::tools::transform::PointMap::new(self.snapshot(), Vec::new()), self.from_selection)
+        let mut shot = self.snapshot();
+        // A mask that moves alone leaves the lines where they are.
+        shot.target_layer_ids = self.layers.iter().filter(|l| l.transform_raster).map(|l| l.layer_id.clone()).collect();
+        (crate::tools::transform::PointMap::new(shot, Vec::new()), self.from_selection)
     }
 
     pub fn snapshot(&self) -> TransformSessionSnapshot {
@@ -2095,5 +2114,42 @@ mod tests {
         assert_eq!(mask_px(doc, &lid, 225, 200), 0, "unlinked mask inside selection must stay fixed");
         assert_eq!(mask_px(doc, &lid, 345, 200), 255);
         assert_px(doc, &lid, 330, 195, RED);
+    }
+
+    #[test]
+    fn a_mode_switch_takes_the_selected_part_of_the_mask_along() {
+        let (mut mgr, lid) = make_doc(512, 512);
+        let doc = mgr.get_document_mut("tr").unwrap();
+        paint_quadrants(doc, &lid);
+        doc.add_layer_mask(&lid, 255, false).unwrap();
+        let grid = &mut doc.layer_mut(&lid).unwrap().grid;
+        grid.write_mask8_rect(&vec![0u8; 30 * 20], RectI32::new(210, 190, 30, 20), None).unwrap();
+        grid.write_mask8_rect(&vec![0u8; 30 * 20], RectI32::new(280, 190, 30, 20), None).unwrap();
+        let mut sel = SparseSelectionMask::new_empty(512, 512);
+        sel.combine_rect(RectI32::new(200, 180, 60, 40), &vec![255u8; 60 * 40], SelectionCombineMode::Replace);
+        doc.selection = Some(sel);
+
+        let ids = [lid.clone()];
+        let mut s = CpuTransformSession::begin_full(doc, TransformMode::Affine, Some(&ids), false, false, None).unwrap();
+        let mut a = s.snapshot().affine;
+        a.x += 120.0;
+        s.update(affine_payload(a)).unwrap();
+        let mut corners = s.switch_mode(doc, None, TransformMode::Perspective).unwrap().corners;
+        corners.iter_mut().for_each(|c| c.y += 100.0);
+        s.update(TransformUpdatePayload {
+            mode: TransformMode::Perspective,
+            affine: None,
+            corners: Some(corners),
+            mesh: None,
+            puppet_pins: None,
+            cage: None,
+        })
+        .unwrap();
+        s.commit(doc, None).unwrap();
+
+        assert_eq!(mask_px(doc, &lid, 225, 200), 255, "the old place is vacated");
+        assert_eq!(mask_px(doc, &lid, 345, 300), 0, "the selected part follows both moves");
+        assert_eq!(mask_px(doc, &lid, 325, 285), 255, "the rest of the moved area is revealed");
+        assert_eq!(mask_px(doc, &lid, 295, 200), 0, "the mask outside the selection is untouched");
     }
 }

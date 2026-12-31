@@ -20,6 +20,8 @@ const {
   nativeRetouchCommitMock,
   nativeRasterizeBezierMock,
   nativeEditVectorLayerMock,
+  nativeLiquifyBeginMock,
+  nativeLiquifyStepMock,
 } = vi.hoisted(() => ({
   nativeFloodFillDocMock: vi.fn(),
   nativeEncloseFillDocMock: vi.fn(),
@@ -34,6 +36,8 @@ const {
   nativeRetouchCommitMock: vi.fn(),
   nativeRasterizeBezierMock: vi.fn(),
   nativeEditVectorLayerMock: vi.fn(),
+  nativeLiquifyBeginMock: vi.fn(),
+  nativeLiquifyStepMock: vi.fn(async () => null),
 }));
 
 vi.mock('../../../utils/nativeEngineBridge', async (importOriginal) => {
@@ -53,6 +57,8 @@ vi.mock('../../../utils/nativeEngineBridge', async (importOriginal) => {
     nativeRetouchCommit: nativeRetouchCommitMock,
     nativeRasterizeBezier: nativeRasterizeBezierMock,
     nativeEditVectorLayer: nativeEditVectorLayerMock,
+    nativeLiquifyBegin: nativeLiquifyBeginMock,
+    nativeLiquifyStepGpu: nativeLiquifyStepMock,
     nativeClearToolPreview: vi.fn(async () => {}),
   };
 });
@@ -448,5 +454,31 @@ describe('Layer Mask routing (Fill, Gradient, Shape, Bézier) and hard block (Re
     );
     expect(disToast).toHaveBeenCalledWith('Layer mask is disabled');
     expect(nativeRasterizeBezierMock).not.toHaveBeenCalled();
+  });
+
+  it('never warps the layer when Liquify could not start on its mask', async () => {
+    vi.stubGlobal('requestAnimationFrame', vi.fn(() => 1));
+    vi.stubGlobal('cancelAnimationFrame', vi.fn());
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    useToolStore.setState((s) => ({
+      tool: 'liquify',
+      liquifySettings: { ...s.liquifySettings, mode: 'expand' },
+    }));
+    const press = async () => {
+      resetHooks();
+      nativeLiquifyStepMock.mockClear();
+      renderShapeFill().handleShapeFillPointerDown(ev(50, 50, 'pointerdown'), { x: 50, y: 50 });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+
+    nativeLiquifyBeginMock.mockResolvedValue(['art']);
+    await press();
+    expect(nativeLiquifyBeginMock).toHaveBeenCalledWith(false, ['art'], true);
+    expect(nativeLiquifyStepMock).toHaveBeenCalledTimes(1);
+
+    nativeLiquifyBeginMock.mockRejectedValue('No editable layer mask available for Liquify');
+    await press();
+    expect(nativeLiquifyStepMock).not.toHaveBeenCalled();
+    vi.mocked(console.warn).mockRestore();
   });
 });

@@ -1316,7 +1316,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
           { id: 'layer-div-delete', label: '', divider: true },
           {
             id: 'layer-delete',
-            label: t('Delete Layer'),
+            label: isMaskTargetActive ? t('Delete Layer Mask') : t('Delete Layer'),
             shortcut: sc('layer.delete'),
             danger: true,
             disabled: isMaskTargetActive
