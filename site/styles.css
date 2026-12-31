@@ -384,6 +384,21 @@ main {
   max-width: 860px;
 }
 
+.artist + .artist {
+  margin-top: clamp(48px, 6vw, 80px);
+}
+
+.artist-pair {
+  max-width: none;
+}
+
+/* Column widths follow the pictures' proportions (10:7 and 3:2), so both come out equally tall */
+.artist-art {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4286fr) minmax(0, 1.5fr);
+  gap: clamp(12px, 1.6vw, 24px);
+}
+
 .artist h3 {
   margin-top: 20px;
 }
@@ -834,6 +849,10 @@ main {
 }
 
 @media (max-width: 720px) {
+  .artist-art {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
   body {
     font-size: 17px;
   }
