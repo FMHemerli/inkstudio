@@ -23,8 +23,9 @@ use super::shaders::{
     build_blit_normal_shader_wgsl, build_blit_shader_wgsl, build_layer_tile_normal_shader_wgsl,
     build_layer_tile_shader_wgsl, build_live_stroke_merge_wgsl, FRAME_POLY_SHADER_WGSL,
     IMPASTO_HEIGHT_PROJECT_WGSL, IMPASTO_LIGHTING_WGSL, LAYER_STYLES_COMPOSITE_WGSL,
-    LIVE_DAB_VIEWPORT_WGSL, SEPARABLE_ALPHA_BLUR_WGSL, SPARSE_MASK_PROJECT_WGSL,
-    sparse_stroke_project_wgsl, STROKE_SDF_HORIZ_WGSL, STROKE_SDF_VERT_WGSL, VIEWPORT_PRESENT_WGSL,
+    LIVE_DAB_VIEWPORT_WGSL, LIVE_MASK_MERGE_WGSL, SEPARABLE_ALPHA_BLUR_WGSL,
+    SPARSE_MASK_PROJECT_WGSL, sparse_stroke_project_wgsl, STROKE_SDF_HORIZ_WGSL,
+    STROKE_SDF_VERT_WGSL, VIEWPORT_PRESENT_WGSL,
 };
 use super::stack_cache::{
     calculate_doc_bounds_of_css_rect, calculate_visible_doc_bounds, doc_bounds_to_scissor,
@@ -299,6 +300,18 @@ struct PendingStrokeCommit {
 fn live_fused_enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| std::env::var("INK_LIVE_FUSED").map_or(true, |v| v.trim() != "0"))
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+struct LiveMaskMergeUniforms {
+    viewport_size_phys: [f32; 2],
+    brush_opacity: f32,
+    sel_scale: f32,
+    mask_default_f: f32,
+    has_doc_mask: u32,
+    _pad0: u32,
+    _pad1: u32,
 }
 
 #[repr(C)]
@@ -971,6 +984,8 @@ pub(crate) struct CompositorPipelines {
 
     live_merge_bgl: wgpu::BindGroupLayout,
     live_stroke_merge: OnceLock<wgpu::RenderPipeline>,
+    live_mask_merge_bgl: wgpu::BindGroupLayout,
+    live_mask_merge: OnceLock<wgpu::RenderPipeline>,
     /// Group-1 layout of the fused live-stroke pass (uniform + below + above slices).
     live_fused_bgl: wgpu::BindGroupLayout,
     live_stroke_fused: OnceLock<wgpu::RenderPipeline>,
@@ -1130,6 +1145,21 @@ impl CompositorPipelines {
                 tex_2d_entry(7, false),
             ],
         });
+        let live_mask_merge_bgl =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("ink-comp-live-mask-merge-bgl"),
+                entries: &[
+                    dyn_uniform_entry(
+                        0,
+                        wgpu::ShaderStages::FRAGMENT,
+                        std::mem::size_of::<LiveMaskMergeUniforms>(),
+                    ),
+                    tex_2d_entry(1, true),
+                    tex_2d_entry(2, false),
+                    tex_2d_entry(3, false),
+                    sampler_entry(4),
+                ],
+            });
         let live_fused_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("ink-comp-live-fused-bgl"),
             entries: &[
@@ -1368,6 +1398,8 @@ impl CompositorPipelines {
             sparse_mask_project: OnceLock::new(),
             live_merge_bgl,
             live_stroke_merge: OnceLock::new(),
+            live_mask_merge_bgl,
+            live_mask_merge: OnceLock::new(),
             live_fused_bgl,
             live_stroke_fused: OnceLock::new(),
             impasto_proj_bgl,
@@ -2009,6 +2041,29 @@ impl CompositorPipelines {
         })
     }
 
+    fn get_live_mask_merge(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
+        self.live_mask_merge.get_or_init(|| {
+            let _stall = crate::shader_stall::compiling("live_mask_merge");
+            let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("ink-comp-live-mask-merge-shader"),
+                source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(LIVE_MASK_MERGE_WGSL)),
+            });
+            let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("ink-comp-live-mask-merge-pl"),
+                bind_group_layouts: &[Some(&self.live_mask_merge_bgl)],
+                immediate_size: 0,
+            });
+            make_fullscreen_pipeline(
+                device,
+                "ink-comp-live-mask-merge",
+                &pl,
+                &shader,
+                wgpu::TextureFormat::R8Unorm,
+                Some(wgpu::BlendState::REPLACE),
+            )
+        })
+    }
+
     /// Live-stroke merge that also composites below/above slices and writes FinalScene in
     /// one full-screen draw (replaces merge -> ActiveUnit, below copy, unit blit, above blit).
     fn get_live_stroke_fused(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
@@ -2417,6 +2472,7 @@ impl<'a> InStackOverlayState<'a> {
                 l.meta.tone_enabled.unwrap_or(false)
                     || l.meta.layer_color_enabled.unwrap_or(false)
                     || resolve_expression_params(l, color_mode).0 != 0
+                    || layer_has_active_mask(l)
             })
         };
         if tf.session_layer_ids().any(has_effects) {
@@ -2427,7 +2483,7 @@ impl<'a> InStackOverlayState<'a> {
 
 #[derive(Debug, Default)]
 struct LiveStrokeSession {
-    active_key: Option<(String, String, u64, u64)>, // (doc_id, layer_id, camera_sig, layer_version)
+    active_key: Option<(String, String, u64, u64, u64)>, // (doc_id, layer_id, camera_sig, layer_version, mask_version)
     has_live_dabs: bool,
     is_eraser: bool,
     last_predicted_scissor: Option<ScissorRect>,
@@ -3280,7 +3336,7 @@ impl WgpuCompositor {
     /// the same document, layer and camera; anything else falls back to a full composite.
     pub fn note_committed_stroke(&mut self, doc_id: &str, layer_id: &str, doc_rect: DocBounds) {
         self.pending_stroke_commit = match self.live_stroke.active_key.as_ref() {
-            Some((d, l, cam, _)) if d == doc_id && l == layer_id && !doc_rect.is_empty() => {
+            Some((d, l, cam, _, _)) if d == doc_id && l == layer_id && !doc_rect.is_empty() => {
                 Some(PendingStrokeCommit {
                     doc_id: doc_id.to_string(),
                     layer_id: layer_id.to_string(),
@@ -4006,11 +4062,17 @@ impl WgpuCompositor {
 
             // Pre-evaluate live-stroke init & dirty scissor so zero-change live-stroke frames
             // (e.g. stabilizer hold with no sealed segments & no predicted dabs) skip ALL work!
+            let is_gpu_mask_stroke = gpu_stroke_overlay
+                .as_ref()
+                .is_some_and(|ov| ov.brush_engine.is_active() && ov.is_mask_stroke);
             let active_layer_opt = doc
                 .active_layer_id
                 .as_deref()
                 .and_then(|id| doc.layers.iter().find(|l| l.meta.id == id))
-                .filter(|l| l.meta.layer_type.has_tiles());
+                .filter(|l| {
+                    l.meta.layer_type.has_tiles()
+                        || (is_gpu_mask_stroke && layer_has_active_mask(l))
+                });
 
             let mut precomputed_gpu_update_scissor: Option<ScissorRect> = None;
             let mut precomputed_pred_scissor: Option<ScissorRect> = None;
@@ -4026,10 +4088,11 @@ impl WgpuCompositor {
                         active_layer.meta.id.as_str(),
                         view.camera_sig,
                         active_layer.grid.layer_version,
+                        active_layer.grid.mask_version,
                     );
                     let needs_init = match self.live_stroke.active_key.as_ref() {
-                        Some((d, l, cs, lv)) => {
-                            (d.as_str(), l.as_str(), *cs, *lv) != desired_key
+                        Some((d, l, cs, lv, mv)) => {
+                            (d.as_str(), l.as_str(), *cs, *lv, *mv) != desired_key
                         }
                         None => true,
                     };
@@ -4099,6 +4162,7 @@ impl WgpuCompositor {
                         precomputed_pred_scissor = clamped_pred;
 
                         lazy_live_init = needs_init
+                            && active_layer.meta.layer_type.has_tiles()
                             && !eval.below_dirty
                             && !eval.above_dirty
                             && !remote_drafts_active
@@ -4246,6 +4310,9 @@ impl WgpuCompositor {
                 false,
                 &view,
                 &posed_views,
+                liquify_engine,
+                None,
+                None,
             );
             crate::gpu_timing::end(encoder, "prep: tile uploads + LOD");
             self.arenas.scratch_needed_layers = needed_layers;
@@ -4284,6 +4351,7 @@ impl WgpuCompositor {
                         view: &view,
                         posed_views: &posed_views,
                         live_stroke_layer_id: None,
+                        live_mask_layer_id: None,
                         allow_style_cache: true,
                         liquify_engine: None,
                         in_stack_overlays: None,
@@ -4337,6 +4405,7 @@ impl WgpuCompositor {
                         view: &view,
                         posed_views: &posed_views,
                         live_stroke_layer_id: None,
+                        live_mask_layer_id: None,
                         allow_style_cache: true,
                         liquify_engine: None,
                         in_stack_overlays: None,
@@ -4400,24 +4469,128 @@ impl WgpuCompositor {
 
             // Step 3: Live WYSIWYG stroke update + tight dirty-rect scissor computation
             let mut use_live_layer_id: Option<&str> = None;
+            let mut use_live_mask_layer_id: Option<&str> = None;
             let mut composite_scissor = full_scissor;
             let mut live_fused_done = false;
 
             if is_live_stroke {
                 if let Some(active_layer) = active_layer_opt {
-                    self.targets.ensure_active_base(device);
-                    self.targets.ensure_live_stroke(device);
-                    self.targets.ensure_active_unit(device);
                     let active_has_styles =
                         parse_layer_styles(active_layer.meta.styles.as_ref()).has_active();
-
                     let desired_key = (
                         doc.id.clone(),
                         active_layer.meta.id.clone(),
                         view.camera_sig,
                         active_layer.grid.layer_version,
+                        active_layer.grid.mask_version,
                     );
                     let needs_init = self.live_stroke.active_key.as_ref() != Some(&desired_key);
+
+                    if !active_layer.meta.layer_type.has_tiles() {
+                        // Live WYSIWYG mask stroke on a non-tile layer (Folder, FrameFolder,
+                        // Adjustment): project sparse stroke tiles + predicted dabs into
+                        // `LiveStroke` and merge with clean `doc_mask_cache` into `live_mask_surface`.
+                        if let Some(overlay) = gpu_stroke_overlay
+                            .as_mut()
+                            .filter(|ov| ov.brush_engine.is_active() && ov.is_mask_stroke)
+                        {
+                            self.targets.ensure_live_stroke(device);
+                            self.targets.ensure_live_mask(device);
+                            let live_mask_scissor = if needs_init {
+                                full_scissor
+                            } else {
+                                precomputed_gpu_update_scissor
+                                    .unwrap_or(full_scissor)
+                                    .clamp(view.viewport_w, view.viewport_h)
+                            };
+                            self.live_stroke.last_predicted_scissor = precomputed_pred_scissor;
+
+                            clear_surface(
+                                &self.pipelines,
+                                &self.targets,
+                                encoder,
+                                SurfaceId::LiveStroke,
+                                live_mask_scissor,
+                            );
+
+                            let use_nearest_stroke = layer_uses_nearest(active_layer, &view);
+                            let (stroke_atlas_id, stroke_atlas_views, stroke_tile_map) =
+                                overlay.brush_engine.active_stroke_atlas_with_id();
+                            project_sparse_stroke_tiles_into_surface(
+                                device,
+                                queue,
+                                &self.pipelines,
+                                &mut self.arenas,
+                                &self.targets,
+                                Some(&mut self.bg_cache),
+                                encoder,
+                                stroke_atlas_id,
+                                &stroke_atlas_views,
+                                stroke_tile_map,
+                                false,
+                                use_nearest_stroke,
+                                None,
+                                &view,
+                                live_mask_scissor,
+                            );
+
+                            if !overlay.predicted_dabs.is_empty() && !live_mask_scissor.is_empty() {
+                                let pred_scissor =
+                                    precomputed_pred_scissor.unwrap_or(live_mask_scissor);
+                                if !pred_scissor.is_empty() {
+                                    overlay.brush_engine.render_predicted_dabs_into_viewport(
+                                        device,
+                                        queue,
+                                        encoder,
+                                        &get_surface(&self.targets, SurfaceId::LiveStroke).view,
+                                        overlay.predicted_dabs,
+                                        [view.viewport_w as f32, view.viewport_h as f32],
+                                        [view.camera.pan_x, view.camera.pan_y],
+                                        view.camera.zoom,
+                                        view.rot_rad,
+                                        view.flip,
+                                        view.dpr,
+                                        [
+                                            pred_scissor.x,
+                                            pred_scissor.y,
+                                            pred_scissor.width,
+                                            pred_scissor.height,
+                                        ],
+                                    );
+                                }
+                            }
+
+                            let brush_opacity =
+                                overlay.brush_engine.active_brush().opacity.clamp(0.0, 1.0);
+                            merge_live_mask_surface(
+                                device,
+                                queue,
+                                &self.pipelines,
+                                &mut self.arenas,
+                                &self.targets,
+                                &self.doc_mask_cache,
+                                &doc.id,
+                                encoder,
+                                active_layer,
+                                brush_opacity,
+                                overlay.selection_vp_mask,
+                                &view,
+                                live_mask_scissor,
+                            );
+
+                            self.live_stroke.active_key = Some(desired_key);
+                            self.live_stroke.has_live_dabs = true;
+                            self.live_stroke.is_eraser = false;
+                            use_live_mask_layer_id = Some(active_layer.meta.id.as_str());
+                            use_live_layer_id = Some(active_layer.meta.id.as_str());
+                            if !needs_init && !eval.below_dirty && !eval.above_dirty {
+                                composite_scissor = live_mask_scissor;
+                            }
+                        }
+                    } else {
+                    self.targets.ensure_active_base(device);
+                    self.targets.ensure_live_stroke(device);
+                    self.targets.ensure_active_unit(device);
 
                     if needs_init && lazy_live_init {
                         self.live_stroke.reset_base_cells(view.viewport_w, view.viewport_h, false);
@@ -4460,6 +4633,7 @@ impl WgpuCompositor {
                                 view: &view,
                                 posed_views: &posed_views,
                                 live_stroke_layer_id: None,
+                                live_mask_layer_id: None,
                                 allow_style_cache: false,
                                 liquify_engine: None,
                                 in_stack_overlays: None,
@@ -4615,6 +4789,7 @@ impl WgpuCompositor {
                                 view: &view,
                                 posed_views: &posed_views,
                                 live_stroke_layer_id: None,
+                                live_mask_layer_id: None,
                                 allow_style_cache: false,
                                 liquify_engine: None,
                                 in_stack_overlays: None,
@@ -4918,6 +5093,7 @@ impl WgpuCompositor {
                             }
                         }
                     }
+                    }
                 }
             }
 
@@ -5021,6 +5197,7 @@ impl WgpuCompositor {
                         view: &view,
                         posed_views: &posed_views,
                         live_stroke_layer_id: use_live_layer_id,
+                        live_mask_layer_id: use_live_mask_layer_id,
                         allow_style_cache: use_live_layer_id.is_none(),
                         liquify_engine: None,
                         in_stack_overlays: None,
@@ -5132,6 +5309,9 @@ impl WgpuCompositor {
                 transform_or_tool_active,
                 &view,
                 &posed_views,
+                liquify_engine,
+                in_stack_state.overlays.transform_engine.as_deref_mut(),
+                in_stack_state.overlays.tool_preview,
             );
             tile_pool.begin_frame_in_flight();
 
@@ -5164,6 +5344,7 @@ impl WgpuCompositor {
                 view: &view,
                 posed_views: &posed_views,
                 live_stroke_layer_id: None,
+                live_mask_layer_id: None,
                 allow_style_cache: !liquify_active && !transform_or_tool_active,
                 liquify_engine,
                 in_stack_overlays: Some(in_stack_state),
@@ -5259,7 +5440,7 @@ impl WgpuCompositor {
                 }
                 if !ov_state.tool_preview_drawn {
                     if let Some(tp) = ov_state.overlays.tool_preview {
-                        if tp.is_active() {
+                        if tp.is_rgba_active() {
                             tp.encode(
                                 ctx.queue,
                                 encoder,
@@ -5508,6 +5689,9 @@ impl WgpuCompositor {
                     false,
                     &view,
                     &posed_views,
+                    None,
+                    None,
+                    None,
                 );
                 tile_pool.begin_frame_in_flight();
                 clear_surface(
@@ -5536,6 +5720,7 @@ impl WgpuCompositor {
                         view: &view,
                         posed_views: &posed_views,
                         live_stroke_layer_id: None,
+                        live_mask_layer_id: None,
                         allow_style_cache: false,
                         liquify_engine: None,
                         in_stack_overlays: None,
@@ -5711,7 +5896,8 @@ impl WgpuCompositor {
     }
 
     /// Renders a single layer's GPU-accurate thumbnail (respecting expression color,
-    /// screentone, layer color tint, and layer mask) into straight `RGBA8`.
+    /// screentone, and layer color tint, without applying the layer mask since the mask
+    /// has its own dedicated thumbnail) into straight `RGBA8`.
     #[allow(clippy::too_many_arguments)]
     pub fn render_layer_thumbnail_gpu(
         &mut self,
@@ -5776,7 +5962,10 @@ impl WgpuCompositor {
             layer,
             scratch,
             false,
+            false,
             &view,
+            &view,
+            None,
         );
         tile_pool.begin_frame_in_flight();
         clear_surface(
@@ -5807,11 +5996,12 @@ impl WgpuCompositor {
                 view: &view,
                 posed_views: &posed_views,
                 live_stroke_layer_id: None,
+                live_mask_layer_id: None,
                 allow_style_cache: false,
                 liquify_engine: None,
                 in_stack_overlays: None,
                 remote_drafts: None,
-                suppress_layer_mask: false,
+                suppress_layer_mask: true,
             };
             render_raster_layer_tiles(
                 &mut ctx,
@@ -5983,9 +6173,12 @@ fn ensure_gpu_viewport_mask_projected(
     layer: &LayerNode,
     scratch: Option<&dyn ScratchBackend>,
     view: &FrameRenderView,
+    liquify_engine: Option<&crate::tools::GpuLiquifyEngine>,
+    dynamic_rev_override: Option<u64>,
 ) {
+    let liq_mask = liquify_engine.and_then(|l| l.layer_mask_override(&layer.meta.id));
     let mask_nearest = layer_uses_nearest(layer, view);
-    let sig = DocMaskSig::for_layer(
+    let mut sig = DocMaskSig::for_layer(
         layer,
         doc.dimensions.width,
         doc.dimensions.height,
@@ -5994,6 +6187,7 @@ fn ensure_gpu_viewport_mask_projected(
         view.camera_sig,
         mask_nearest,
     );
+    sig.dynamic_rev = dynamic_rev_override.unwrap_or_else(|| liq_mask.map(|(_, _, rev)| rev).unwrap_or(0));
     if !doc_mask_cache.needs_update(&doc.id, &layer.meta.id, sig) {
         return;
     }
@@ -6006,6 +6200,7 @@ fn ensure_gpu_viewport_mask_projected(
     let max_doc_ty = (doc.dimensions.height.max(1) as i32 - 1).div_euclid(TILE_SIZE as i32);
 
     let mut visible: Vec<TileCoord> = Vec::new();
+    let mut visible_liq: Vec<(TileCoord, u32)> = Vec::new();
     if !view.frustum.is_empty() {
         let min_tx = view.frustum.min_x.div_euclid(TILE_SIZE as i32);
         let max_tx = (view.frustum.max_x - 1).div_euclid(TILE_SIZE as i32);
@@ -6015,9 +6210,18 @@ fn ensure_gpu_viewport_mask_projected(
             (min_tx..=max_tx).contains(&c.tx)
                 && (min_ty..=max_ty).contains(&c.ty)
                 && view.is_tile_visible(c.tx, c.ty, TILE_SIZE as i32, 0)
+                && !liq_mask.is_some_and(|(_, map, _)| map.contains_key(c))
         }));
-        // Row by row, so tiles drawn together share most of their neighbors
         visible.sort_unstable_by_key(|c| (c.ty, c.tx));
+        if let Some((_, map, _)) = liq_mask {
+            visible_liq.extend(map.iter().filter_map(|(&c, &slot)| {
+                ((min_tx..=max_tx).contains(&c.tx)
+                    && (min_ty..=max_ty).contains(&c.ty)
+                    && view.is_tile_visible(c.tx, c.ty, TILE_SIZE as i32, 0))
+                .then_some((c, slot))
+            }));
+            visible_liq.sort_unstable_by_key(|(c, _)| (c.ty, c.tx));
+        }
     }
 
     let (target_view, evicted_mask_view_ids) =
@@ -6029,7 +6233,7 @@ fn ensure_gpu_viewport_mask_projected(
     }
     let clear_val = layer.grid.mask_default_value as f64 / 255.0;
 
-    if visible.is_empty() {
+    if visible.is_empty() && visible_liq.is_empty() {
         // Uniform reveal-all or hide-all mask: pure hardware clear, zero draw calls!
         let _pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("ink-comp-mask-clear-pass"),
@@ -6227,6 +6431,102 @@ fn ensure_gpu_viewport_mask_projected(
         }
         start = end;
     }
+
+    // Draw live Liquify warped mask tiles on top (using `warped_mask_view`!).
+    if let Some((warped_mask_view, warped_mask_map, _)) = liq_mask {
+        if !visible_liq.is_empty() {
+            let lookup_liq = |tx: i32, ty: i32| -> i32 {
+                if tx < 0 || ty < 0 || tx > max_doc_tx || ty > max_doc_ty {
+                    return -2;
+                }
+                warped_mask_map
+                    .get(&TileCoord::new(tx, ty))
+                    .map(|&s| s as i32)
+                    .unwrap_or(-2)
+            };
+            let liq_insts: Vec<SparseTileInst> = visible_liq
+                .iter()
+                .map(|&(coord, mslot)| SparseTileInst {
+                    tile_origin_doc: [
+                        (coord.tx * TILE_SIZE as i32) as f32,
+                        (coord.ty * TILE_SIZE as i32) as f32,
+                    ],
+                    slot_f: mslot as f32,
+                    aux_f: mask_default_f,
+                    neighbors_cardinal: [
+                        lookup_liq(coord.tx - 1, coord.ty),
+                        lookup_liq(coord.tx + 1, coord.ty),
+                        lookup_liq(coord.tx, coord.ty - 1),
+                        lookup_liq(coord.tx, coord.ty + 1),
+                    ],
+                    neighbors_diag: [
+                        lookup_liq(coord.tx - 1, coord.ty - 1),
+                        lookup_liq(coord.tx + 1, coord.ty - 1),
+                        lookup_liq(coord.tx - 1, coord.ty + 1),
+                        lookup_liq(coord.tx + 1, coord.ty + 1),
+                    ],
+                })
+                .collect();
+            arenas.ensure_capacity(
+                device,
+                queue,
+                encoder,
+                std::mem::size_of::<LiveDabUniforms>(),
+                std::mem::size_of_val(liq_insts.as_slice()),
+                0,
+                0,
+            );
+            let u_off = arenas.push_uniform(device, queue, encoder, &uniforms);
+            let (i_start, i_end) = arenas.push_sparse_stroke_tiles(device, queue, encoder, &liq_insts);
+            let liq_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("ink-comp-sparse-liq-mask-bg"),
+                layout: &pipelines.sparse_mask_bgl,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                            buffer: &arenas.uniform_buf,
+                            offset: 0,
+                            size: NonZeroU64::new(std::mem::size_of::<LiveDabUniforms>() as u64),
+                        }),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(warped_mask_view),
+                    },
+                ],
+            });
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("ink-comp-liq-mask-project-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target_view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: if visible.is_empty() {
+                            wgpu::LoadOp::Clear(wgpu::Color {
+                                r: clear_val,
+                                g: 0.0,
+                                b: 0.0,
+                                a: 1.0,
+                            })
+                        } else {
+                            wgpu::LoadOp::Load
+                        },
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            pass.set_pipeline(pipelines.get_sparse_mask_project(device));
+            pass.set_bind_group(0, &liq_bg, &[u_off]);
+            pass.set_vertex_buffer(0, arenas.tile_inst_buf.slice(i_start..i_end));
+            pass.draw(0..6, 0..liq_insts.len() as u32);
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -6248,8 +6548,12 @@ fn prepare_document_gpu_resources(
     force_project_masks: bool,
     view: &FrameRenderView,
     posed_views: &PosedViews,
+    liquify_engine: Option<&crate::tools::GpuLiquifyEngine>,
+    mut transform_engine: Option<&mut crate::tools::GpuTransformEngine>,
+    tool_preview: Option<&crate::tools::GpuToolPreviewOverlay>,
 ) {
     let onion_ids: HashSet<&str> = onion_frames.iter().map(|f| f.layer_id.as_str()).collect();
+    let outer_view = view;
     for (idx, layer) in doc.layers.iter().enumerate() {
         if let Some(mask) = needed_layers {
             if !mask.get(idx).copied().unwrap_or(false) {
@@ -6263,7 +6567,110 @@ fn prepare_document_gpu_resources(
         if !visible {
             continue;
         }
-        let view = posed_views.get(&idx).unwrap_or(view);
+        let is_posed = posed_views.contains_key(&idx);
+        let layer_view = posed_views.get(&idx).unwrap_or(outer_view);
+        let unlinked_posed_mask = is_posed && !layer.meta.mask_linked.unwrap_or(true);
+        let mask_view = if unlinked_posed_mask {
+            outer_view
+        } else {
+            layer_view
+        };
+        let has_tf_mask = layer_has_active_mask(layer)
+            && transform_engine
+                .as_deref()
+                .is_some_and(|tf| tf.has_transformed_mask(&layer.meta.id));
+        let has_tool_mask = layer_has_active_mask(layer)
+            && !has_tf_mask
+            && tool_preview.is_some_and(|tp| tp.has_mask_preview(&layer.meta.id));
+
+        if has_tf_mask {
+            if let Some(tf) = transform_engine.as_deref_mut() {
+                let is_sel_mask = tf.is_selection_mask_transform();
+                if is_sel_mask {
+                    ensure_gpu_viewport_mask_projected(
+                        device,
+                        queue,
+                        pipelines,
+                        arenas,
+                        bg_cache.as_deref_mut(),
+                        encoder,
+                        tile_pool,
+                        doc_mask_cache,
+                        doc,
+                        layer,
+                        scratch,
+                        mask_view,
+                        None,
+                        Some(u64::MAX),
+                    );
+                }
+                let mut sig = DocMaskSig::for_layer(
+                    layer,
+                    doc.dimensions.width,
+                    doc.dimensions.height,
+                    mask_view.viewport_w,
+                    mask_view.viewport_h,
+                    mask_view.camera_sig,
+                    layer_uses_nearest(layer, mask_view),
+                );
+                sig.dynamic_rev = u64::MAX;
+                let (target_view, evicted_ids) = doc_mask_cache
+                    .prepare_render_target_tracked(device, &doc.id, &layer.meta.id, sig);
+                if let Some(cache) = bg_cache.as_deref_mut() {
+                    for evicted_id in evicted_ids {
+                        cache.invalidate_doc_mask_view_id(evicted_id);
+                    }
+                }
+                tf.encode_mask_preview(
+                    device,
+                    queue,
+                    encoder,
+                    &mask_view.camera,
+                    mask_view.viewport_w,
+                    mask_view.viewport_h,
+                    mask_view.dpr,
+                    target_view,
+                    &layer.meta.id,
+                    !is_sel_mask,
+                );
+            }
+        }
+
+        if has_tool_mask {
+            if let Some(tp) = tool_preview {
+                ensure_gpu_viewport_mask_projected(
+                    device,
+                    queue,
+                    pipelines,
+                    arenas,
+                    bg_cache.as_deref_mut(),
+                    encoder,
+                    tile_pool,
+                    doc_mask_cache,
+                    doc,
+                    layer,
+                    scratch,
+                    mask_view,
+                    None,
+                    Some(u64::MAX),
+                );
+                if let Some(target_view) = doc_mask_cache.get_cached_view(&doc.id, &layer.meta.id) {
+                    tp.encode_mask_preview(
+                        queue,
+                        encoder,
+                        doc.dimensions.width.max(1),
+                        doc.dimensions.height.max(1),
+                        &mask_view.camera,
+                        mask_view.viewport_w,
+                        mask_view.viewport_h,
+                        mask_view.dpr,
+                        target_view,
+                    );
+                }
+            }
+        }
+
+        let mask_overridden = has_tf_mask || has_tool_mask;
 
         if layer.meta.layer_type == LayerType::Adjustment {
             if let Some(adj_val) = &layer.meta.adjustment_data {
@@ -6273,7 +6680,7 @@ fn prepare_document_gpu_resources(
                     lut_cache.get_or_update(device, queue, &layer.meta.id, h.finish(), &parsed);
                 }
             }
-            if layer_has_active_mask(layer) {
+            if layer_has_active_mask(layer) && !mask_overridden {
                 ensure_gpu_viewport_mask_projected(
                     device,
                     queue,
@@ -6286,14 +6693,16 @@ fn prepare_document_gpu_resources(
                     doc,
                     layer,
                     scratch,
-                    view,
+                    mask_view,
+                    liquify_engine,
+                    None,
                 );
             }
             continue;
         }
 
         if layer.meta.layer_type.is_folder_like() {
-            if layer_has_active_mask(layer) {
+            if layer_has_active_mask(layer) && !mask_overridden {
                 ensure_gpu_viewport_mask_projected(
                     device,
                     queue,
@@ -6306,12 +6715,17 @@ fn prepare_document_gpu_resources(
                     doc,
                     layer,
                     scratch,
-                    view,
+                    mask_view,
+                    liquify_engine,
+                    None,
                 );
             }
             continue;
         }
 
+        let liq_has_mask = liquify_engine
+            .and_then(|l| l.layer_mask_override(&layer.meta.id))
+            .is_some();
         prepare_layer_gpu_resources(
             device,
             queue,
@@ -6324,8 +6738,11 @@ fn prepare_document_gpu_resources(
             doc,
             layer,
             scratch,
-            force_project_masks,
-            view,
+            !mask_overridden && (force_project_masks || unlinked_posed_mask || liq_has_mask),
+            mask_overridden,
+            layer_view,
+            mask_view,
+            liquify_engine,
         );
     }
 }
@@ -6344,13 +6761,16 @@ fn prepare_layer_gpu_resources(
     layer: &LayerNode,
     scratch: Option<&dyn ScratchBackend>,
     force_project_masks: bool,
+    skip_mask_project: bool,
     view: &FrameRenderView,
+    mask_view: &FrameRenderView,
+    liquify_engine: Option<&crate::tools::GpuLiquifyEngine>,
 ) {
     let has_mask = layer_has_active_mask(layer);
     // Active layer during live stroke, masked layers at LOD > 0, OR any visible masked layer
-    // during Transform / Tool Preview needs the viewport-resolution GPU mask projected.
+    // during Transform / Tool Preview / unlinked LayerPose needs the viewport-resolution GPU mask projected.
     let is_active = doc.active_layer_id.as_deref() == Some(layer.meta.id.as_str());
-    if has_mask && (view.lod > 0 || is_active || force_project_masks) {
+    if has_mask && !skip_mask_project && (view.lod > 0 || is_active || force_project_masks) {
         ensure_gpu_viewport_mask_projected(
             device,
             queue,
@@ -6363,7 +6783,9 @@ fn prepare_layer_gpu_resources(
             doc,
             layer,
             scratch,
-            view,
+            mask_view,
+            liquify_engine,
+            None,
         );
     }
 
@@ -6705,6 +7127,7 @@ struct PassCtx<'a> {
     view: &'a FrameRenderView,
     posed_views: &'a PosedViews,
     live_stroke_layer_id: Option<&'a str>,
+    live_mask_layer_id: Option<&'a str>,
     allow_style_cache: bool,
     liquify_engine: Option<&'a crate::tools::GpuLiquifyEngine>,
     in_stack_overlays: Option<InStackOverlayState<'a>>,
@@ -7710,9 +8133,13 @@ fn render_adjustment_layer(
 
     let has_mask = layer_has_active_mask(layer);
     let (mask_view, mask_view_id) = if has_mask {
-        ctx.doc_mask_cache
-            .get_cached_view_with_id(&ctx.doc.id, &layer.meta.id)
-            .unwrap_or((&ctx.targets.dummy_white_r8_view, 0))
+        resolve_doc_mask_view(
+            ctx.targets,
+            ctx.doc_mask_cache,
+            &ctx.doc.id,
+            &layer.meta.id,
+            ctx.live_mask_layer_id,
+        )
     } else {
         (&ctx.targets.dummy_white_r8_view, 0)
     };
@@ -8742,7 +9169,7 @@ fn render_raster_layer_tiles(
 
         let is_tool_replaced = ctx.in_stack_overlays.as_ref().is_some_and(|ov| {
             ov.overlays.tool_preview.is_some_and(|tp| {
-                tp.is_active()
+                tp.is_rgba_active()
                     && tp.replaced_layer_id.as_deref() == Some(layer.meta.id.as_str())
             })
         });
@@ -8800,7 +9227,7 @@ fn render_raster_layer_tiles(
                 && ov
                     .overlays
                     .tool_preview
-                    .is_some_and(|tp| tp.is_active() && tp.replaced_layer_id.is_none())
+                    .is_some_and(|tp| tp.is_rgba_active() && tp.replaced_layer_id.is_none())
                 && ctx.doc.active_layer_id.as_deref() == Some(layer.meta.id.as_str())
         });
         if is_additive_tool_target {
@@ -9251,7 +9678,31 @@ fn render_raster_layer_tiles_direct(
     }
 
     let has_mask = layer_has_active_mask(layer) && !ctx.suppress_layer_mask;
-    let use_sparse_mask = has_mask && ctx.view.lod == 0;
+    let is_posed = ctx
+        .doc
+        .layer_index(&layer.meta.id)
+        .is_some_and(|idx| ctx.posed_views.contains_key(&idx));
+    let unlinked_posed_mask = has_mask && is_posed && !layer.meta.mask_linked.unwrap_or(true);
+    let tf_mask_active = has_mask
+        && ctx
+            .in_stack_overlays
+            .as_ref()
+            .and_then(|ov| ov.overlays.transform_engine.as_deref())
+            .is_some_and(|tf| tf.has_transformed_mask(&layer.meta.id));
+    let tool_mask_active = has_mask
+        && ctx
+            .in_stack_overlays
+            .as_ref()
+            .and_then(|ov| ov.overlays.tool_preview)
+            .is_some_and(|tp| tp.has_mask_preview(&layer.meta.id));
+    let liquify_mask_override = if has_mask {
+        ctx.liquify_engine
+            .and_then(|liq| liq.layer_mask_override(&layer.meta.id))
+    } else {
+        None
+    };
+    let use_sparse_mask =
+        has_mask && ctx.view.lod == 0 && !unlinked_posed_mask && !tf_mask_active && !tool_mask_active;
     let mask_mode = if !has_mask {
         0u32
     } else if use_sparse_mask {
@@ -9479,11 +9930,28 @@ fn render_raster_layer_tiles_direct(
         let mask_default = layer.grid.mask_default_value as f32 / 255.0;
         let doc_key = ctx.tile_pool.intern_doc(&ctx.doc.id);
         let layer_key = ctx.tile_pool.intern_layer(&layer.meta.id);
+        let warped_mask_map_opt = match (use_sparse_mask, liquify_mask_override) {
+            (true, Some((_, wmm, _))) => Some(wmm),
+            _ => None,
+        };
         let warped_instances: Vec<TileInstanceGpu> = warped_map
             .iter()
             .map(|(&coord, &slot)| {
-                let mask_slice = if use_sparse_mask {
-                    ctx.tile_pool
+                let (mask_slice, mask_nb_c, mask_nb_d) = if let Some(wmm) = warped_mask_map_opt {
+                    let ms = wmm.get(&coord).map(|&s| s as i32).unwrap_or(-1);
+                    let lm = |dx: i32, dy: i32| -> i32 {
+                        wmm.get(&TileCoord::new(coord.tx + dx, coord.ty + dy))
+                            .map(|&s| s as i32)
+                            .unwrap_or(-2)
+                    };
+                    (
+                        ms,
+                        [lm(-1, 0), lm(1, 0), lm(0, -1), lm(0, 1)],
+                        [lm(-1, -1), lm(1, -1), lm(-1, 1), lm(1, 1)],
+                    )
+                } else if use_sparse_mask {
+                    let ms = ctx
+                        .tile_pool
                         .get_mask_slot(&GpuTileKey {
                             doc_id: doc_key,
                             layer_id: layer_key,
@@ -9491,9 +9959,10 @@ fn render_raster_layer_tiles_direct(
                             coord,
                         })
                         .map(|s| s as i32)
-                        .unwrap_or(-1)
+                        .unwrap_or(-1);
+                    (ms, [-2; 4], [-2; 4])
                 } else {
-                    -1
+                    (-1, [-2; 4], [-2; 4])
                 };
                 let lookup_warped = |dx: i32, dy: i32| -> i32 {
                     warped_map
@@ -9523,12 +9992,16 @@ fn render_raster_layer_tiles_direct(
                         lookup_warped(-1, 1),
                         lookup_warped(1, 1),
                     ],
-                    mask_neighbors_cardinal: [-2; 4],
-                    mask_neighbors_diag: [-2; 4],
+                    mask_neighbors_cardinal: mask_nb_c,
+                    mask_neighbors_diag: mask_nb_d,
                 }
             })
             .collect();
         if !warped_instances.is_empty() {
+            let warped_mask_atlas_view = match (use_sparse_mask, liquify_mask_override) {
+                (true, Some((wmv, _, _))) => wmv,
+                _ => ctx.tile_pool.mask_atlas_view(),
+            };
             draw_layer_tile_instances_with_atlas(
                 ctx.device,
                 ctx.queue,
@@ -9538,7 +10011,7 @@ fn render_raster_layer_tiles_direct(
                 None,
                 None,
                 warped_view,
-                ctx.tile_pool.mask_atlas_view(),
+                warped_mask_atlas_view,
                 encoder,
                 &uniforms,
                 &warped_instances,
@@ -9547,6 +10020,97 @@ fn render_raster_layer_tiles_direct(
                 clip_view,
                 doc_mask_view,
                 &tone_views,
+                source_atop,
+                scissor,
+            );
+        }
+        return;
+    }
+
+    // Mask-only live Liquify on a raster layer (unlinked mask edited directly):
+    // draw untouched tiles with `tile_pool.mask_atlas_view()` and mask-warped tiles with `warped_mask_view`.
+    if let (true, Some((warped_mask_view, warped_mask_map, _))) =
+        (use_sparse_mask, liquify_mask_override)
+    {
+        let mut base_insts = Vec::with_capacity(instances.len());
+        let mut mask_warped_insts = Vec::new();
+        for mut inst in instances {
+            let tx = (inst.tile_origin_doc[0] / TILE_SIZE as f32).round() as i32;
+            let ty = (inst.tile_origin_doc[1] / TILE_SIZE as f32).round() as i32;
+            let coord = TileCoord::new(tx, ty);
+            if let Some(&mslot) = warped_mask_map.get(&coord) {
+                let lm = |dx: i32, dy: i32| -> i32 {
+                    warped_mask_map
+                        .get(&TileCoord::new(tx + dx, ty + dy))
+                        .map(|&s| s as i32)
+                        .unwrap_or(-2)
+                };
+                inst.mask_slice = mslot as i32;
+                inst.mask_neighbors_cardinal = [lm(-1, 0), lm(1, 0), lm(0, -1), lm(0, 1)];
+                inst.mask_neighbors_diag = [lm(-1, -1), lm(1, -1), lm(-1, 1), lm(1, 1)];
+                mask_warped_insts.push(inst);
+            } else {
+                base_insts.push(inst);
+            }
+        }
+        if !base_insts.is_empty() {
+            draw_layer_tile_instances(
+                ctx.device,
+                ctx.queue,
+                ctx.pipelines,
+                ctx.arenas,
+                ctx.targets,
+                ctx.bg_cache.as_deref_mut(),
+                ctx.tile_pool,
+                encoder,
+                &uniforms,
+                &base_insts,
+                dst,
+                backdrop_view,
+                clip_view,
+                doc_mask_view,
+                &tone_views,
+                tile_bg_cache_key,
+                source_atop,
+                scissor,
+            );
+        }
+        if !mask_warped_insts.is_empty() {
+            draw_layer_tile_instances_with_atlas(
+                ctx.device,
+                ctx.queue,
+                ctx.pipelines,
+                ctx.arenas,
+                ctx.targets,
+                None,
+                None,
+                ctx.tile_pool.atlas_view(),
+                warped_mask_view,
+                encoder,
+                &uniforms,
+                &mask_warped_insts,
+                dst,
+                backdrop_view,
+                clip_view,
+                doc_mask_view,
+                &tone_views,
+                source_atop,
+                scissor,
+            );
+        }
+        if !missing_coords.is_empty() {
+            render_missing_tile_chunks(
+                ctx,
+                encoder,
+                layer,
+                missing_coords,
+                &uniforms,
+                &tone_views,
+                dst,
+                needs_backdrop,
+                outer_clip,
+                mask_mode,
+                use_sparse_mask,
                 source_atop,
                 scissor,
             );
@@ -10541,11 +11105,30 @@ fn blit_surface_onto(
         needs_backdrop,
         opacity,
         mask_layer_id,
+        ctx.live_mask_layer_id,
         outer_clip,
         source_atop,
         ctx.view,
         scissor,
     );
+}
+
+#[inline]
+fn resolve_doc_mask_view<'a>(
+    targets: &'a CompositorTargets,
+    doc_mask_cache: &'a DocMaskCache,
+    doc_id: &str,
+    layer_id: &str,
+    live_mask_layer_id: Option<&str>,
+) -> (&'a wgpu::TextureView, u64) {
+    if live_mask_layer_id == Some(layer_id) {
+        if let Some(ref live_mask) = targets.live_mask_surface {
+            return (&live_mask.view, live_mask.view_id);
+        }
+    }
+    doc_mask_cache
+        .get_cached_view_with_id(doc_id, layer_id)
+        .unwrap_or((&targets.dummy_white_r8_view, 0))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -10600,6 +11183,7 @@ fn blit_view_onto(
         needs_backdrop,
         opacity,
         mask_layer_id,
+        None,
         outer_clip,
         source_atop,
         view,
@@ -10626,6 +11210,7 @@ fn blit_view_onto_inner(
     needs_backdrop: bool,
     opacity: f32,
     mask_layer_id: Option<&str>,
+    live_mask_layer_id: Option<&str>,
     outer_clip: Option<SurfaceId>,
     source_atop: bool,
     view: &FrameRenderView,
@@ -10633,7 +11218,7 @@ fn blit_view_onto_inner(
 ) {
     let has_mask = mask_layer_id.is_some();
     let (doc_mask_view, mask_view_id) = mask_layer_id
-        .and_then(|id| doc_mask_cache.get_cached_view_with_id(doc_id, id))
+        .map(|id| resolve_doc_mask_view(targets, doc_mask_cache, doc_id, id, live_mask_layer_id))
         .unwrap_or((&targets.dummy_white_r8_view, 0));
     let backdrop_view = if needs_backdrop {
         &get_surface(targets, SurfaceId::BackdropScratch).view
@@ -11148,6 +11733,107 @@ fn stamp_live_dabs_into_surface(
     pass.set_bind_group(0, bg, &[u_off]);
     pass.set_vertex_buffer(0, arenas.dab_inst_buf.slice(d_start..d_end));
     pass.draw(0..6, 0..dabs.len() as u32);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn merge_live_mask_surface(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    pipelines: &CompositorPipelines,
+    arenas: &mut FrameArenas,
+    targets: &CompositorTargets,
+    doc_mask_cache: &DocMaskCache,
+    doc_id: &str,
+    encoder: &mut wgpu::CommandEncoder,
+    layer: &LayerNode,
+    brush_opacity: f32,
+    selection_vp_mask: Option<&wgpu::TextureView>,
+    view: &FrameRenderView,
+    scissor: ScissorRect,
+) {
+    if scissor.is_empty() {
+        return;
+    }
+    let Some(ref live_mask) = targets.live_mask_surface else {
+        return;
+    };
+    let doc_mask_entry = doc_mask_cache.get_cached_view_with_id(doc_id, &layer.meta.id);
+    let has_doc_mask = doc_mask_entry.is_some();
+    let mask_view = doc_mask_entry
+        .map(|(v, _)| v)
+        .unwrap_or(&targets.dummy_white_r8_view);
+    let sel_vp_view = selection_vp_mask.unwrap_or(&targets.dummy_white_r8_view);
+    let sel_scale = if selection_vp_mask.is_some() {
+        (view.output_dpr / view.dpr).max(1.0)
+    } else {
+        0.0
+    };
+    let uniforms = LiveMaskMergeUniforms {
+        viewport_size_phys: [view.viewport_w as f32, view.viewport_h as f32],
+        brush_opacity: brush_opacity.clamp(0.0, 1.0),
+        sel_scale,
+        mask_default_f: layer.grid.mask_default_value as f32 / 255.0,
+        has_doc_mask: u32::from(has_doc_mask),
+        _pad0: 0,
+        _pad1: 0,
+    };
+    let u_off = arenas.push_uniform(device, queue, encoder, &uniforms);
+
+    let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("ink-comp-live-mask-merge-bg"),
+        layout: &pipelines.live_mask_merge_bgl,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &arenas.uniform_buf,
+                    offset: 0,
+                    size: NonZeroU64::new(std::mem::size_of::<LiveMaskMergeUniforms>() as u64),
+                }),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(mask_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::TextureView(
+                    &get_surface(targets, SurfaceId::LiveStroke).view,
+                ),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(sel_vp_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::Sampler(&pipelines.linear_sampler),
+            },
+        ],
+    });
+
+    let pipeline = pipelines.get_live_mask_merge(device);
+    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("ink-comp-live-mask-merge-pass"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: &live_mask.view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Load,
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    });
+    pass.set_viewport(0.0, 0.0, view.viewport_w as f32, view.viewport_h as f32, 0.0, 1.0);
+    pass.set_scissor_rect(scissor.x, scissor.y, scissor.width, scissor.height);
+    pass.set_pipeline(pipeline);
+    pass.set_bind_group(0, &bg, &[u_off]);
+    pass.draw(0..3, 0..1);
 }
 
 #[allow(clippy::too_many_arguments)]

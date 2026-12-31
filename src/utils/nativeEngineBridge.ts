@@ -1062,10 +1062,11 @@ export function canNativeEngineHandleBrush(
   tool: ToolType | string,
   bs: BrushSettings | null | undefined,
   activeLayer?: Pick<LayerItem, 'type' | 'locked' | 'visible' | 'vectorStrokes'> | null,
-  _isMaskMode: boolean = false
+  isMaskMode: boolean = false
 ): boolean {
   if (tool === 'select-pen' || tool === 'select-eraser') return true;
   if (!isNativeStrokeTool(tool) || !bs) return false;
+  if (isMaskMode) return true;
   if (!activeLayer || activeLayer.type === 'raster') return true;
   // On a layer with only pixels a line would replace them
   return activeLayer.type === 'vector' && !isPixelOnlyVectorLayer(activeLayer);
@@ -3019,15 +3020,19 @@ export async function syncNativeDocumentMeta(
 export async function clearNativeLayer(
   docId: string,
   layerId: string,
-  recordHistory: boolean = true
+  recordHistory: boolean = true,
+  targetMask: boolean = false
 ): Promise<NativeDocumentMetaSnapshot | null> {
   if (!cachedNativeActive || !isTauriDesktopRuntime()) return null;
   return inVectorRasterOrder(() => {
-    strokesBeforeFailure.delete(strokeListKey(docId, layerId));
+    if (!targetMask) {
+      strokesBeforeFailure.delete(strokeListKey(docId, layerId));
+    }
     return invokeNative<NativeDocumentMetaSnapshot>('native_engine_clear_layer', {
       docId,
       layerId,
       recordHistory,
+      targetMask,
     });
   });
 }
@@ -3799,17 +3804,19 @@ export async function nativeSelectMagicWand(params: {
   });
 }
 
-/** Selection from a layer's opaque pixels (CSP "Selection from layer" / Ctrl+Click thumbnail). */
+/** Selection from a layer's opaque pixels or its 8-bit layer mask (Ctrl+Click thumbnail). */
 export async function nativeSelectLayerAlpha(params: {
   docId?: string | null;
   layerId?: string | null;
   mode?: NativeSelectionCombineMode;
+  targetMask?: boolean;
 }): Promise<NativeSelectionMetaSnapshot | null> {
   if (!isTauriDesktopRuntime()) return null;
   return invokeNative<NativeSelectionMetaSnapshot>('native_select_layer_alpha', {
     docId: params.docId ?? null,
     layerId: params.layerId ?? null,
     mode: params.mode ?? 'replace',
+    targetMask: params.targetMask ?? false,
   });
 }
 
@@ -4031,12 +4038,14 @@ export interface NativeLiquifyStepParams {
 
 export async function nativeLiquifyBegin(
   multiLayer: boolean = false,
-  layerIds?: string[] | null
+  layerIds?: string[] | null,
+  targetMask: boolean = false
 ): Promise<string[]> {
   if (!isTauriDesktopRuntime()) return [];
   return invokeNative<string[]>('native_liquify_begin', {
     multiLayer,
     layerIds: layerIds ?? null,
+    ...(targetMask ? { targetMask: true } : {}),
   });
 }
 
@@ -4091,6 +4100,7 @@ export async function nativeFloodFillDoc(
     opacity?: number;
     referMode?: NativeFillReferMode;
     layerId?: string | null;
+    targetMask?: boolean;
   },
   docId?: string | null
 ): Promise<NativeFillOutcome | null> {
@@ -4108,6 +4118,7 @@ export async function nativeFloodFillDoc(
       opacity: params.opacity ?? 1.0,
       referMode: params.referMode ?? 'refer-all',
       layerId: params.layerId ?? null,
+      targetMask: Boolean(params.targetMask),
     },
   });
 }
@@ -4119,6 +4130,7 @@ export async function nativeLassoFillDoc(
     opacity?: number;
     antiAlias?: boolean;
     layerId?: string | null;
+    targetMask?: boolean;
   },
   docId?: string | null
 ): Promise<NativeFillOutcome | null> {
@@ -4131,6 +4143,7 @@ export async function nativeLassoFillDoc(
       opacity: params.opacity ?? 1.0,
       antiAlias: params.antiAlias ?? true,
       layerId: params.layerId ?? null,
+      targetMask: Boolean(params.targetMask),
     },
   });
 }
@@ -4147,6 +4160,7 @@ export async function nativeEncloseFillDoc(
     referMode?: NativeFillReferMode;
     encloseTarget?: NativeEncloseTarget;
     layerId?: string | null;
+    targetMask?: boolean;
   },
   docId?: string | null
 ): Promise<NativeFillOutcome | null> {
@@ -4164,6 +4178,7 @@ export async function nativeEncloseFillDoc(
       referMode: params.referMode ?? 'refer-all',
       encloseTarget: params.encloseTarget ?? 'all-enclosed',
       layerId: params.layerId ?? null,
+      targetMask: Boolean(params.targetMask),
     },
   });
 }
@@ -4180,6 +4195,7 @@ export async function nativePaintUnfilledDoc(
     opacity?: number;
     referMode?: NativeFillReferMode;
     layerId?: string | null;
+    targetMask?: boolean;
   },
   docId?: string | null
 ): Promise<NativeFillOutcome | null> {
@@ -4197,6 +4213,7 @@ export async function nativePaintUnfilledDoc(
       opacity: params.opacity ?? 1.0,
       referMode: params.referMode ?? 'refer-all',
       layerId: params.layerId ?? null,
+      targetMask: Boolean(params.targetMask),
     },
   });
 }
@@ -4213,6 +4230,7 @@ export interface NativeEasyFillParams {
   opacity: number;
   referMode: NativeFillReferMode;
   layerId: string;
+  targetMask?: boolean;
 }
 
 const roundEasyFillParams = (params: NativeEasyFillParams): NativeEasyFillParams => ({
@@ -4391,13 +4409,15 @@ export interface NativeTransformCommitResult {
 export async function nativeTransformBegin(
   mode: NativeTransformMode,
   layerIds?: string[] | null,
-  ignoreSelection?: boolean
+  ignoreSelection?: boolean,
+  targetMask: boolean = false
 ): Promise<NativeTransformSessionSnapshot | null> {
   if (!isTauriDesktopRuntime()) return null;
   return invokeNative<NativeTransformSessionSnapshot>('native_transform_begin', {
     mode,
     layerIds: layerIds ?? null,
     ignoreSelection: ignoreSelection ?? false,
+    ...(targetMask ? { targetMask: true } : {}),
   });
 }
 
@@ -4446,6 +4466,8 @@ export interface NativeRetouchStepParams {
   y: number;
   pressure: number;
   cloneSource?: [number, number] | null;
+  layerId?: string | null;
+  targetMask?: boolean;
   settings: {
     kind: NativeRetouchKind;
     size: number;
@@ -4513,6 +4535,7 @@ export interface NativeGradientParams {
     nodes: { u: number; v: number; color: string; opacity: number }[];
   } | null;
   layerId?: string | null;
+  targetMask?: boolean;
 }
 
 export async function nativeGradientPreview(
@@ -4562,6 +4585,7 @@ export interface NativeShapeParams {
   starInnerRatio?: number;
   antiAlias?: boolean;
   layerId?: string | null;
+  targetMask?: boolean;
 }
 
 export async function nativeShapePreview(
@@ -4714,20 +4738,23 @@ export interface NativeLayerHistogram {
 export async function nativeImageOpPreview(
   op: NativeImageOpSpec,
   layerId?: string | null,
-  docId?: string | null
+  docId?: string | null,
+  targetMask?: boolean
 ): Promise<NativeRectI32 | null> {
   if (!isTauriDesktopRuntime()) return null;
   return invokeNative<NativeRectI32>('native_image_op_preview', {
     docId: docId ?? null,
     layerId: layerId ?? null,
     op,
+    targetMask: targetMask ?? false,
   });
 }
 
 export async function nativeImageOpApply(
   op: NativeImageOpSpec,
   layerId?: string | null,
-  docId?: string | null
+  docId?: string | null,
+  targetMask?: boolean
 ): Promise<{ modified: boolean; layerId: string; dirtyRect: NativeRectI32 } | null> {
   if (!isTauriDesktopRuntime()) return null;
   return inVectorRasterOrder(() =>
@@ -4737,6 +4764,7 @@ export async function nativeImageOpApply(
         docId: docId ?? null,
         layerId: layerId ?? null,
         op,
+        targetMask: targetMask ?? false,
       }
     )
   );
@@ -4744,12 +4772,14 @@ export async function nativeImageOpApply(
 
 export async function nativeLayerHistogram(
   layerId?: string | null,
-  docId?: string | null
+  docId?: string | null,
+  targetMask?: boolean
 ): Promise<NativeLayerHistogram | null> {
   if (!isTauriDesktopRuntime()) return null;
   const raw = await invokeNative<Partial<NativeLayerHistogram>>('native_layer_histogram', {
     docId: docId ?? null,
     layerId: layerId ?? null,
+    targetMask: targetMask ?? false,
   });
   if (!raw) return null;
   const rgb = Array.isArray(raw.rgb)
@@ -5017,13 +5047,14 @@ export async function nativeRasterizeBezier(
     fill?: boolean;
     antiAlias?: boolean;
     layerId?: string | null;
+    targetMask?: boolean;
   },
   docId?: string | null
 ): Promise<{ modified: boolean; layerId: string; dirtyRect: NativeRectI32 } | null> {
   if (!isTauriDesktopRuntime()) return null;
   return invokeNative<{ modified: boolean; layerId: string; dirtyRect: NativeRectI32 }>(
     'native_rasterize_bezier',
-    { docId: docId ?? null, params }
+    { docId: docId ?? null, params: { ...params, targetMask: Boolean(params.targetMask) } }
   );
 }
 

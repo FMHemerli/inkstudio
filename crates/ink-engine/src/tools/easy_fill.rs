@@ -51,6 +51,8 @@ pub struct EasyFillParams {
     pub refer_mode: FillReferMode,
     #[serde(default)]
     pub layer_id: Option<String>,
+    #[serde(default)]
+    pub target_mask: bool,
 }
 
 fn default_tolerance() -> u8 {
@@ -1597,6 +1599,9 @@ pub fn easy_fill_document(
     cache: &mut EasyFillCache,
     scratch: Option<&dyn ScratchBackend>,
 ) -> Result<FillOutcome, String> {
+    if params.target_mask {
+        return Err("Easy Fill cannot be used on a layer mask".to_string());
+    }
     let layer_id = resolve_target_layer_id(doc, params.layer_id.as_deref())?;
     let nothing = FillOutcome {
         modified: false,
@@ -1682,6 +1687,9 @@ pub fn easy_fill_preview(
     cache: &mut EasyFillCache,
     scratch: Option<&dyn ScratchBackend>,
 ) -> Result<EasyFillPreview, String> {
+    if params.target_mask {
+        return Err("Easy Fill cannot be used on a layer mask".to_string());
+    }
     let layer_id = resolve_target_layer_id(doc, params.layer_id.as_deref())?;
     if is_off_canvas(doc, params) {
         return Ok(EasyFillPreview::default());

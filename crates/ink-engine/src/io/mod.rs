@@ -21,6 +21,6 @@ pub use ink_format::{
 };
 pub use png_codec::{decode_png_rgba8, encode_rgba8_to_png, png_bytes_to_data_url, to_base64};
 pub use wal::{
-    encode_cow_deltas_to_wal_payload, encode_document_checkpoint, replay_recovery_into_document,
-    encode_vector_strokes_to_wal_payload, WalRawEntry,
+    canvas_tiles, encode_cow_deltas_to_wal_payload, encode_document_checkpoint,
+    encode_vector_strokes_to_wal_payload, implicit_mask_tile, replay_recovery_into_document, WalRawEntry,
 };

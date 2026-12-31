@@ -418,13 +418,13 @@ export const MenuBar: React.FC<MenuBarProps> = React.memo(({ sections = DEFAULT_
                           }`}
                         />
                       ) : (
-                        item.shortcut && (
+                        (item.shortcut || item.shortcutHint) && (
                           <span
                             className={`ml-4 font-ui-mono tabular-nums text-[10px] shrink-0 ${
                               item.disabled ? 'text-ui-disabled' : 'text-ui-muted'
                             }`}
                           >
-                            {item.shortcut}
+                            {item.shortcut || item.shortcutHint}
                           </span>
                         )
                       )}
@@ -526,13 +526,13 @@ export const MenuBar: React.FC<MenuBarProps> = React.memo(({ sections = DEFAULT_
                         )}
                         <span className="truncate">{subItem.label}</span>
                       </span>
-                      {subItem.shortcut && (
+                      {(subItem.shortcut || subItem.shortcutHint) && (
                         <span
                           className={`ml-4 font-ui-mono tabular-nums text-[10px] shrink-0 ${
                             subItem.disabled ? 'text-ui-disabled' : 'text-ui-muted'
                           }`}
                         >
-                          {subItem.shortcut}
+                          {subItem.shortcut || subItem.shortcutHint}
                         </span>
                       )}
                     </button>

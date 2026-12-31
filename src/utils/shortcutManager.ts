@@ -844,7 +844,14 @@ export const DEFAULT_COMMANDS: readonly CommandDefinition[] = [
   {
     id: 'layer.selectPixels',
     label: 'Select Layer Pixels',
-    description: 'Create a selection from the opaque pixels of the active layer',
+    description: 'Create a selection from the opaque pixels of the active layer or layer mask',
+    category: 'Layer',
+    defaultShortcut: '',
+  },
+  {
+    id: 'layer.applyMask',
+    label: 'Apply Layer Mask',
+    description: 'Apply the active layer mask onto the raster layer and remove the mask',
     category: 'Layer',
     defaultShortcut: '',
   },

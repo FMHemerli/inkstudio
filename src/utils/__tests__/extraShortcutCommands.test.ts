@@ -167,4 +167,11 @@ describe('commands of menu items and Auto Actions', () => {
     expect(shortcuts['menu:filter-gaussian-blur']).toBe('Ctrl+Alt+B');
     expect(shortcuts['auto-action:x']).toBe('Alt+9');
   });
+
+  it('registers layer.applyMask and layer.clear and maps layer-mask-apply', () => {
+    const ids = new Set(DEFAULT_COMMANDS.map((c) => c.id));
+    expect(ids.has('layer.applyMask')).toBe(true);
+    expect(ids.has('layer.clear')).toBe(true);
+    expect(MENU_ITEM_TO_SHORTCUT_ID['layer-mask-apply']).toBe('layer.applyMask');
+  });
 });

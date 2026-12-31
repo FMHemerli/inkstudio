@@ -105,7 +105,7 @@ const BRUSH: BrushSettings = {
   hardness: 0.7,
 } as BrushSettings;
 
-function makeSession(opts: { tool?: ToolType; layers?: LayerItem[] } = {}) {
+function makeSession(opts: { tool?: ToolType; layers?: LayerItem[]; isMaskMode?: boolean } = {}) {
   const onStart = vi.fn();
   const onChunk = vi.fn();
   const onFinish = vi.fn();
@@ -131,7 +131,7 @@ function makeSession(opts: { tool?: ToolType; layers?: LayerItem[] } = {}) {
     activeLayerVisibleRef: ref(true),
     dimensionsRef: ref({ width: 200, height: 200 }),
     selectionRef: ref(null),
-    isMaskModeRef: ref(false),
+    isMaskModeRef: ref(opts.isMaskMode ?? false),
     layersRef: ref(opts.layers ?? []),
     rulerRef: ref(null),
     onActiveConstraintAxisChangeRef: ref(undefined),

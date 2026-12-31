@@ -252,7 +252,25 @@ impl EngineThreadState {
                     let mut mgr = self.documents.write();
                     if let Some(doc) = mgr.active_document_mut() {
                         if let Some(aid) = doc.active_layer_id.clone() {
-                            let _ = doc.clear_layer(&aid, true);
+                            if self.mask_mode && doc.layer(&aid).is_some_and(|l| l.grid.has_mask) {
+                                if !doc.layer(&aid).is_some_and(|l| l.is_mask_disabled()) {
+                                    if doc.selection.is_some() {
+                                        let _ = crate::selection::fill_selection_mask(
+                                            doc,
+                                            &aid,
+                                            0,
+                                            1.0,
+                                            crate::selection::MaskFillRegion::Inside,
+                                            "Clear Selection",
+                                            None,
+                                        );
+                                    } else {
+                                        let _ = doc.clear_layer_mask(&aid, true);
+                                    }
+                                }
+                            } else {
+                                let _ = doc.clear_layer(&aid, true);
+                            }
                         }
                         Some((doc.id.clone(), doc.history.snapshot()))
                     } else {
@@ -298,9 +316,15 @@ impl EngineThreadState {
                 mode,
                 layer_ids,
                 ignore_selection,
+                target_mask,
                 reply,
             } => {
-                let res = self.cpu_transform_begin(mode, layer_ids.as_deref(), ignore_selection);
+                let res = self.cpu_transform_begin(
+                    mode,
+                    layer_ids.as_deref(),
+                    ignore_selection,
+                    target_mask,
+                );
                 self.dirty = true;
                 let _ = reply.send(res);
             }
@@ -360,7 +384,9 @@ impl EngineThreadState {
                 self.pending_doc_sync = true;
                 self.dirty = true;
             }
-            EngineCommand::SetToolPreviewRgba8 { .. } | EngineCommand::ClearToolPreview => {}
+            EngineCommand::SetToolPreviewRgba8 { .. }
+            | EngineCommand::SetToolPreviewMask8 { .. }
+            | EngineCommand::ClearToolPreview => {}
             EngineCommand::RemoteStrokeStart(params) => {
                 if let Some(cpu) = self.cpu.as_mut() {
                     cpu.remote_drafts.start_stroke(params);
@@ -433,6 +459,7 @@ impl EngineThreadState {
         mode: crate::tools::TransformMode,
         layer_ids: Option<&[String]>,
         ignore_selection: bool,
+        target_mask: bool,
     ) -> Result<crate::tools::TransformSessionSnapshot, String> {
         let Some(cpu) = self.cpu.as_mut() else {
             return Err("CPU backend is not active".to_string());
@@ -447,11 +474,12 @@ impl EngineThreadState {
             let mgr = self.documents.read();
             let scratch = Arc::clone(mgr.scratch_backend());
             let doc = mgr.active_document().ok_or_else(|| "No active document".to_string())?;
-            CpuTransformSession::begin_with_options(
+            CpuTransformSession::begin_full(
                 doc,
                 mode,
                 layer_ids,
                 ignore_selection,
+                target_mask,
                 Some(scratch.as_ref()),
             )?
         };

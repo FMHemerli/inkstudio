@@ -530,6 +530,8 @@ fn test_wave2c_retouch_smudge_and_blur_premul_zero_black_halo() {
             pressure: 1.0,
             settings: settings.clone(),
             clone_source: None,
+            layer_id: None,
+            target_mask: false,
         };
         sess.begin(&doc, &p0, None).unwrap();
         sess.apply_step(&mut doc, &p0, None).unwrap();
@@ -539,6 +541,8 @@ fn test_wave2c_retouch_smudge_and_blur_premul_zero_black_halo() {
             pressure: 1.0,
             settings,
             clone_source: None,
+            layer_id: None,
+            target_mask: false,
         };
         sess.apply_step(&mut doc, &p1, None).unwrap();
         let res = sess.commit(&mut doc);
@@ -593,6 +597,8 @@ fn test_wave2c_retouch_spacing_remainder_invariance() {
         pressure: 1.0,
         settings: settings.clone(),
         clone_source: None,
+        layer_id: None,
+        target_mask: false,
     };
     s1.begin(&doc_single, &p_start, None).unwrap();
     s1.apply_step(&mut doc_single, &p_start, None).unwrap();
@@ -604,6 +610,8 @@ fn test_wave2c_retouch_spacing_remainder_invariance() {
             pressure: 1.0,
             settings: settings.clone(),
             clone_source: None,
+            layer_id: None,
+            target_mask: false,
         },
         None,
     )
@@ -624,6 +632,8 @@ fn test_wave2c_retouch_spacing_remainder_invariance() {
                 pressure: 1.0,
                 settings: settings.clone(),
                 clone_source: None,
+                layer_id: None,
+                target_mask: false,
             },
             None,
         )
@@ -703,6 +713,8 @@ fn test_wave2c_retouch_clone_all_visible_honors_clip_mask_folder_and_adjustment(
                 ..Default::default()
             },
             clone_source: Some(src),
+            layer_id: None,
+            target_mask: false,
         };
         sess.begin(doc, &params, None).unwrap();
         sess.apply_step(doc, &params, None).unwrap();
@@ -800,6 +812,7 @@ fn test_wave2c_flood_fill_premul_transparent_hidden_rgb_unified() {
             opacity: 1.0,
             refer_mode: FillReferMode::ReferActive,
             layer_id: Some(lid.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -863,6 +876,7 @@ fn test_wave2c_flood_fill_smooth_aa_straight_and_diagonal() {
             opacity: 1.0,
             refer_mode: FillReferMode::ReferAll,
             layer_id: Some(fill_lid.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -955,6 +969,7 @@ fn test_wave2c_flood_fill_close_gap_no_nub_protrusion_and_vtip_recovery() {
             opacity: 1.0,
             refer_mode: FillReferMode::ReferAll,
             layer_id: Some(fill_id.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -1028,6 +1043,7 @@ fn test_wave2c_enclose_and_paint_unfilled_when_origin_is_painted() {
             enclose_target: EncloseTarget::AllEnclosed,
             refer_mode: FillReferMode::ReferAll,
             layer_id: Some(fill_id.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -1059,6 +1075,7 @@ fn test_wave2c_enclose_and_paint_unfilled_when_origin_is_painted() {
             opacity: 1.0,
             refer_mode: FillReferMode::ReferAll,
             layer_id: Some(fill_id.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -1118,6 +1135,7 @@ fn test_wave2c_eyedropper_and_fill_honor_clip_folder_adjustment_tint_and_radius(
             opacity: 1.0,
             refer_mode: FillReferMode::ReferAll,
             layer_id: Some(base_layer_id.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -1652,6 +1670,7 @@ fn test_wave2c_vector_centripetal_catmull_rom_no_overshoot_and_monotone_radius()
             fill: true,
             anti_alias: true,
             layer_id: Some(lid.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -1759,6 +1778,7 @@ fn test_wave2c_shape_dashed_rect_and_rounded_rect_continuous_perimeter() {
         star_inner_ratio: 0.45,
         anti_alias: false,
         layer_id: None,
+        target_mask: false,
     };
     let rgba = render_shape_rgba8(&params, rect);
     let px_alpha = |x: usize, y: usize| rgba[(y * 160 + x) * 4 + 3];
@@ -1982,6 +2002,7 @@ fn enclose_soft_shape(
             enclose_target: EncloseTarget::AllEnclosed,
             refer_mode: FillReferMode::ReferReference,
             layer_id: Some(fill_id.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -2031,4 +2052,388 @@ fn test_enclose_fill_closes_gaps_in_small_shapes() {
     let (alpha, _) = enclose_soft_shape(&open_ring, 1, 20);
     assert!(alpha[100 * 200 + 97] > 0, "the inside is filled");
     assert_eq!(alpha[100 * 200 + 116], 0, "the gap does not leak");
+}
+
+// ============================================================================
+// LINK MASK TRANSFORM & LIQUIFY INHERITANCE TESTS (GPU)
+// ============================================================================
+
+fn read_mask_pixel(doc: &Document, layer_id: &str, x: i32, y: i32) -> u8 {
+    doc.layer(layer_id)
+        .and_then(|l| l.grid.read_mask8_rect(RectI32::new(x, y, 1, 1), None).ok())
+        .map(|b| b[0])
+        .unwrap_or(255)
+}
+
+#[test]
+fn test_gpu_transform_linked_mask_inheritance_and_unlinked_independence() {
+    let _dx12_guard = crate::lock_dx12_test();
+    let Some(mut renderer) = make_headless_renderer(256, 256, 256, 256) else {
+        return;
+    };
+
+    let mut doc = make_doc("tf-link-mask", 256, 256, "transparent");
+    let lid = doc.active_layer_id.clone().unwrap();
+    fill_layer_rect(&mut doc, &lid, 40, 40, 60, 60, [255, 0, 0, 255]);
+    // Reveal-all mask (255) with a black cutout (0) at (50..80, 50..80)
+    doc.add_layer_mask(&lid, 255, false).unwrap();
+    doc.layer_mut(&lid)
+        .unwrap()
+        .grid
+        .write_mask8_rect(&vec![0u8; 30 * 30], RectI32::new(50, 50, 30, 30), None)
+        .unwrap();
+
+    // 1. Linked (default = true): translating layer by (+80, +60) moves BOTH raster & mask!
+    let snap = renderer
+        .transform_begin_full(&mut doc, TransformMode::Affine, Some(&[lid.clone()]), false, false, None)
+        .unwrap();
+    let mut aff = snap.affine;
+    aff.x += 80.0;
+    aff.y += 60.0;
+    renderer
+        .transform_update(TransformUpdatePayload {
+            mode: TransformMode::Affine,
+            affine: Some(aff),
+            corners: None,
+            mesh: None,
+            puppet_pins: None,
+            cage: None,
+        })
+        .unwrap();
+    let res = renderer.transform_commit(&mut doc, None).unwrap();
+    assert!(res.modified);
+    assert_eq!(read_pixel(&doc, &lid, 130, 110)[0], 255);
+    assert_eq!(read_mask_pixel(&doc, &lid, 65, 65), 255, "old cutout vacated to default 255");
+    assert_eq!(read_mask_pixel(&doc, &lid, 145, 125), 0, "linked mask cutout moved (+80, +60)");
+
+    // Single Undo restores both raster & mask atomically
+    doc.undo();
+    assert_eq!(read_pixel(&doc, &lid, 55, 55)[0], 255);
+    assert_eq!(read_mask_pixel(&doc, &lid, 65, 65), 0, "undo restored mask cutout");
+    assert_eq!(read_mask_pixel(&doc, &lid, 145, 125), 255);
+
+    // 2. Unlinked (`mask_linked = Some(false)`): translating layer leaves mask stationary!
+    doc.layer_mut(&lid).unwrap().meta.mask_linked = Some(false);
+    let snap2 = renderer
+        .transform_begin_full(&mut doc, TransformMode::Affine, Some(&[lid.clone()]), false, false, None)
+        .unwrap();
+    let mut aff2 = snap2.affine;
+    aff2.x += 80.0;
+    aff2.y += 60.0;
+    renderer
+        .transform_update(TransformUpdatePayload {
+            mode: TransformMode::Affine,
+            affine: Some(aff2),
+            corners: None,
+            mesh: None,
+            puppet_pins: None,
+            cage: None,
+        })
+        .unwrap();
+    renderer.transform_commit(&mut doc, None).unwrap();
+    assert_eq!(read_pixel(&doc, &lid, 130, 110)[0], 255);
+    assert_eq!(read_mask_pixel(&doc, &lid, 65, 65), 0, "unlinked mask stays fixed");
+    assert_eq!(read_mask_pixel(&doc, &lid, 145, 125), 255, "unlinked mask does not move");
+
+    // 3. Direct mask edit (`target_mask = true`) while unlinked: moves ONLY mask!
+    let snap3 = renderer
+        .transform_begin_full(&mut doc, TransformMode::Affine, Some(&[lid.clone()]), false, true, None)
+        .unwrap();
+    let mut aff3 = snap3.affine;
+    aff3.x += 40.0;
+    renderer
+        .transform_update(TransformUpdatePayload {
+            mode: TransformMode::Affine,
+            affine: Some(aff3),
+            corners: None,
+            mesh: None,
+            puppet_pins: None,
+            cage: None,
+        })
+        .unwrap();
+    renderer.transform_commit(&mut doc, None).unwrap();
+    assert_eq!(read_mask_pixel(&doc, &lid, 105, 65), 0, "direct mask transform moved +40px");
+    assert_eq!(read_mask_pixel(&doc, &lid, 65, 65), 255);
+    assert_eq!(read_pixel(&doc, &lid, 130, 110)[0], 255, "raster layer stayed put");
+}
+
+#[test]
+fn test_gpu_liquify_linked_mask_inheritance_and_unlinked_independence() {
+    let _dx12_guard = crate::lock_dx12_test();
+    let Some(mut renderer) = make_headless_renderer(256, 256, 256, 256) else {
+        return;
+    };
+
+    // 1. Linked mask: Liquify Push right (+X) warps BOTH raster and mask!
+    let mut doc = make_doc("liq-link-mask", 256, 256, "transparent");
+    let lid = doc.active_layer_id.clone().unwrap();
+    fill_layer_rect(&mut doc, &lid, 60, 60, 60, 120, [255, 0, 0, 255]);
+    // Hide-all mask (0) with a white vertical stripe (255) at x=80..100, y=60..180
+    doc.add_layer_mask(&lid, 0, false).unwrap();
+    doc.layer_mut(&lid)
+        .unwrap()
+        .grid
+        .write_mask8_rect(&vec![255u8; 20 * 120], RectI32::new(80, 60, 20, 120), None)
+        .unwrap();
+
+    renderer
+        .liquify_begin_with_target(&doc, false, Some(&[lid.clone()]), false)
+        .unwrap();
+    renderer
+        .liquify_step(
+            &doc,
+            None,
+            LiquifyStepParams {
+                from_x: 90.0,
+                from_y: 120.0,
+                to_x: 150.0,
+                to_y: 120.0,
+                pressure: 1.0,
+                settings: LiquifySettings {
+                    mode: LiquifyMode::Push,
+                    size: 80.0,
+                    strength: 0.95,
+                    hardness: 0.7,
+                    use_pressure: false,
+                    multi_layer: false,
+                },
+            },
+        )
+        .unwrap();
+    renderer.liquify_commit(&mut doc, None).unwrap();
+
+    let pushed_mask_px = (105..140)
+        .filter(|&x| read_mask_pixel(&doc, &lid, x, 120) > 120)
+        .count();
+    assert!(
+        pushed_mask_px >= 5,
+        "Linked mask must be pushed right by Liquify: pushed_mask_px={pushed_mask_px}"
+    );
+
+    // Single Undo restores BOTH raster & mask
+    doc.undo();
+    assert_eq!(
+        read_mask_pixel(&doc, &lid, 120, 120),
+        0,
+        "Undo must restore mask to pre-liquify state"
+    );
+
+    // 2. Unlinked mask: Liquify Push right (+X) warps raster ONLY; mask stays untouched!
+    doc.layer_mut(&lid).unwrap().meta.mask_linked = Some(false);
+    renderer
+        .liquify_begin_with_target(&doc, false, Some(&[lid.clone()]), false)
+        .unwrap();
+    renderer
+        .liquify_step(
+            &doc,
+            None,
+            LiquifyStepParams {
+                from_x: 90.0,
+                from_y: 120.0,
+                to_x: 150.0,
+                to_y: 120.0,
+                pressure: 1.0,
+                settings: LiquifySettings {
+                    mode: LiquifyMode::Push,
+                    size: 80.0,
+                    strength: 0.95,
+                    hardness: 0.7,
+                    use_pressure: false,
+                    multi_layer: false,
+                },
+            },
+        )
+        .unwrap();
+    renderer.liquify_commit(&mut doc, None).unwrap();
+
+    let unlinked_pushed = (105..140)
+        .filter(|&x| read_mask_pixel(&doc, &lid, x, 120) > 10)
+        .count();
+    assert_eq!(
+        unlinked_pushed, 0,
+        "Unlinked mask must NOT be warped by Liquify"
+    );
+}
+
+#[test]
+fn test_gpu_layer_pose_respects_mask_linked() {
+    let _dx12_guard = crate::lock_dx12_test();
+    let Some(mut renderer) = make_headless_renderer(256, 256, 256, 256) else {
+        return;
+    };
+
+    let mut doc = make_doc("pose-link-mask", 256, 256, "transparent");
+    let lid = doc.active_layer_id.clone().unwrap();
+    // Solid red square at (20..120, 20..120) with a hide-all mask revealing ONLY (20..70, 20..120)
+    fill_layer_rect(&mut doc, &lid, 20, 20, 100, 100, [255, 0, 0, 255]);
+    doc.add_layer_mask(&lid, 0, false).unwrap();
+    doc.layer_mut(&lid)
+        .unwrap()
+        .grid
+        .write_mask8_rect(&vec![255u8; 50 * 100], RectI32::new(20, 20, 50, 100), None)
+        .unwrap();
+
+    // Pose shifts the layer +60px to the right -> raster now occupies (80..180, 20..120)
+    let mut cfg = CompositorDisplayConfig::default();
+    cfg.layer_poses.insert(
+        lid.clone(),
+        crate::compositor::LayerPose {
+            x: 60.0,
+            y: 0.0,
+            scale: 1.0,
+            rotation: 0.0,
+            pivot_x: 0.0,
+            pivot_y: 0.0,
+        },
+    );
+    let cam = CameraState {
+        pan_x: 128.0,
+        pan_y: 128.0,
+        zoom: 1.0,
+        rotation: 0.0,
+        flip_x: false,
+        flip_y: false,
+    };
+    let vp = ViewportRect {
+        x_px: 0,
+        y_px: 0,
+        width_px: 256,
+        height_px: 256,
+        dpr: 1.0,
+    };
+    let cursor = CursorConfig::default();
+
+    // 1. Linked (`mask_linked = true`): mask moves +60px -> (100, 70) is visible red!
+    renderer.render_document_frame(&doc, None, &cfg, &vp, &cam, &[], false, false, &cursor, None, true);
+    let (rw, _rh, rgba_linked) = renderer.readback_headless_rgba8().unwrap();
+    let idx_100 = (70 * rw as usize + 100) * 4;
+    assert!(
+        rgba_linked[idx_100] > 200 && rgba_linked[idx_100 + 1] < 40,
+        "Linked mask must move with LayerPose so (100,70) is visible red: {:?}",
+        &rgba_linked[idx_100..idx_100 + 4]
+    );
+
+    // 2. Unlinked (`mask_linked = false`): mask stays at (20..70) while raster moved to (80..180)
+    //    -> (100, 70) is OUTSIDE the stationary mask, so it must NOT be red!
+    doc.layer_mut(&lid).unwrap().meta.mask_linked = Some(false);
+    renderer.invalidate_compositor_cache();
+    renderer.render_document_frame(&doc, None, &cfg, &vp, &cam, &[], false, false, &cursor, None, true);
+    let (rw2, _rh2, rgba_unlinked) = renderer.readback_headless_rgba8().unwrap();
+    let idx_100_u = (70 * rw2 as usize + 100) * 4;
+    assert!(
+        rgba_unlinked[idx_100_u] < 40 || rgba_unlinked[idx_100_u + 1] > 200,
+        "Unlinked mask must stay stationary under LayerPose so (100,70) is masked out: {:?}",
+        &rgba_unlinked[idx_100_u..idx_100_u + 4]
+    );
+}
+
+#[test]
+fn test_gpu_selection_transform_affects_both_layer_and_linked_mask() {
+    let _dx12_guard = crate::lock_dx12_test();
+    let Some(mut renderer) = make_headless_renderer(256, 256, 256, 256) else {
+        return;
+    };
+
+    let mut doc = make_doc("tf-sel-link-mask", 256, 256, "transparent");
+    let lid = doc.active_layer_id.clone().unwrap();
+    fill_layer_rect(&mut doc, &lid, 20, 20, 120, 80, [255, 0, 0, 255]);
+    doc.add_layer_mask(&lid, 255, false).unwrap();
+    // Cutout A inside selection (30..50, 30..50) and Cutout B outside selection (100..120, 30..50)
+    doc.layer_mut(&lid)
+        .unwrap()
+        .grid
+        .write_mask8_rect(&vec![0u8; 20 * 20], RectI32::new(30, 30, 20, 20), None)
+        .unwrap();
+    doc.layer_mut(&lid)
+        .unwrap()
+        .grid
+        .write_mask8_rect(&vec![0u8; 20 * 20], RectI32::new(100, 30, 20, 20), None)
+        .unwrap();
+
+    let mut sel = crate::selection::SparseSelectionMask::new_empty(256, 256);
+    sel.combine_rect(
+        RectI32::new(20, 20, 50, 50),
+        &vec![255u8; 50 * 50],
+        crate::selection::SelectionCombineMode::Replace,
+    );
+    doc.selection = Some(sel);
+
+    // 1. Linked + activeEditTarget='layer' (`target_mask = false`): BOTH layer & mask inside selection move!
+    let snap = renderer
+        .transform_begin_full(&mut doc, TransformMode::Affine, Some(&[lid.clone()]), false, false, None)
+        .unwrap();
+    let mut aff = snap.affine;
+    aff.x += 120.0;
+    aff.y += 100.0;
+    renderer
+        .transform_update(TransformUpdatePayload {
+            mode: TransformMode::Affine,
+            affine: Some(aff),
+            corners: None,
+            mesh: None,
+            puppet_pins: None,
+            cage: None,
+        })
+        .unwrap();
+    renderer.transform_commit(&mut doc, None).unwrap();
+
+    assert_eq!(read_pixel(&doc, &lid, 160, 140)[0], 255, "selected raster moved (+120, +100)");
+    assert_eq!(read_pixel(&doc, &lid, 40, 40)[3], 0, "old selected raster lifted");
+    assert_eq!(read_mask_pixel(&doc, &lid, 40, 40), 255, "old selected mask lifted to default");
+    assert_eq!(read_mask_pixel(&doc, &lid, 160, 140), 0, "selected linked mask moved (+120, +100)");
+    assert_eq!(read_mask_pixel(&doc, &lid, 110, 40), 0, "unselected mask stayed fixed");
+
+    // Undo restores both raster & mask
+    doc.undo();
+    assert_eq!(read_pixel(&doc, &lid, 40, 40)[0], 255);
+    assert_eq!(read_mask_pixel(&doc, &lid, 40, 40), 0);
+    assert_eq!(read_mask_pixel(&doc, &lid, 160, 140), 255);
+
+    // 2. Linked + activeEditTarget='mask' (`target_mask = true`): BOTH mask & layer inside selection move!
+    let snap2 = renderer
+        .transform_begin_full(&mut doc, TransformMode::Affine, Some(&[lid.clone()]), false, true, None)
+        .unwrap();
+    let mut aff2 = snap2.affine;
+    aff2.x += 120.0;
+    aff2.y += 100.0;
+    renderer
+        .transform_update(TransformUpdatePayload {
+            mode: TransformMode::Affine,
+            affine: Some(aff2),
+            corners: None,
+            mesh: None,
+            puppet_pins: None,
+            cage: None,
+        })
+        .unwrap();
+    renderer.transform_commit(&mut doc, None).unwrap();
+
+    assert_eq!(read_pixel(&doc, &lid, 160, 140)[0], 255, "linked raster moved with mask selection");
+    assert_eq!(read_mask_pixel(&doc, &lid, 160, 140), 0, "mask selection moved");
+
+    doc.undo();
+
+    // 3. Unlinked + activeEditTarget='layer': ONLY layer inside selection moves; mask stays fixed!
+    doc.layer_mut(&lid).unwrap().meta.mask_linked = Some(false);
+    let snap3 = renderer
+        .transform_begin_full(&mut doc, TransformMode::Affine, Some(&[lid.clone()]), false, false, None)
+        .unwrap();
+    let mut aff3 = snap3.affine;
+    aff3.x += 120.0;
+    aff3.y += 100.0;
+    renderer
+        .transform_update(TransformUpdatePayload {
+            mode: TransformMode::Affine,
+            affine: Some(aff3),
+            corners: None,
+            mesh: None,
+            puppet_pins: None,
+            cage: None,
+        })
+        .unwrap();
+    renderer.transform_commit(&mut doc, None).unwrap();
+
+    assert_eq!(read_pixel(&doc, &lid, 160, 140)[0], 255, "selected raster moved");
+    assert_eq!(read_mask_pixel(&doc, &lid, 40, 40), 0, "unlinked mask stayed fixed");
+    assert_eq!(read_mask_pixel(&doc, &lid, 160, 140), 255, "unlinked mask did not move");
 }

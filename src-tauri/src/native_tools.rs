@@ -19,17 +19,18 @@ use ink_engine::selection::ops::{
 use ink_engine::selection::{
     clear_outside_selection, clear_selection_pixels, copy_selection, cut_selection,
     fill_selection_color, fill_selection_mask, move_selection_to_new_layer, paste_selection,
-    select_lasso, select_layer_alpha, select_magic_wand, select_rect, MaskFillRegion,
+    select_lasso, select_layer_alpha_for_target, select_magic_wand, select_rect, MaskFillRegion,
     SelectionCombineMode, SelectionFillResult, SelectionMetaSnapshot, SparseSelectionMask, WandReferMode,
 };
 use ink_engine::tiles::{parse_hex_rgba8, RectI32, TileCoord};
 use ink_engine::engine::{VectorEdit, VectorEditMode, VectorEditResult};
 use ink_engine::tools::vector_lines::VectorEraserMode;
 use ink_engine::tools::{
-    apply_image_op_to_document, commit_gradient_to_document, commit_shape_to_document,
-    compute_layer_histogram, easy_fill_document, easy_fill_preview, enclose_and_fill_document, flood_fill_document, lasso_fill_document,
+    apply_image_op_to_document_for_target, commit_gradient_to_document, commit_shape_to_document,
+    compute_layer_histogram_for_target, easy_fill_document, easy_fill_preview, enclose_and_fill_document, flood_fill_document, lasso_fill_document,
     paint_unfilled_document, pick_color_document_for_layer_with_radius, rasterize_bezier_path,
-    recognize_quick_shape, render_gradient_rgba8, render_image_op_layer_preview_rgba, render_shape_rgba8,
+    recognize_quick_shape, render_gradient_rgba8, render_image_op_layer_preview_rgba,
+    render_image_op_mask_preview_u8, render_shape_rgba8,
     shape_bounds, BezierPathParams, EasyFillCache, EasyFillParams,
     EasyFillPreviewOptions, EncloseFillParams, FillOutcome, FilterApplyResult,
     FloodFillParams, GradientCommitResult, GradientParams, ImageOpSpec, LassoFillParams,
@@ -375,6 +376,9 @@ where
                 &stroke_list(&src_layer),
             );
             dst_layer.grid = src_layer.grid;
+            if src_layer.meta.mask_version != dst_layer.meta.mask_version {
+                dst_layer.meta.mask_version = src_layer.meta.mask_version;
+            }
             if let Some(delta) = stroke_delta {
                 doc.apply_stroke_list_delta(&delta, false);
             }
@@ -561,12 +565,63 @@ pub async fn native_select_layer_alpha(
     doc_id: Option<String>,
     layer_id: Option<String>,
     mode: Option<SelectionCombineMode>,
+    target_mask: Option<bool>,
 ) -> Result<SelectionMetaSnapshot, String> {
+    let app_for_worker = app.clone();
+    let target_mask = target_mask.unwrap_or(false);
     let (did, snap) = tauri::async_runtime::spawn_blocking(
         move || -> Result<(String, SelectionMetaSnapshot), String> {
             native_engine::barrier_flush_active_stroke(true);
             let did = resolve_doc_id(doc_id.as_deref())?;
             let docs = documents_handle();
+
+            // Commit any active floating selection directly on `doc` before taking a read-only
+            // CoW snapshot, so lifted pixels and undo history are never discarded on write-back.
+            let committed_float = {
+                let mut mgr = docs.write();
+                let scratch = std::sync::Arc::clone(mgr.scratch_backend());
+                let doc = mgr
+                    .get_document_mut(&did)
+                    .ok_or_else(|| format!("Document not found: {did}"))?;
+                let lid = layer_id
+                    .clone()
+                    .or_else(|| doc.active_layer_id.clone())
+                    .ok_or_else(|| "No active layer".to_string())?;
+                let eligible = doc.layer(&lid).is_some_and(|l| {
+                    if target_mask {
+                        l.grid.has_mask
+                    } else {
+                        l.meta.layer_type.has_tiles()
+                    }
+                });
+                if eligible
+                    && doc
+                        .selection
+                        .as_ref()
+                        .is_some_and(|s| s.floating.is_some())
+                {
+                    let fl_layer = doc
+                        .selection
+                        .as_ref()
+                        .and_then(|s| s.floating.as_ref().map(|f| f.layer_id.clone()));
+                    let dirty = fl_layer.into_iter().collect::<Vec<_>>();
+                    let probe = if dirty.is_empty() {
+                        None
+                    } else {
+                        collab_probe(doc, Some(&dirty))
+                    };
+                    let _ = commit_floating_selection(doc, Some(scratch.as_ref()))?;
+                    let collab = collab_finish(&did, doc, probe, None);
+                    Some((dirty, collab))
+                } else {
+                    None
+                }
+            };
+            if let Some((dirty, collab)) = committed_float {
+                notify_after_doc_mutation(&app_for_worker, &did, dirty);
+                emit_collab_local_pixels(&app_for_worker, collab);
+            }
+
             let (mut doc_snap, scratch, lid, before_fp) = {
                 let mgr = docs.read();
                 let scratch = std::sync::Arc::clone(mgr.scratch_backend());
@@ -584,10 +639,11 @@ pub async fn native_select_layer_alpha(
                 )
             };
             let s = crate::system_perf::run_on_worker_pool(|| {
-                select_layer_alpha(
+                select_layer_alpha_for_target(
                     &mut doc_snap,
                     &lid,
                     mode.unwrap_or(SelectionCombineMode::Replace),
+                    target_mask,
                     Some(scratch.as_ref()),
                 )
             })?;
@@ -600,10 +656,11 @@ pub async fn native_select_layer_alpha(
                 doc.dirty_for_render = true;
                 s
             } else {
-                let fresh = select_layer_alpha(
+                let fresh = select_layer_alpha_for_target(
                     doc,
                     &lid,
                     mode.unwrap_or(SelectionCombineMode::Replace),
+                    target_mask,
                     Some(scratch.as_ref()),
                 )?;
                 doc.dirty_for_render = true;
@@ -1289,11 +1346,13 @@ pub async fn native_selection_get_state(
 pub async fn native_liquify_begin(
     multi_layer: Option<bool>,
     layer_ids: Option<Vec<String>>,
+    target_mask: Option<bool>,
 ) -> Result<Vec<String>, String> {
+    let target_mask = target_mask.unwrap_or(false);
     tokio::task::spawn_blocking(move || {
         native_engine::barrier_flush_active_stroke(true);
         stash_session_probe(&LIQUIFY_SESSION_PROBE);
-        let res = native_engine::liquify_begin(multi_layer.unwrap_or(false), layer_ids);
+        let res = native_engine::liquify_begin(multi_layer.unwrap_or(false), layer_ids, target_mask);
         if res.is_err() {
             drop_session_probe(&LIQUIFY_SESSION_PROBE);
         }
@@ -1593,12 +1652,14 @@ pub async fn native_transform_begin(
     mode: TransformMode,
     layer_ids: Option<Vec<String>>,
     ignore_selection: Option<bool>,
+    target_mask: Option<bool>,
 ) -> Result<TransformSessionSnapshot, String> {
     let ignore_sel = ignore_selection.unwrap_or(false);
+    let target_mask = target_mask.unwrap_or(false);
     tokio::task::spawn_blocking(move || {
         native_engine::barrier_flush_active_stroke(true);
         stash_session_probe(&TRANSFORM_SESSION_PROBE);
-        let res = native_engine::transform_begin(mode, layer_ids, ignore_sel);
+        let res = native_engine::transform_begin(mode, layer_ids, ignore_sel, target_mask);
         if res.is_err() {
             drop_session_probe(&TRANSFORM_SESSION_PROBE);
         }
@@ -1767,6 +1828,20 @@ pub async fn native_retouch_cancel(
 // 6. Gradients, Shapes & QuickShape (Live GPU Preview + Commit)
 // ============================================================================
 
+fn desaturate_rgba8_to_luminance(rgba: &mut [u8]) {
+    for px in rgba.chunks_exact_mut(4) {
+        let lum = ((u32::from(px[0]) * 299
+            + u32::from(px[1]) * 587
+            + u32::from(px[2]) * 114
+            + 500)
+            / 1000)
+            .min(255) as u8;
+        px[0] = lum;
+        px[1] = lum;
+        px[2] = lum;
+    }
+}
+
 #[tauri::command]
 pub async fn native_gradient_preview(
     doc_id: Option<String>,
@@ -1793,6 +1868,9 @@ pub async fn native_gradient_preview(
         };
         let mut rgba =
             crate::system_perf::run_on_worker_pool(|| render_gradient_rgba8(&params, target));
+        if params.target_mask {
+            desaturate_rgba8_to_luminance(&mut rgba);
+        }
         if let Some(ref sel) = sel_clone {
             let mask = sel.read_rect(target);
             for (i, &m) in mask.iter().enumerate() {
@@ -1852,7 +1930,11 @@ pub async fn native_shape_preview(
         if rect.is_empty() {
             return Ok((rect, Vec::new()));
         }
-        let rgba = crate::system_perf::run_on_worker_pool(|| render_shape_rgba8(&params, rect));
+        let mut rgba =
+            crate::system_perf::run_on_worker_pool(|| render_shape_rgba8(&params, rect));
+        if params.target_mask {
+            desaturate_rgba8_to_luminance(&mut rgba);
+        }
         Ok((rect, rgba))
     })
     .await
@@ -1909,8 +1991,43 @@ pub async fn native_image_op_preview(
     doc_id: Option<String>,
     layer_id: Option<String>,
     op: ImageOpSpec,
+    target_mask: Option<bool>,
 ) -> Result<RectI32, String> {
     let did = resolve_doc_id(doc_id.as_deref())?;
+    let is_mask = target_mask.unwrap_or(false);
+    if is_mask {
+        let (lid, rect, mask8) = tokio::task::spawn_blocking(
+            move || -> Result<(String, RectI32, Vec<u8>), String> {
+                native_engine::barrier_flush_active_stroke(true);
+                let (doc_snap, scratch) = {
+                    let docs = documents_handle();
+                    let mgr = docs.read();
+                    let scratch = std::sync::Arc::clone(mgr.scratch_backend());
+                    let doc = mgr
+                        .get_document(&did)
+                        .ok_or_else(|| format!("Document not found: {did}"))?;
+                    (doc.clone_cow_snapshot_for_tool(), scratch)
+                };
+                crate::system_perf::run_on_worker_pool(|| {
+                    render_image_op_mask_preview_u8(
+                        &doc_snap,
+                        layer_id.as_deref(),
+                        &op,
+                        Some(scratch.as_ref()),
+                    )
+                })
+            },
+        )
+        .await
+        .map_err(|e| format!("Image op mask preview worker failed: {e}"))??;
+        if rect.is_empty() {
+            native_engine::clear_tool_preview();
+        } else {
+            native_engine::set_tool_preview_mask8(rect, mask8, lid);
+        }
+        return Ok(rect);
+    }
+
     let (lid, rect, rgba, opacity) =
         tokio::task::spawn_blocking(move || -> Result<(String, RectI32, Vec<u8>, f32), String> {
             native_engine::barrier_flush_active_stroke(true);
@@ -1950,13 +2067,23 @@ pub async fn native_image_op_apply(
     doc_id: Option<String>,
     layer_id: Option<String>,
     op: ImageOpSpec,
+    target_mask: Option<bool>,
 ) -> Result<FilterApplyResult, String> {
     let did = resolve_doc_id(doc_id.as_deref())?;
     let did_clone = did.clone();
+    let is_mask = target_mask.unwrap_or(false);
     let (res, collab) = tokio::task::spawn_blocking(move || -> Result<(FilterApplyResult, Option<CollabLocalPixelsPayload>), String> {
         run_off_lock_single_layer_op(
             &did_clone,
-            |doc, scratch| apply_image_op_to_document(doc, layer_id.as_deref(), &op, scratch),
+            |doc, scratch| {
+                apply_image_op_to_document_for_target(
+                    doc,
+                    layer_id.as_deref(),
+                    &op,
+                    is_mask,
+                    scratch,
+                )
+            },
             |r| r.modified.then_some(r.layer_id.as_str()),
         )
     })
@@ -1974,8 +2101,10 @@ pub async fn native_image_op_apply(
 pub async fn native_layer_histogram(
     doc_id: Option<String>,
     layer_id: Option<String>,
+    target_mask: Option<bool>,
 ) -> Result<LayerHistogram, String> {
     let did = resolve_doc_id(doc_id.as_deref())?;
+    let is_mask = target_mask.unwrap_or(false);
     tokio::task::spawn_blocking(move || -> Result<LayerHistogram, String> {
         native_engine::barrier_flush_active_stroke(true);
         let (doc_snap, scratch) = {
@@ -1987,7 +2116,12 @@ pub async fn native_layer_histogram(
                 .ok_or_else(|| format!("Document not found: {did}"))?;
             (doc.clone_cow_snapshot(), scratch)
         };
-        compute_layer_histogram(&doc_snap, layer_id.as_deref(), Some(scratch.as_ref()))
+        compute_layer_histogram_for_target(
+            &doc_snap,
+            layer_id.as_deref(),
+            is_mask,
+            Some(scratch.as_ref()),
+        )
     })
     .await
     .map_err(|e| format!("Histogram worker failed: {e}"))?

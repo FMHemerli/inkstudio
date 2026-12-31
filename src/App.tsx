@@ -100,6 +100,7 @@ import {
   computeMoveLayerStep,
   getAdjacentVisibleLayerId,
   getFolderDescendantIds,
+  runGuardedLayerMaskAction,
 } from './hooks/layerManager/layerTreeOps';
 import { useCollabSync } from './hooks/useCollabSync';
 import { useTonalAndFilterActions } from './hooks/useTonalAndFilterActions';
@@ -971,6 +972,7 @@ export function App() {
     toggleVisibility: layerMgr.toggleVisibility,
     setOpacity: layerMgr.setOpacity,
     clearActiveLayer: layerMgr.clearActiveLayer,
+    removeLayerMask: layerMgr.removeLayerMask,
     updateLayerThumbnail: layerMgr.updateLayerThumbnail,
     showToast,
   });
@@ -1363,6 +1365,7 @@ export function App() {
     selectedLayerIds: layerMgr.selectedLayerIds,
     selection: selectionTools.selection,
     setSelection: selectionTools.setSelection,
+    handleCommitFloatingSelection: selectionTools.handleCommitFloatingSelection,
     flushPendingHistoryTasks: drawing.flushPendingHistoryTasks,
     updateLayerThumbnail: layerMgr.updateLayerThumbnail,
     upsertTextLayer: layerMgr.upsertTextLayer,
@@ -1376,6 +1379,7 @@ export function App() {
     layers: layerMgr.layers,
     activeLayer: layerMgr.activeLayer,
     activeLayerId: layerMgr.activeLayerId,
+    selectedLayerIds: layerMgr.selectedLayerIds,
     selection: selectionTools.selection,
     zoomRef: nav.navigation.zoomRef,
     flushPendingHistoryTasks: drawing.flushPendingHistoryTasks,
@@ -1393,6 +1397,7 @@ export function App() {
     layers: layerMgr.layers,
     activeLayer: layerMgr.activeLayer,
     activeLayerId: layerMgr.activeLayerId,
+    selectedLayerIds: layerMgr.selectedLayerIds,
     selection: selectionTools.selection,
     flushPendingHistoryTasks: drawing.flushPendingHistoryTasks,
     isLayerEffectivelyVisible: layerMgr.isLayerEffectivelyVisible,
@@ -1410,6 +1415,7 @@ export function App() {
     layers: layerMgr.layers,
     activeLayer: layerMgr.activeLayer,
     activeLayerId: layerMgr.activeLayerId,
+    selectedLayerIds: layerMgr.selectedLayerIds,
     selection: selectionTools.selection,
     zoomRef: nav.navigation.zoomRef,
     flushPendingHistoryTasks: drawing.flushPendingHistoryTasks,
@@ -1449,6 +1455,7 @@ export function App() {
     layers: layerMgr.layers,
     activeLayer: layerMgr.activeLayer,
     activeLayerId: layerMgr.activeLayerId,
+    selectedLayerIds: layerMgr.selectedLayerIds,
     selection: selectionTools.selection,
     setActiveLayerId: layerMgr.setActiveLayerId,
     updateLayerThumbnail: layerMgr.updateLayerThumbnail,
@@ -1984,23 +1991,18 @@ export function App() {
 
   const handleRecordedTonalApply = useCallback(
     (...args: Parameters<typeof tonalActions.handleTonalApply>) => {
-      tonalActions.handleTonalApply(...args);
-      recordTonalStep(args[0], args[1]);
+      if (tonalActions.handleTonalApply(...args)) {
+        recordTonalStep(args[0], args[1]);
+      }
     },
     [tonalActions.handleTonalApply, recordTonalStep]
   );
 
   const handleRecordedReverseGradient = useCallback(() => {
-    tonalActions.handleApplyReverseGradient();
-    if (layerMgr.activeLayer?.type === 'raster' && canRecordPixelStep()) {
+    if (tonalActions.handleApplyReverseGradient()) {
       recordTonalStep('reverse-gradient');
     }
-  }, [
-    tonalActions.handleApplyReverseGradient,
-    layerMgr.activeLayer,
-    canRecordPixelStep,
-    recordTonalStep,
-  ]);
+  }, [tonalActions.handleApplyReverseGradient, recordTonalStep]);
 
   const handleRecordedAddLayer = useCallback(
     (type: 'raster' | 'folder' | 'vector' = 'raster') => {
@@ -2414,67 +2416,69 @@ export function App() {
 
   const handleGuardedAddLayerMask = useCallback(
     (...args: Parameters<typeof layerMgr.addLayerMask>) => {
-      const lockReason = getEffectiveLockReason(layerMgr.layers, args[0]);
-      if (lockReason) {
-        showToast(getLockToastMessage(lockReason));
-        return;
-      }
-      if (!checkCollabLayerEdit(args[0])) return;
-      layerMgr.addLayerMask(...args);
+      runGuardedLayerMaskAction({
+        layers: layerMgr.layers,
+        layerId: args[0],
+        checkCollabLayerEdit,
+        showToast,
+        action: () => layerMgr.addLayerMask(...args),
+      });
     },
     [checkCollabLayerEdit, layerMgr.layers, layerMgr.addLayerMask, showToast]
   );
 
   const handleGuardedRemoveLayerMask = useCallback(
     (...args: Parameters<typeof layerMgr.removeLayerMask>) => {
-      const lockReason = getEffectiveLockReason(layerMgr.layers, args[0]);
-      if (lockReason) {
-        showToast(getLockToastMessage(lockReason));
-        return;
-      }
-      if (!checkCollabLayerEdit(args[0])) return;
-      layerMgr.removeLayerMask(...args);
+      runGuardedLayerMaskAction({
+        layers: layerMgr.layers,
+        layerId: args[0],
+        checkCollabLayerEdit,
+        showToast,
+        action: () => layerMgr.removeLayerMask(...args),
+      });
     },
     [checkCollabLayerEdit, layerMgr.layers, layerMgr.removeLayerMask, showToast]
   );
 
   const handleGuardedToggleLayerMask = useCallback(
     (layerId: string) => {
-      const lockReason = getEffectiveLockReason(layerMgr.layers, layerId);
-      if (lockReason) {
-        showToast(getLockToastMessage(lockReason));
-        return;
-      }
-      if (!checkCollabLayerEdit(layerId)) return;
-      layerMgr.toggleLayerMask(layerId);
+      runGuardedLayerMaskAction({
+        layers: layerMgr.layers,
+        layerId,
+        allowWhenLocked: true,
+        checkCollabLayerEdit,
+        showToast,
+        action: () => layerMgr.toggleLayerMask(layerId),
+      });
     },
     [checkCollabLayerEdit, layerMgr.layers, layerMgr.toggleLayerMask, showToast]
   );
 
   const handleGuardedToggleMaskLinked = useCallback(
     (layerId: string) => {
-      const lockReason = getEffectiveLockReason(layerMgr.layers, layerId);
-      if (lockReason) {
-        showToast(getLockToastMessage(lockReason));
-        return;
-      }
-      if (!checkCollabLayerEdit(layerId)) return;
-      layerMgr.toggleMaskLinked(layerId);
+      runGuardedLayerMaskAction({
+        layers: layerMgr.layers,
+        layerId,
+        checkCollabLayerEdit,
+        showToast,
+        action: () => layerMgr.toggleMaskLinked(layerId),
+      });
     },
     [checkCollabLayerEdit, layerMgr.layers, layerMgr.toggleMaskLinked, showToast]
   );
 
   const handleRecordedApplyFilter = useCallback(
     (type: FilterType, params?: import('./hooks/useTonalAndFilterActions').AnyFilterParams) => {
-      tonalActions.handleApplyFilter(type, params);
-      autoActionStoreActions.recordStep(
-        'apply-filter',
-        t('Filter: {type}', { type: td(FILTER_LABELS[type]) }),
-        {
-          filterType: type,
-          ...(params || {}),
-        }
-      );
+      if (tonalActions.handleApplyFilter(type, params)) {
+        autoActionStoreActions.recordStep(
+          'apply-filter',
+          t('Filter: {type}', { type: td(FILTER_LABELS[type]) }),
+          {
+            filterType: type,
+            ...(params || {}),
+          }
+        );
+      }
     },
     [tonalActions.handleApplyFilter]
   );
@@ -2852,6 +2856,7 @@ export function App() {
       // Auto-create a new frame cel when starting a drawing mutation on an empty animation frame
       // (non-native tools & web fallback; native DX12 brush strokes also handle this atomically in Rust).
       if (
+        !effectiveIsMaskMode &&
         activeAnimationTimeline &&
         !activeAnimationTimeline.isPlaying &&
         !isInSymbol(activeAnimationTimeline, layerMgr.layersRef.current, layerMgr.activeLayerId) &&
@@ -2908,17 +2913,20 @@ export function App() {
           showToast(getLockToastMessage(brushLockReason));
           return;
         }
-        if (curLayer?.type === 'text') {
+        if (!effectiveIsMaskMode && curLayer?.type === 'text') {
           activePointerToolRef.current = null;
           showToast(t('Use Text/Object tool to edit, or Rasterize Layer to paint directly'));
           return;
         }
-        if (curLayer?.type === 'frame-folder') {
+        if (!effectiveIsMaskMode && curLayer?.type === 'frame-folder') {
           activePointerToolRef.current = null;
           showToast(t('Select a child layer inside the Frame Border Folder to draw'));
           return;
         }
-        if (activeAnimationTimeline?.symbols?.some((s) => s.layerId === curLayer?.id)) {
+        if (
+          !effectiveIsMaskMode &&
+          activeAnimationTimeline?.symbols?.some((s) => s.layerId === curLayer?.id)
+        ) {
           activePointerToolRef.current = null;
           showToast(t('Choose or add a drawing of the symbol to draw here'));
           return;
@@ -2975,6 +2983,7 @@ export function App() {
       layerMgr.activeLayer,
       layerMgr.activeLayerId,
       layerMgr.layersRef,
+      effectiveIsMaskMode,
       activeAnimationTimeline,
       handleAddAnimationCel,
       showToast,
@@ -3128,7 +3137,7 @@ export function App() {
     handleContractSelection: selectionTools.handleContractSelection,
     handleFeatherSelection: selectionTools.handleFeatherSelection,
     handlePromptSelectionAmount,
-    handleSelectLayerPixels: () => selectionTools.handleSelectLayerPixels(),
+    handleSelectLayerPixels: selectionTools.handleSelectLayerPixels,
     handleCropToSelection,
     handleQuickTransformLayer: selectionTools.handleQuickTransformLayer,
     handleMergeVisibleToNewLayer: () => void handleMergeVisibleToNewLayer(),
@@ -3561,6 +3570,7 @@ export function App() {
         handleMoveActiveLayer={handleMoveActiveLayer}
         handleToggleActiveLayerProperty={handleToggleActiveLayerProperty}
         handleSelectLayerPixels={selectionTools.handleSelectLayerPixels}
+        removeLayerMask={handleGuardedRemoveLayerMask}
         handleQuickTransformLayer={selectionTools.handleQuickTransformLayer}
         handleFillSelectionColor={handleRecordedFillColor}
         handleCropToSelection={handleCropToSelection}

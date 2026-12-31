@@ -210,7 +210,10 @@ export function matchesLayerFilter(layer: LayerItem, criteria: LayerFilterCriter
       return Boolean(layer.toneEnabled || layer.isToneLayer);
     case 'masked':
       return Boolean(
-        layer.maskCanvas || layer.maskEnabled !== undefined || layer.maskThumbnailUrl
+        layer.hasMask ||
+          layer.maskCanvas ||
+          layer.maskEnabled !== undefined ||
+          layer.maskThumbnailUrl
       );
     case 'reference':
       return Boolean(layer.isReference);

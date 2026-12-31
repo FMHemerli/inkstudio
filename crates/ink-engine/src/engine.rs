@@ -559,10 +559,20 @@ impl EngineHandle {
         multi_layer: bool,
         layer_ids: Option<Vec<String>>,
     ) -> Result<Vec<String>, String> {
+        self.liquify_begin_with_target(multi_layer, layer_ids, false)
+    }
+
+    pub fn liquify_begin_with_target(
+        &self,
+        multi_layer: bool,
+        layer_ids: Option<Vec<String>>,
+        target_mask: bool,
+    ) -> Result<Vec<String>, String> {
         let (tx, rx) = crossbeam_channel::bounded(1);
         self.send_command(EngineCommand::LiquifyBegin {
             multi_layer,
             layer_ids,
+            target_mask,
             reply: tx,
         });
         rx.recv_timeout(Duration::from_secs(10))
@@ -600,11 +610,22 @@ impl EngineHandle {
         layer_ids: Option<Vec<String>>,
         ignore_selection: bool,
     ) -> Result<crate::tools::TransformSessionSnapshot, String> {
+        self.transform_begin_full(mode, layer_ids, ignore_selection, false)
+    }
+
+    pub fn transform_begin_full(
+        &self,
+        mode: crate::tools::TransformMode,
+        layer_ids: Option<Vec<String>>,
+        ignore_selection: bool,
+        target_mask: bool,
+    ) -> Result<crate::tools::TransformSessionSnapshot, String> {
         let (tx, rx) = crossbeam_channel::bounded(1);
         self.send_command(EngineCommand::TransformBegin {
             mode,
             layer_ids,
             ignore_selection,
+            target_mask,
             reply: tx,
         });
         rx.recv_timeout(Duration::from_secs(15))
@@ -890,6 +911,19 @@ pub(crate) fn stroke_touched_raster_coords(
     out.sort_unstable_by_key(|c| (c.ty, c.tx));
     out.dedup();
     out
+}
+
+/// Returns true when a non-mask native brush stroke is allowed to commit raw raster pixels onto
+/// `layer`'s tiles in `finish_and_commit_gpu_stroke_inner`. Stroke-backed Vector layers
+/// (`vector_strokes.is_some()`) are committed by `finish_vector_stroke` before that path runs,
+/// while legacy pixel-only Vector layers (`vector_strokes.is_none()`) still commit here.
+#[inline]
+fn can_paint_layer_pixels(layer: &crate::document::LayerNode) -> bool {
+    matches!(
+        layer.meta.layer_type,
+        crate::document::LayerType::Raster | crate::document::LayerType::Frame
+    ) || (layer.meta.layer_type == crate::document::LayerType::Vector
+        && layer.meta.vector_strokes.is_none())
 }
 
 /// Active Phase 4 GPU stroke session state owned strictly by the engine thread.
@@ -2118,6 +2152,13 @@ impl EngineThreadState {
                 && active_layer_opt
                     .as_ref()
                     .is_some_and(|(_, l)| l.grid.has_mask);
+            if is_mask_stroke
+                && active_layer_opt
+                    .as_ref()
+                    .is_some_and(|(_, l)| l.is_mask_disabled())
+            {
+                return;
+            }
             let hidden_by_cel_override = active_layer_opt.as_ref().is_some_and(|(id, _)| {
                 // The cel can also be a folder around the layer
                 std::iter::successors(Some(id), |id| doc.layer(id)?.meta.parent_id.as_ref())
@@ -2198,12 +2239,15 @@ impl EngineThreadState {
                     return;
                 };
                 let poses = &self.display_config.layer_poses;
+                let can_paint_layer = is_mask_stroke || layer.meta.layer_type.has_tiles();
+                let blocked_by_pose = LayerPlacements::is_moved(&doc.layers, poses, &layer_id)
+                    && !(is_mask_stroke && !layer.meta.mask_linked.unwrap_or(true));
                 if !is_selection_stroke
-                    && ((!is_mask_stroke && !layer.meta.layer_type.has_tiles())
+                    && (!can_paint_layer
                         || doc.is_layer_effectively_locked(&layer_id)
                         || hidden_by_cel_override
                         || !doc.is_layer_effectively_visible(&layer_id)
-                        || LayerPlacements::is_moved(&doc.layers, poses, &layer_id))
+                        || blocked_by_pose)
                 {
                     return;
                 }
@@ -3442,8 +3486,11 @@ impl EngineThreadState {
                 self.renderer.clear_live_stroke();
                 return;
             };
-            let is_editable = (active.is_mask_stroke || layer.meta.layer_type.has_tiles())
-                && !doc.is_layer_effectively_locked(&active.layer_id);
+            let is_editable = (if active.is_mask_stroke {
+                layer.grid.has_mask && !layer.is_mask_disabled()
+            } else {
+                can_paint_layer_pixels(layer)
+            }) && !doc.is_layer_effectively_locked(&active.layer_id);
             if !is_editable {
                 self.renderer.clear_live_stroke();
                 self.dirty = true;
@@ -4641,7 +4688,26 @@ impl EngineThreadState {
                         let mut mgr = self.documents.write();
                         if let Some(doc) = mgr.active_document_mut() {
                             if let Some(aid) = doc.active_layer_id.clone() {
-                                let _ = doc.clear_layer(&aid, true);
+                                if self.mask_mode && doc.layer(&aid).is_some_and(|l| l.grid.has_mask)
+                                {
+                                    if !doc.layer(&aid).is_some_and(|l| l.is_mask_disabled()) {
+                                        if doc.selection.is_some() {
+                                            let _ = crate::selection::fill_selection_mask(
+                                                doc,
+                                                &aid,
+                                                0,
+                                                1.0,
+                                                crate::selection::MaskFillRegion::Inside,
+                                                "Clear Selection",
+                                                None,
+                                            );
+                                        } else {
+                                            let _ = doc.clear_layer_mask(&aid, true);
+                                        }
+                                    }
+                                } else {
+                                    let _ = doc.clear_layer(&aid, true);
+                                }
                             }
                             Some((doc.id.clone(), doc.history.snapshot()))
                         } else {
@@ -4741,15 +4807,17 @@ impl EngineThreadState {
                 EngineCommand::LiquifyBegin {
                     multi_layer,
                     layer_ids,
+                    target_mask,
                     reply,
                 } => {
                     let res = {
                         let mgr = self.documents.read();
                         match mgr.active_document() {
-                            Some(doc) => self.renderer.liquify_begin(
+                            Some(doc) => self.renderer.liquify_begin_with_target(
                                 doc,
                                 multi_layer,
                                 layer_ids.as_deref(),
+                                target_mask,
                             ),
                             None => Err("No active document".to_string()),
                         }
@@ -4799,6 +4867,7 @@ impl EngineThreadState {
                     mode,
                     layer_ids,
                     ignore_selection,
+                    target_mask,
                     reply,
                 } => {
                     let res = {
@@ -4806,11 +4875,12 @@ impl EngineThreadState {
                         let scratch = Arc::clone(mgr.scratch_backend());
                         match mgr.active_document_mut() {
                             Some(doc) => {
-                                let r = self.renderer.transform_begin_with_options(
+                                let r = self.renderer.transform_begin_full(
                                     doc,
                                     mode,
                                     layer_ids.as_deref(),
                                     ignore_selection,
+                                    target_mask,
                                     Some(scratch.as_ref()),
                                 );
                                 if r.is_ok() {
@@ -4872,6 +4942,15 @@ impl EngineThreadState {
                 } => {
                     self.renderer
                         .set_tool_preview_rgba8(rect, &rgba, opacity, replaced_layer_id);
+                    self.dirty = true;
+                }
+                EngineCommand::SetToolPreviewMask8 {
+                    rect,
+                    mask8,
+                    layer_id,
+                } => {
+                    self.renderer
+                        .set_tool_preview_mask8(rect, &mask8, layer_id);
                     self.dirty = true;
                 }
                 EngineCommand::ClearToolPreview => {

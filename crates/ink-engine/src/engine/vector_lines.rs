@@ -255,6 +255,7 @@ impl EngineThreadState {
                 fill: true,
                 anti_alias: true,
                 layer_id: Some(canvas.layer_id.clone()),
+                target_mask: false,
             };
             let scratch = Arc::clone(&canvas.scratch);
             rasterize_bezier_path(&mut canvas.doc, &params, Some(scratch.as_ref()))?;

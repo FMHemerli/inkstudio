@@ -390,6 +390,7 @@ export function useLayerPropertiesAndMasks(
       const target = prev.find((l) => l.id === layerId);
       if (!target || (!target.hasMask && !target.maskCanvas)) return;
       if (isLayerEffectivelyLocked(prev, layerId)) return;
+      if (apply && target.type !== 'raster') return;
 
       const next = prev.map((l) =>
         l.id === layerId
@@ -406,14 +407,31 @@ export function useLayerPropertiesAndMasks(
       );
       layersRef.current = next;
       setLayers(next);
+      if (layerId === activeLayerIdRef.current) {
+        documentStoreActions.setActiveEditTarget('layer');
+      }
       const docId = activeSessionIdRef.current;
       if (docId) {
-        void removeNativeLayerMask(docId, layerId, apply, true).then(() => {
+        void removeNativeLayerMask(docId, layerId, apply, true).then((snap) => {
+          if (snap && apply && activeSessionIdRef.current === docId) {
+            const nativeLayer = snap.layers?.find((l) => l.id === layerId);
+            if (nativeLayer && nativeLayer.backgroundColor !== undefined) {
+              const cur = layersRef.current;
+              const existing = cur.find((l) => l.id === layerId);
+              if (existing && existing.backgroundColor !== nativeLayer.backgroundColor) {
+                const synced = cur.map((l) =>
+                  l.id === layerId ? { ...l, backgroundColor: nativeLayer.backgroundColor } : l
+                );
+                layersRef.current = synced;
+                setLayers(synced);
+              }
+            }
+          }
           void requestNativeThumbnails(docId, [layerId]);
         });
       }
     },
-    [activeSessionIdRef, layersRef, setLayers]
+    [activeLayerIdRef, activeSessionIdRef, layersRef, setLayers]
   );
 
   const toggleLayerMask = useCallback(
@@ -421,7 +439,6 @@ export function useLayerPropertiesAndMasks(
       const prev = layersRef.current;
       const target = prev.find((l) => l.id === layerId);
       if (!target || (!target.hasMask && !target.maskCanvas)) return;
-      if (isLayerEffectivelyLocked(prev, layerId)) return;
       const nextEnabled = target.maskEnabled === false;
       const next = prev.map((l) => (l.id === layerId ? { ...l, maskEnabled: nextEnabled } : l));
       layersRef.current = next;

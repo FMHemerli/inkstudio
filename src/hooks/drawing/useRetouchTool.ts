@@ -12,11 +12,12 @@ import {
   nativeRetouchCommit,
   nativeRetouchStep,
 } from '../../utils/nativeEngineBridge';
-import { toolStoreActions, useToolStore } from '../../stores';
+import { toolStoreActions, useDocumentStore, useToolStore } from '../../stores';
 import { t } from '../../i18n';
 import { getEffectiveLockReason, getLockToastMessage } from '../layerManager/layerTreeOps';
 import type { PushHistoryStepFn } from './types';
 import { guardCollabEdit } from '../../utils/collabEditGuard';
+import { isMaskEditTargetActive } from '../layerManager/layerTreeOps';
 
 export interface CloneSourceIndicator {
   anchor: Point2D;
@@ -30,6 +31,7 @@ export interface UseRetouchToolParams {
   layers: LayerItem[];
   activeLayer: LayerItem | undefined;
   activeLayerId: string;
+  selectedLayerIds?: string[];
   selection: CanvasSelection | null;
   flushPendingHistoryTasks?: () => void;
   isLayerEffectivelyVisible: (layer: LayerItem) => boolean;
@@ -53,6 +55,7 @@ export function useRetouchTool({
   layers,
   activeLayer,
   activeLayerId,
+  selectedLayerIds = [],
   flushPendingHistoryTasks,
   isLayerEffectivelyVisible,
   getCanvasCoords,
@@ -87,23 +90,35 @@ export function useRetouchTool({
 
   useEffect(() => {
     let prevTool = useToolStore.getState().tool;
-    const unsub = useToolStore.subscribe(() => {
+    const cancelActiveRetouch = () => {
+      if (isActiveRef.current) {
+        isActiveRef.current = false;
+        const docId = documentStore.getActiveDocumentId();
+        stepChainRef.current = stepChainRef.current
+          .then(() => nativeRetouchCancel(docId))
+          .catch(() => {});
+      }
+      setIsPickingCloneSource(false);
+      setLiveSamplePos(null);
+    };
+    const unsubTool = useToolStore.subscribe(() => {
       const curTool = useToolStore.getState().tool;
       if (prevTool === 'retouch' && curTool !== 'retouch') {
-        if (isActiveRef.current) {
-          isActiveRef.current = false;
-          const docId = documentStore.getActiveDocumentId();
-          stepChainRef.current = stepChainRef.current
-            .then(() => nativeRetouchCancel(docId))
-            .catch(() => {});
-        }
-        setIsPickingCloneSource(false);
-        setLiveSamplePos(null);
+        cancelActiveRetouch();
       }
       prevTool = curTool;
     });
+    let prevEditTarget = useDocumentStore.getState().activeEditTarget;
+    const unsubDoc = useDocumentStore.subscribe(() => {
+      const curEditTarget = useDocumentStore.getState().activeEditTarget;
+      if (prevEditTarget !== 'mask' && curEditTarget === 'mask') {
+        cancelActiveRetouch();
+      }
+      prevEditTarget = curEditTarget;
+    });
     return () => {
-      unsub();
+      unsubTool();
+      unsubDoc();
       if (isActiveRef.current) {
         isActiveRef.current = false;
         const docId = documentStore.getActiveDocumentId();
@@ -123,6 +138,8 @@ export function useRetouchTool({
         y: to.y,
         pressure: Math.max(0.05, Math.min(1, pressure || 1.0)),
         cloneSource: sourceOrigin,
+        layerId: activeLayerId || null,
+        targetMask: false,
         settings: {
           kind: retouchSettings.mode,
           size: retouchSettings.size,
@@ -144,7 +161,7 @@ export function useRetouchTool({
         .then(() => nativeRetouchStep(params, docId))
         .catch((err) => console.warn('[Retouch] nativeRetouchStep failed:', err));
     },
-    []
+    [activeLayerId]
   );
 
   const handleRetouchPointerDown = useCallback(
@@ -152,6 +169,16 @@ export function useRetouchTool({
       const { tool, retouchSettings } = useToolStore.getState();
       if (tool !== 'retouch') return false;
       e.preventDefault();
+
+      if (
+        isMaskEditTargetActive(
+          useDocumentStore.getState().activeEditTarget,
+          activeLayer,
+          selectedLayerIds
+        )
+      ) {
+        return true;
+      }
 
       const needsCloneSource =
         retouchSettings.mode === 'clone-stamp' || retouchSettings.mode === 'heal';
@@ -217,6 +244,7 @@ export function useRetouchTool({
       flushPendingHistoryTasks,
       isLayerEffectivelyVisible,
       queueNativeStep,
+      selectedLayerIds,
       setCloneAnchor,
       setIsPickingCloneSource,
       showToast,

@@ -149,6 +149,7 @@ fn test_transparent_ink_flood_fill_erases_pixels_and_respects_alpha_lock() {
             opacity: 1.0,
             refer_mode: FillReferMode::ReferActive,
             layer_id: Some(layer_id.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -177,6 +178,7 @@ fn test_transparent_ink_flood_fill_erases_pixels_and_respects_alpha_lock() {
             opacity: 1.0,
             refer_mode: FillReferMode::ReferActive,
             layer_id: Some(layer_id.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -335,11 +337,15 @@ fn test_mask_add_undo_clears_has_mask_and_locked_clear_rejected() {
     });
     assert!(doc.is_layer_effectively_locked(&child.id));
 
-    // Property edits blocked on effectively locked child, while visibility/lock/parent_id remain allowed
+    // Property edits blocked on effectively locked child, while visibility/lock/mask_enabled remain allowed
     let opacity_patch: LayerPropsPatch = serde_json::from_str(r#"{"opacity": 0.5}"#).unwrap();
     assert!(doc.update_layer_props(&child.id, opacity_patch, None).is_err());
     let vis_patch: LayerPropsPatch = serde_json::from_str(r#"{"visible": false}"#).unwrap();
     assert!(doc.update_layer_props(&child.id, vis_patch, None).is_ok());
+    let mask_enable_patch: LayerPropsPatch = serde_json::from_str(r#"{"maskEnabled": false}"#).unwrap();
+    assert!(doc.update_layer_props(&child.id, mask_enable_patch, None).is_ok());
+    let mask_link_patch: LayerPropsPatch = serde_json::from_str(r#"{"maskLinked": false}"#).unwrap();
+    assert!(doc.update_layer_props(&child.id, mask_link_patch, None).is_err());
 
     // Duplicate from inside locked folder escapes above topmost locked ancestor and stays unlocked
     let dup = doc.duplicate_layer(&child.id, "dup-child", false).unwrap();
@@ -1322,4 +1328,834 @@ fn test_failed_text_commit_changes_nothing() {
     assert!(doc.commit_text_layer("t", "new".to_string(), text.clone(), &[], None).is_err());
     assert_eq!(text_state(&doc), old);
     assert!(doc.commit_text_layer("art", "new".to_string(), text, &[], None).is_err());
+}
+
+#[test]
+fn test_clear_layer_mask_clears_to_zero_with_undo_collab_locks_and_selection() {
+    use crate::collab::{diff_layer_pixels, probe_layer_pixels};
+    use crate::selection::{fill_selection_mask, select_rect, MaskFillRegion, SelectionCombineMode};
+    use crate::tiles::{TileCoord, TileData, TileFormat, TileKind, TILE_SIZE};
+
+    let mut doc = Document::new_blank(
+        "doc-mask-clear",
+        "Mask Clear",
+        CanvasDimensions {
+            width: 64,
+            height: 64,
+            dpi: 72,
+        },
+        CanvasColorMode::Color,
+        "#ffffff",
+        60.0,
+        20,
+    );
+    let layer_id = doc.active_layer_id.clone().unwrap();
+
+    // Paint a raster pixel so we can verify layer pixels remain untouched
+    let red = vec![220, 40, 40, 255];
+    doc.layer_mut(&layer_id)
+        .unwrap()
+        .grid
+        .write_rgba8_rect(&red, RectI32::new(10, 10, 1, 1), 128, None)
+        .unwrap();
+
+    // Add reveal-all mask (default = 255) and also place an off-canvas sparse mask tile
+    doc.add_layer_mask(&layer_id, 255, false).unwrap();
+    {
+        let node = doc.layer_mut(&layer_id).unwrap();
+        node.grid
+            .write_mask8_rect(&vec![128u8; 4], RectI32::new(2, 2, 2, 2), None)
+            .unwrap();
+        let off_tile = TileData::from_raw_auto_compact(
+            TileFormat::Grayscale8Bit,
+            TileKind::Mask,
+            vec![64u8; TILE_SIZE * TILE_SIZE],
+        );
+        node.grid
+            .mask_tiles
+            .insert(TileCoord::new(-2, -2), std::sync::Arc::new(off_tile));
+    }
+
+    // Collab probe before clear_layer_mask
+    let probe = probe_layer_pixels(&doc, Some(std::slice::from_ref(&layer_id)));
+    let cleared = doc.clear_layer_mask(&layer_id, true).unwrap();
+    assert!(cleared);
+
+    // Mask is now uniformly 0 with zero sparse/off-canvas tiles, has_mask stays true, raster untouched
+    {
+        let node = doc.layer(&layer_id).unwrap();
+        assert!(node.grid.has_mask);
+        assert_eq!(node.grid.mask_default_value, 0);
+        assert!(node.grid.mask_tiles.is_empty());
+        assert_eq!(node.grid.get_pixel_rgba8(10, 10, None), [220, 40, 40, 255]);
+    }
+
+    // Collab diff reports changed_mask_layer_ids only (no raster tiles)
+    let collab_diff = diff_layer_pixels(&doc, &probe, Some(std::slice::from_ref(&layer_id)));
+    assert_eq!(collab_diff.changed_mask_layer_ids, vec![layer_id.clone()]);
+    assert!(collab_diff.changed_tiles.is_empty());
+
+    // Idempotent second clear is a no-op and does not push another undo step
+    let history_len_before = doc.history.entries().len();
+    assert!(!doc.clear_layer_mask(&layer_id, true).unwrap());
+    assert_eq!(doc.history.entries().len(), history_len_before);
+
+    // Undo restores mask_default_value = 255 AND sparse/off-canvas tiles, flagging changed_mask_layer_ids
+    let undo_change = doc.undo();
+    assert!(undo_change.changed_mask_layer_ids.contains(&layer_id));
+    {
+        let node = doc.layer(&layer_id).unwrap();
+        assert_eq!(node.grid.mask_default_value, 255);
+        assert!(node.grid.mask_tiles.contains_key(&TileCoord::new(-2, -2)));
+        assert_eq!(
+            node.grid
+                .read_mask8_rect(RectI32::new(2, 2, 1, 1), None)
+                .unwrap(),
+            vec![128]
+        );
+    }
+
+    // Redo re-clears the mask to 0
+    let redo_change = doc.redo();
+    assert!(redo_change.changed_mask_layer_ids.contains(&layer_id));
+    assert_eq!(doc.layer(&layer_id).unwrap().grid.mask_default_value, 0);
+    assert!(doc.layer(&layer_id).unwrap().grid.mask_tiles.is_empty());
+
+    // Undo back to 255, then test selection-scoped mask clear (only inside selection cleared to 0)
+    doc.undo();
+    select_rect(
+        &mut doc,
+        RectI32::new(10, 10, 10, 10),
+        SelectionCombineMode::Replace,
+    );
+    let sel_res = fill_selection_mask(
+        &mut doc,
+        &layer_id,
+        0,
+        1.0,
+        MaskFillRegion::Inside,
+        "Clear Selection",
+        None,
+    )
+    .unwrap();
+    assert!(sel_res.modified);
+    {
+        let node = doc.layer(&layer_id).unwrap();
+        assert_eq!(
+            node.grid
+                .read_mask8_rect(RectI32::new(12, 12, 1, 1), None)
+                .unwrap(),
+            vec![0]
+        );
+        assert_eq!(
+            node.grid
+                .read_mask8_rect(RectI32::new(40, 40, 1, 1), None)
+                .unwrap(),
+            vec![255]
+        );
+        assert_eq!(node.grid.get_pixel_rgba8(10, 10, None), [220, 40, 40, 255]);
+    }
+
+    // Disabled mask is rejected; once re-enabled, non-raster (adjustment) layer with mask clears cleanly
+    let mut adj_meta = LayerNodeMeta::new_raster("adj-mask", "Adj");
+    adj_meta.layer_type = LayerType::Adjustment;
+    doc.add_layer(adj_meta, None, false, false);
+    doc.add_layer_mask("adj-mask", 255, false).unwrap();
+    doc.layer_mut("adj-mask").unwrap().meta.mask_enabled = Some(false);
+    assert!(doc.clear_layer_mask("adj-mask", true).is_err());
+    assert_eq!(doc.layer("adj-mask").unwrap().grid.mask_default_value, 255);
+    doc.layer_mut("adj-mask").unwrap().meta.mask_enabled = Some(true);
+    assert!(doc.clear_layer_mask("adj-mask", true).unwrap());
+    assert_eq!(doc.layer("adj-mask").unwrap().grid.mask_default_value, 0);
+
+    // Locked layer and child of locked folder are rejected for both clear_layer_mask and fill_selection_mask
+    let folder = doc.add_layer(
+        LayerNodeMeta::new_folder("locked-folder-mask", "Locked Folder"),
+        None,
+        false,
+        false,
+    );
+    let mut child_meta = LayerNodeMeta::new_raster("child-mask", "Child Mask");
+    child_meta.parent_id = Some(folder.id.clone());
+    doc.add_layer(child_meta, None, false, false);
+    doc.add_layer_mask("child-mask", 255, false).unwrap();
+    doc.layer_mut(&folder.id).unwrap().meta.locked = true;
+
+    assert!(doc.clear_layer_mask("child-mask", true).is_err());
+    let locked_sel = fill_selection_mask(
+        &mut doc,
+        "child-mask",
+        0,
+        1.0,
+        MaskFillRegion::Inside,
+        "Clear Selection",
+        None,
+    )
+    .unwrap();
+    assert!(!locked_sel.modified);
+    assert_eq!(doc.layer("child-mask").unwrap().grid.mask_default_value, 255);
+}
+
+#[test]
+fn test_lasso_fill_on_layer_mask_luminance_erase_selection_undo_and_locks() {
+    use crate::selection::{select_rect, SelectionCombineMode};
+    use crate::tools::{lasso_fill_document, LassoFillParams};
+
+    let mut doc = Document::new_blank(
+        "doc-lasso-mask",
+        "Lasso Mask Doc",
+        CanvasDimensions {
+            width: 64,
+            height: 64,
+            dpi: 300,
+        },
+        CanvasColorMode::Color,
+        "transparent",
+        60.0,
+        20,
+    );
+    let lid = doc.active_layer_id.clone().unwrap();
+    // Paint solid red onto raster layer + enable alpha_locked (must NOT block mask edits!)
+    {
+        let node = doc.layer_mut(&lid).unwrap();
+        let mut rgba = vec![0u8; 64 * 64 * 4];
+        for px in rgba.chunks_exact_mut(4) {
+            px.copy_from_slice(&[220, 40, 40, 255]);
+        }
+        node.grid
+            .write_rgba8_rect(&rgba, RectI32::new(0, 0, 64, 64), 128, None)
+            .unwrap();
+        node.meta.alpha_locked = Some(true);
+    }
+    doc.add_layer_mask(&lid, 255, false).unwrap();
+
+    let read_mask_px = |d: &Document, id: &str, x: i32, y: i32| -> u8 {
+        d.layer(id)
+            .unwrap()
+            .grid
+            .read_mask8_rect(RectI32::new(x, y, 1, 1), None)
+            .unwrap()[0]
+    };
+
+    // 1. No-op white fill on an all-white (255) mask returns modified=false and pushes no history
+    let hist_before = doc.history.entries().len();
+    let noop = lasso_fill_document(
+        &mut doc,
+        &LassoFillParams {
+            points: vec![[10.0, 10.0], [30.0, 10.0], [30.0, 30.0], [10.0, 30.0]],
+            color: "#ffffff".to_string(),
+            opacity: 1.0,
+            anti_alias: false,
+            layer_id: Some(lid.clone()),
+            target_mask: true,
+        },
+        None,
+    )
+    .unwrap();
+    assert!(!noop.modified);
+    assert_eq!(doc.history.entries().len(), hist_before);
+
+    // 2. Black Lasso Fill hides inside the polygon; raster pixels remain untouched; collab detects mask-only change
+    let probe = crate::collab::probe_layer_pixels(&doc, Some(std::slice::from_ref(&lid)));
+    let mask_ver_before = doc.layer(&lid).unwrap().grid.mask_version;
+    let hide_res = lasso_fill_document(
+        &mut doc,
+        &LassoFillParams {
+            points: vec![[10.0, 10.0], [30.0, 10.0], [30.0, 30.0], [10.0, 30.0]],
+            color: "#000000".to_string(),
+            opacity: 1.0,
+            anti_alias: false,
+            layer_id: Some(lid.clone()),
+            target_mask: true,
+        },
+        None,
+    )
+    .unwrap();
+    assert!(hide_res.modified);
+    assert_eq!(read_mask_px(&doc, &lid, 20, 20), 0);
+    assert_eq!(read_mask_px(&doc, &lid, 5, 5), 255);
+    assert_eq!(
+        doc.layer(&lid).unwrap().grid.get_pixel_rgba8(20, 20, None),
+        [220, 40, 40, 255]
+    );
+    assert_ne!(doc.layer(&lid).unwrap().grid.mask_version, mask_ver_before);
+    assert_eq!(
+        doc.layer(&lid).unwrap().meta.mask_version,
+        Some(doc.layer(&lid).unwrap().grid.mask_version)
+    );
+    assert_eq!(
+        doc.history.entries().last().map(|e| e.meta.label.as_str()),
+        Some("Lasso Fill Mask")
+    );
+    let diff = crate::collab::diff_layer_pixels(&doc, &probe, None);
+    assert!(diff.changed_mask_layer_ids.contains(&lid));
+    assert!(diff.changed_tiles.is_empty());
+
+    // 3. Undo restores mask to 255; Redo re-applies 0
+    assert!(doc.undo().changed_mask_layer_ids.contains(&lid));
+    assert_eq!(read_mask_px(&doc, &lid, 20, 20), 255);
+    assert!(doc.redo().changed_mask_layer_ids.contains(&lid));
+    assert_eq!(read_mask_px(&doc, &lid, 20, 20), 0);
+
+    // 4. White Lasso Fill reveals back to 255 on a cleared (0) area; partial opacity gray blends luminance
+    let reveal_res = lasso_fill_document(
+        &mut doc,
+        &LassoFillParams {
+            points: vec![[12.0, 12.0], [28.0, 12.0], [28.0, 28.0], [12.0, 28.0]],
+            color: "#ffffff".to_string(),
+            opacity: 1.0,
+            anti_alias: false,
+            layer_id: Some(lid.clone()),
+            target_mask: true,
+        },
+        None,
+    )
+    .unwrap();
+    assert!(reveal_res.modified);
+    assert_eq!(read_mask_px(&doc, &lid, 20, 20), 255);
+
+    // 5. Lasso Erase (#00000000) at 50% opacity halves mask value (255 -> 128) and ignores alpha_locked
+    let erase_res = lasso_fill_document(
+        &mut doc,
+        &LassoFillParams {
+            points: vec![[14.0, 14.0], [26.0, 14.0], [26.0, 26.0], [14.0, 26.0]],
+            color: "#00000000".to_string(),
+            opacity: 0.5,
+            anti_alias: false,
+            layer_id: Some(lid.clone()),
+            target_mask: true,
+        },
+        None,
+    )
+    .unwrap();
+    assert!(erase_res.modified);
+    assert!((i32::from(read_mask_px(&doc, &lid, 20, 20)) - 128).abs() <= 1);
+    assert_eq!(
+        doc.history.entries().last().map(|e| e.meta.label.as_str()),
+        Some("Lasso Erase Mask")
+    );
+
+    // 6. Active selection clips Lasso Fill on the mask to the intersection of polygon & selection
+    select_rect(&mut doc, RectI32::new(40, 40, 10, 10), SelectionCombineMode::Replace);
+    let sel_res = lasso_fill_document(
+        &mut doc,
+        &LassoFillParams {
+            points: vec![[35.0, 35.0], [55.0, 35.0], [55.0, 55.0], [35.0, 55.0]],
+            color: "#000000".to_string(),
+            opacity: 1.0,
+            anti_alias: false,
+            layer_id: Some(lid.clone()),
+            target_mask: true,
+        },
+        None,
+    )
+    .unwrap();
+    assert!(sel_res.modified);
+    assert_eq!(read_mask_px(&doc, &lid, 45, 45), 0); // inside both polygon and selection
+    assert_eq!(read_mask_px(&doc, &lid, 37, 37), 255); // inside polygon but outside selection
+    doc.selection = None;
+
+    // 7. Non-raster (Adjustment / Folder) layer with a mask succeeds
+    let mut adj_meta = LayerNodeMeta::new_raster("adj-lasso-mask", "Adj");
+    adj_meta.layer_type = LayerType::Adjustment;
+    doc.add_layer(adj_meta, None, false, false);
+    doc.add_layer_mask("adj-lasso-mask", 255, false).unwrap();
+    let adj_res = lasso_fill_document(
+        &mut doc,
+        &LassoFillParams {
+            points: vec![[5.0, 5.0], [20.0, 5.0], [20.0, 20.0], [5.0, 20.0]],
+            color: "#000000".to_string(),
+            opacity: 1.0,
+            anti_alias: false,
+            layer_id: Some("adj-lasso-mask".to_string()),
+            target_mask: true,
+        },
+        None,
+    )
+    .unwrap();
+    assert!(adj_res.modified);
+    assert_eq!(read_mask_px(&doc, "adj-lasso-mask", 10, 10), 0);
+
+    // 8. Child inside a locked parent folder is rejected
+    let folder = doc.add_layer(
+        LayerNodeMeta::new_folder("locked-folder-lasso", "Locked Folder"),
+        None,
+        false,
+        false,
+    );
+    let mut child_meta = LayerNodeMeta::new_raster("child-lasso-mask", "Child Mask");
+    child_meta.parent_id = Some(folder.id.clone());
+    doc.add_layer(child_meta, None, false, false);
+    doc.add_layer_mask("child-lasso-mask", 255, false).unwrap();
+    doc.layer_mut(&folder.id).unwrap().meta.locked = true;
+    assert!(lasso_fill_document(
+        &mut doc,
+        &LassoFillParams {
+            points: vec![[5.0, 5.0], [20.0, 5.0], [20.0, 20.0], [5.0, 20.0]],
+            color: "#000000".to_string(),
+            opacity: 1.0,
+            anti_alias: false,
+            layer_id: Some("child-lasso-mask".to_string()),
+            target_mask: true,
+        },
+        None,
+    )
+    .is_err());
+    assert_eq!(read_mask_px(&doc, "child-lasso-mask", 10, 10), 255);
+}
+
+#[test]
+fn test_disabled_mask_blocks_all_direct_mask_edits_while_preserving_linked_layer_transform() {
+    use crate::selection::{fill_selection_mask, MaskFillRegion};
+    use crate::tools::transform::resolve_transform_targets;
+    use crate::tools::{lasso_fill_document, LassoFillParams};
+
+    let mut doc = Document::new_blank(
+        "doc-disabled-mask-guard",
+        "Disabled Mask Guard",
+        CanvasDimensions {
+            width: 64,
+            height: 64,
+            dpi: 300,
+        },
+        CanvasColorMode::Color,
+        "#ffffff",
+        60.0,
+        50,
+    );
+    let lid = doc.active_layer_id.clone().unwrap();
+    doc.add_layer_mask(&lid, 255, false).unwrap();
+
+    // Disable the mask
+    doc.layer_mut(&lid).unwrap().meta.mask_enabled = Some(false);
+    assert!(doc.layer(&lid).unwrap().is_mask_disabled());
+
+    // 1. clear_layer_mask is rejected
+    let clear_err = doc.clear_layer_mask(&lid, true);
+    assert!(clear_err.is_err(), "clear_layer_mask must fail when mask is disabled");
+    assert_eq!(doc.layer(&lid).unwrap().grid.mask_default_value, 255);
+
+    // 2. fill_selection_mask returns unmodified without touching mask
+    let fill_res = fill_selection_mask(
+        &mut doc,
+        &lid,
+        0,
+        1.0,
+        MaskFillRegion::Inside,
+        "Fill Mask",
+        None,
+    )
+    .unwrap();
+    assert!(!fill_res.modified, "fill_selection_mask must not modify disabled mask");
+    assert_eq!(doc.layer(&lid).unwrap().grid.mask_default_value, 255);
+
+    // 3. lasso_fill_document targeting mask is rejected
+    let lasso_err = lasso_fill_document(
+        &mut doc,
+        &LassoFillParams {
+            points: vec![[4.0, 4.0], [24.0, 4.0], [24.0, 24.0], [4.0, 24.0]],
+            color: "#000000".to_string(),
+            opacity: 1.0,
+            anti_alias: false,
+            layer_id: Some(lid.clone()),
+            target_mask: true,
+        },
+        None,
+    );
+    assert!(lasso_err.is_err(), "lasso_fill targeting disabled mask must fail");
+
+    // 4. Direct transform targeting disabled mask is rejected
+    assert!(
+        resolve_transform_targets(&doc, Some(std::slice::from_ref(&lid)), true, false).is_err(),
+        "direct mask transform must fail when mask is disabled"
+    );
+
+    // 5. Transforming the layer itself (`target_mask = false`) with a linked disabled mask
+    //    still includes the linked mask so it stays aligned if re-enabled later.
+    let layer_specs =
+        resolve_transform_targets(&doc, Some(std::slice::from_ref(&lid)), false, false).unwrap();
+    assert_eq!(layer_specs.len(), 1);
+    assert!(layer_specs[0].transform_raster);
+    assert!(layer_specs[0].transform_mask);
+
+    // 6. Re-enabling the mask immediately restores direct mask edits
+    doc.layer_mut(&lid).unwrap().meta.mask_enabled = Some(true);
+    assert!(!doc.layer(&lid).unwrap().is_mask_disabled());
+    assert!(doc.clear_layer_mask(&lid, true).unwrap());
+    assert_eq!(doc.layer(&lid).unwrap().grid.mask_default_value, 0);
+}
+
+#[test]
+fn test_layer_mask_fill_gradient_shape_bezier_and_block_retouch_easy_fill() {
+    use crate::tools::{
+        commit_gradient_to_document, commit_shape_to_document, easy_fill_document,
+        easy_fill_preview, enclose_and_fill_document, paint_unfilled_document,
+        rasterize_bezier_path, BezierAnchor, BezierPathParams, EasyFillCache, EasyFillParams,
+        EasyFillPreviewOptions, EncloseFillParams, EncloseTarget, GradientBlendMode,
+        GradientParams, GradientRepeatMode, GradientStop, GradientType, PaintUnfilledParams,
+        RetouchKind, RetouchSession, RetouchSettings, RetouchStepParams, ShapeKind, ShapeMode,
+        ShapeParams,
+    };
+
+    let mut doc = Document::new_blank(
+        "mask-all-tools",
+        "Mask All Tools",
+        CanvasDimensions { width: 96, height: 96, dpi: 300 },
+        CanvasColorMode::Color,
+        "transparent",
+        60.0,
+        50,
+    );
+    let lid = doc.active_layer_id.clone().unwrap();
+    // Paint solid red raster pixels + enable alpha_locked (must be untouched & ignored by mask ops)
+    let mut red = vec![0u8; 96 * 96 * 4];
+    for px in red.chunks_exact_mut(4) {
+        px.copy_from_slice(&[220, 40, 40, 255]);
+    }
+    doc.layer_mut(&lid)
+        .unwrap()
+        .grid
+        .write_rgba8_rect(&red, RectI32::new(0, 0, 96, 96), 128, None)
+        .unwrap();
+    doc.layer_mut(&lid).unwrap().meta.alpha_locked = Some(true);
+    doc.add_layer_mask(&lid, 255, false).unwrap();
+
+    let read_mask = |d: &Document, id: &str, x: i32, y: i32| -> u8 {
+        d.layer(id)
+            .unwrap()
+            .grid
+            .read_mask8_rect(RectI32::new(x, y, 1, 1), None)
+            .unwrap()[0]
+    };
+    let read_raster = |d: &Document, id: &str, x: i32, y: i32| -> [u8; 4] {
+        let b = d
+            .layer(id)
+            .unwrap()
+            .grid
+            .read_rgba8_rect(RectI32::new(x, y, 1, 1), false, None)
+            .unwrap();
+        [b[0], b[1], b[2], b[3]]
+    };
+
+    // --- 1. Hard block: Retouch & Easy Fill MUST fail on enabled Layer Mask ---
+    let mut retouch_sess = RetouchSession::default();
+    let retouch_params = RetouchStepParams {
+        x: 20.0,
+        y: 20.0,
+        pressure: 1.0,
+        settings: RetouchSettings { kind: RetouchKind::Blur, ..Default::default() },
+        clone_source: None,
+        layer_id: Some(lid.clone()),
+        target_mask: true,
+    };
+    assert!(retouch_sess.begin(&doc, &retouch_params, None).is_err());
+    assert!(retouch_sess.apply_step(&mut doc, &retouch_params, None).is_err());
+
+    let mut ef_cache = EasyFillCache::default();
+    let ef_params = EasyFillParams {
+        points: vec![[20.0, 20.0], [30.0, 20.0]],
+        brush_radius: 8.0,
+        color: "#000000".into(),
+        tolerance: 32,
+        close_gap: 4,
+        area_scale: 0,
+        detail: 8,
+        anti_alias: true,
+        opacity: 1.0,
+        refer_mode: FillReferMode::ReferAll,
+        layer_id: Some(lid.clone()),
+        target_mask: true,
+    };
+    assert!(easy_fill_document(&mut doc, &ef_params, &mut ef_cache, None).is_err());
+    assert!(easy_fill_preview(
+        &doc,
+        &ef_params,
+        &EasyFillPreviewOptions { grow: false, known_serial: 0, contour: 1.0, max_size: 256 },
+        &mut ef_cache,
+        None,
+    )
+    .is_err());
+    assert_eq!(read_mask(&doc, &lid, 20, 20), 255);
+    assert_eq!(read_raster(&doc, &lid, 20, 20), [220, 40, 40, 255]);
+
+    // --- 2. Shape on Layer Mask (draws black box [10..40, 10..40] into mask, raster untouched) ---
+    let shape_res = commit_shape_to_document(
+        &mut doc,
+        &ShapeParams {
+            kind: ShapeKind::Rectangle,
+            start: [10.0, 10.0],
+            end: [40.0, 40.0],
+            mode: ShapeMode::Stroke,
+            stroke_color: "#000000".into(),
+            fill_color: "#000000".into(),
+            stroke_width: 4.0,
+            opacity: 1.0,
+            dashed: false,
+            dash_length: 10.0,
+            dash_gap: 6.0,
+            corner_radius: 0.0,
+            polygon_sides: 6,
+            star_inner_ratio: 0.45,
+            anti_alias: false,
+            layer_id: Some(lid.clone()),
+            target_mask: true,
+        },
+        None,
+    )
+    .unwrap();
+    assert!(shape_res.modified);
+    assert_eq!(read_mask(&doc, &lid, 10, 25), 0, "shape stroke darkened mask border");
+    assert_eq!(read_mask(&doc, &lid, 25, 25), 255, "interior of stroked shape stays 255");
+    assert_eq!(read_raster(&doc, &lid, 10, 25), [220, 40, 40, 255], "raster pixels untouched");
+
+    // --- 3. Flood Fill (ReferActive) inside the mask's own black rectangle ---
+    let flood_res = flood_fill_document(
+        &mut doc,
+        &FloodFillParams {
+            x: 25,
+            y: 25,
+            color: "#808080".into(),
+            tolerance: 10,
+            close_gap: 0,
+            area_scale: 0,
+            anti_alias: false,
+            opacity: 1.0,
+            refer_mode: FillReferMode::ReferActive,
+            layer_id: Some(lid.clone()),
+            target_mask: true,
+        },
+        None,
+    )
+    .unwrap();
+    assert!(flood_res.modified);
+    assert!((i32::from(read_mask(&doc, &lid, 25, 25)) - 128).abs() <= 1);
+    assert_eq!(read_mask(&doc, &lid, 60, 60), 255, "flood fill stayed inside mask rectangle");
+    assert_eq!(read_raster(&doc, &lid, 25, 25), [220, 40, 40, 255]);
+
+    // Undo Flood Fill -> interior returns to 255
+    assert!(!doc.undo().changed_layer_ids.is_empty());
+    assert_eq!(read_mask(&doc, &lid, 25, 25), 255);
+
+    // --- 4. Enclose & Fill + Paint Unfilled on Mask referencing a separate lineart layer ---
+    let line_id = "lineart".to_string();
+    let mut line_meta = LayerNodeMeta::new_raster(&line_id, "Lineart");
+    line_meta.is_reference = Some(true);
+    doc.add_layer(line_meta, Some(0), false, false);
+    // Draw a closed black box [50..82, 50..82] on the reference lineart layer
+    let mut line_buf = vec![0u8; 32 * 32 * 4];
+    for ry in 0..32usize {
+        for rx in 0..32usize {
+            if rx < 2 || rx >= 30 || ry < 2 || ry >= 30 {
+                let o = (ry * 32 + rx) * 4;
+                line_buf[o..o + 4].copy_from_slice(&[0, 0, 0, 255]);
+            }
+        }
+    }
+    doc.layer_mut(&line_id)
+        .unwrap()
+        .grid
+        .write_rgba8_rect(&line_buf, RectI32::new(50, 50, 32, 32), 128, None)
+        .unwrap();
+
+    let enc_res = enclose_and_fill_document(
+        &mut doc,
+        &EncloseFillParams {
+            points: vec![[44.0, 44.0], [88.0, 44.0], [88.0, 88.0], [44.0, 88.0]],
+            color: "#000000".into(),
+            tolerance: 16,
+            close_gap: 0,
+            area_scale: 0,
+            anti_alias: false,
+            opacity: 1.0,
+            refer_mode: FillReferMode::ReferReference,
+            enclose_target: EncloseTarget::UnfilledOnly,
+            layer_id: Some(lid.clone()),
+            target_mask: true,
+        },
+        None,
+    )
+    .unwrap();
+    assert!(enc_res.modified);
+    assert_eq!(read_mask(&doc, &lid, 66, 66), 0, "Enclose & Fill darkened mask inside reference box");
+    assert_eq!(read_mask(&doc, &lid, 46, 46), 255, "outside reference box stays 255");
+    assert_eq!(read_raster(&doc, &lid, 66, 66), [220, 40, 40, 255]);
+
+    // Undo Enclose & Fill and verify Paint Unfilled fills the same enclosed reference pocket into mask
+    assert!(!doc.undo().changed_layer_ids.is_empty());
+    assert_eq!(read_mask(&doc, &lid, 66, 66), 255);
+
+    let pu_res = paint_unfilled_document(
+        &mut doc,
+        &PaintUnfilledParams {
+            points: vec![[60.0, 66.0], [72.0, 66.0]],
+            brush_radius: 6.0,
+            color: "#00000000".into(), // Transparent ink hides mask!
+            tolerance: 16,
+            close_gap: 0,
+            area_scale: 0,
+            anti_alias: false,
+            opacity: 1.0,
+            refer_mode: FillReferMode::ReferReference,
+            layer_id: Some(lid.clone()),
+            target_mask: true,
+        },
+        None,
+    )
+    .unwrap();
+    assert!(pu_res.modified);
+    assert_eq!(read_mask(&doc, &lid, 66, 66), 0);
+    assert_eq!(read_raster(&doc, &lid, 66, 66), [220, 40, 40, 255]);
+
+    // --- 5. Gradient (Black -> Transparent) on Mask preserves untouched side ---
+    let grad_res = commit_gradient_to_document(
+        &mut doc,
+        &GradientParams {
+            gradient_type: GradientType::Linear,
+            stops: vec![
+                GradientStop { position: 0.0, color: "#000000".into(), opacity: 1.0 },
+                GradientStop { position: 1.0, color: "#000000".into(), opacity: 0.0 },
+            ],
+            start: [0.0, 4.0],
+            end: [96.0, 4.0],
+            repeat: GradientRepeatMode::Clamp,
+            blend_mode: GradientBlendMode::Normal,
+            opacity: 1.0,
+            dither: false,
+            reverse: false,
+            pigment_blending: false,
+            mesh: None,
+            layer_id: Some(lid.clone()),
+            target_mask: true,
+        },
+        None,
+    )
+    .unwrap();
+    assert!(grad_res.modified);
+    assert!(read_mask(&doc, &lid, 2, 4) < 20, "near black stop should hide mask");
+    assert!(read_mask(&doc, &lid, 93, 4) > 240, "near transparent stop should preserve 255 mask");
+    assert_eq!(read_raster(&doc, &lid, 2, 4), [220, 40, 40, 255]);
+
+    // --- 6. Bézier Pen on a Vector Layer's Layer Mask (non-raster layer!) ---
+    let vec_id = "vec-masked".to_string();
+    let mut vec_meta = LayerNodeMeta::new_raster(&vec_id, "Vector");
+    vec_meta.layer_type = LayerType::Vector;
+    doc.add_layer(vec_meta, Some(0), false, false);
+    doc.add_layer_mask(&vec_id, 255, false).unwrap();
+
+    let bez_res = rasterize_bezier_path(
+        &mut doc,
+        &BezierPathParams {
+            anchors: vec![
+                BezierAnchor { x: 10.0, y: 10.0, handle_in: None, handle_out: None },
+                BezierAnchor { x: 40.0, y: 10.0, handle_in: None, handle_out: None },
+                BezierAnchor { x: 40.0, y: 40.0, handle_in: None, handle_out: None },
+                BezierAnchor { x: 10.0, y: 40.0, handle_in: None, handle_out: None },
+            ],
+            closed: true,
+            stroke_color: "#000000".into(),
+            fill_color: Some("#000000".into()),
+            stroke_width: 2.0,
+            opacity: 1.0,
+            stroke: true,
+            fill: true,
+            anti_alias: false,
+            layer_id: Some(vec_id.clone()),
+            target_mask: true,
+        },
+        None,
+    )
+    .unwrap();
+    assert!(bez_res.modified);
+    assert_eq!(read_mask(&doc, &vec_id, 25, 25), 0);
+    assert_eq!(read_mask(&doc, &vec_id, 60, 60), 255);
+    assert!(doc.layer(&vec_id).unwrap().grid.tiles.is_empty(), "vector raster tiles untouched");
+
+    // --- 7. Disabled mask rejects Flood, Enclose, Paint Unfilled, Gradient, Shape, Bézier ---
+    doc.layer_mut(&vec_id).unwrap().meta.mask_enabled = Some(false);
+    assert!(flood_fill_document(
+        &mut doc,
+        &FloodFillParams {
+            x: 60,
+            y: 60,
+            color: "#000000".into(),
+            tolerance: 10,
+            close_gap: 0,
+            area_scale: 0,
+            anti_alias: false,
+            opacity: 1.0,
+            refer_mode: FillReferMode::ReferActive,
+            layer_id: Some(vec_id.clone()),
+            target_mask: true,
+        },
+        None,
+    )
+    .is_err());
+    assert!(commit_gradient_to_document(
+        &mut doc,
+        &GradientParams {
+            gradient_type: GradientType::Linear,
+            stops: vec![
+                GradientStop { position: 0.0, color: "#000000".into(), opacity: 1.0 },
+                GradientStop { position: 1.0, color: "#ffffff".into(), opacity: 1.0 },
+            ],
+            start: [0.0, 0.0],
+            end: [96.0, 0.0],
+            repeat: GradientRepeatMode::Clamp,
+            blend_mode: GradientBlendMode::Normal,
+            opacity: 1.0,
+            dither: false,
+            reverse: false,
+            pigment_blending: false,
+            mesh: None,
+            layer_id: Some(vec_id.clone()),
+            target_mask: true,
+        },
+        None,
+    )
+    .is_err());
+    assert!(commit_shape_to_document(
+        &mut doc,
+        &ShapeParams {
+            kind: ShapeKind::Rectangle,
+            start: [5.0, 5.0],
+            end: [20.0, 20.0],
+            mode: ShapeMode::Fill,
+            stroke_color: "#000000".into(),
+            fill_color: "#000000".into(),
+            stroke_width: 2.0,
+            opacity: 1.0,
+            dashed: false,
+            dash_length: 10.0,
+            dash_gap: 6.0,
+            corner_radius: 0.0,
+            polygon_sides: 6,
+            star_inner_ratio: 0.45,
+            anti_alias: false,
+            layer_id: Some(vec_id.clone()),
+            target_mask: true,
+        },
+        None,
+    )
+    .is_err());
+    assert!(rasterize_bezier_path(
+        &mut doc,
+        &BezierPathParams {
+            anchors: vec![
+                BezierAnchor { x: 1.0, y: 1.0, handle_in: None, handle_out: None },
+                BezierAnchor { x: 10.0, y: 10.0, handle_in: None, handle_out: None },
+            ],
+            closed: false,
+            stroke_color: "#000000".into(),
+            fill_color: None,
+            stroke_width: 2.0,
+            opacity: 1.0,
+            stroke: true,
+            fill: false,
+            anti_alias: false,
+            layer_id: Some(vec_id.clone()),
+            target_mask: true,
+        },
+        None,
+    )
+    .is_err());
 }

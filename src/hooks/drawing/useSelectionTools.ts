@@ -11,6 +11,7 @@ import {
   ToolType,
   TransformMode,
   TransformSession,
+  isFolderLikeLayer,
 } from '../../types/editor';
 import { documentStore } from '../../utils/documentStore';
 import type { TileFormat } from '../../utils/tauriEnv';
@@ -63,13 +64,24 @@ import { t } from '../../i18n';
 import { meshWarpNeedsGpuMessage } from '../../utils/nativeGpuApi';
 import { PushHistoryStepFn } from './types';
 import { guardCollabEdit } from '../../utils/collabEditGuard';
-import { getEffectiveLockReason, getLockToastMessage, isLayerEffectivelyLocked } from '../layerManager/layerTreeOps';
+import {
+  getEffectiveLockReason,
+  getLockToastMessage,
+  isLayerEffectivelyLocked,
+  isLayerMaskDisabled,
+  isMaskEditTargetActive,
+  layerHasMask,
+} from '../layerManager/layerTreeOps';
 
 /** True when edits go to the layer's mask instead of its pixels. */
-function isEditingLayerMask(layer: LayerItem | null | undefined): boolean {
-  return (
-    useDocumentStore.getState().activeEditTarget === 'mask' &&
-    Boolean(layer?.hasMask || layer?.maskCanvas)
+function isEditingLayerMask(
+  layer: LayerItem | null | undefined,
+  selectedLayerIds?: readonly string[]
+): boolean {
+  return isMaskEditTargetActive(
+    useDocumentStore.getState().activeEditTarget,
+    layer,
+    selectedLayerIds
   );
 }
 
@@ -256,7 +268,7 @@ export interface UseSelectionToolsResult {
   setTransformSession: React.Dispatch<React.SetStateAction<TransformSession | null>>;
   isSelectionPenDrawingRef: React.MutableRefObject<boolean>;
   restoreSelectionFromHistory: (sel: CanvasSelection | null) => void;
-  handleCommitFloatingSelection: () => void;
+  handleCommitFloatingSelection: () => Promise<void>;
   handleDeselect: (recordHistory?: boolean | unknown) => void;
   handleClearSelection: () => void;
   handleDeleteOutsideSelection: () => void;
@@ -270,7 +282,11 @@ export interface UseSelectionToolsResult {
   handleFeatherSelection: (radius?: number) => void;
   handleInvertSelection: () => void;
   handleSelectAll: () => void;
-  handleSelectLayerPixels: (layerId?: string, mode?: NativeSelectionCombineMode) => void;
+  handleSelectLayerPixels: (
+    layerId?: string,
+    mode?: NativeSelectionCombineMode,
+    target?: 'layer' | 'mask'
+  ) => void;
   handleQuickTransformLayer: (op: QuickLayerTransform) => void;
   handleStartTransform: (initialMode?: TransformMode) => void;
   handleStartTransformLayer: (
@@ -461,7 +477,11 @@ export function useSelectionTools({
       showToast(lockReason === 'group' ? t('Group is locked') : t('Layer is locked'));
       return;
     }
-    const targetMask = isEditingLayerMask(activeLayer);
+    const targetMask = isEditingLayerMask(activeLayer, selectedLayerIds);
+    if (targetMask && isLayerMaskDisabled(activeLayer)) {
+      showToast(t('Layer mask is disabled'));
+      return;
+    }
     if (!activeLayer || (activeLayer.type !== 'raster' && !targetMask)) {
       showToast(t('Select an unlocked raster layer'));
       return;
@@ -475,7 +495,7 @@ export function useSelectionTools({
         if (res?.modified) updateLayerThumbnail(lid, true);
       })
       .catch(() => {});
-  }, [selection, layers, activeLayer, activeLayerId, flushPendingHistoryTasks, updateLayerThumbnail, showToast]);
+  }, [selection, layers, activeLayer, activeLayerId, selectedLayerIds, flushPendingHistoryTasks, updateLayerThumbnail, showToast]);
 
   const handleDeleteOutsideSelection = useCallback(() => {
     if (!selection) return;
@@ -484,7 +504,11 @@ export function useSelectionTools({
       showToast(lockReason === 'group' ? t('Group is locked') : t('Layer is locked'));
       return;
     }
-    const targetMask = isEditingLayerMask(activeLayer);
+    const targetMask = isEditingLayerMask(activeLayer, selectedLayerIds);
+    if (targetMask && isLayerMaskDisabled(activeLayer)) {
+      showToast(t('Layer mask is disabled'));
+      return;
+    }
     if (!activeLayer || (activeLayer.type !== 'raster' && !targetMask)) {
       showToast(t('Select an unlocked raster layer'));
       return;
@@ -498,7 +522,7 @@ export function useSelectionTools({
         if (res?.modified) updateLayerThumbnail(lid, true);
       })
       .catch(() => {});
-  }, [selection, layers, activeLayer, activeLayerId, flushPendingHistoryTasks, updateLayerThumbnail, showToast]);
+  }, [selection, layers, activeLayer, activeLayerId, selectedLayerIds, flushPendingHistoryTasks, updateLayerThumbnail, showToast]);
 
   const handleCopySelection = useCallback(() => {
     if (!activeLayer || activeLayer.type !== 'raster') {
@@ -624,7 +648,11 @@ export function useSelectionTools({
       showToast(getLockToastMessage(lockReason));
       return;
     }
-    const targetMask = isEditingLayerMask(activeLayer);
+    const targetMask = isEditingLayerMask(activeLayer, selectedLayerIds);
+    if (targetMask && isLayerMaskDisabled(activeLayer)) {
+      showToast(t('Layer mask is disabled'));
+      return;
+    }
     if (!activeLayer || (activeLayer.type !== 'raster' && !targetMask)) {
       showToast(t('Select an unlocked raster layer'));
       return;
@@ -648,7 +676,15 @@ export function useSelectionTools({
         }
       })
       .catch(() => {});
-  }, [activeLayer, activeLayerId, flushPendingHistoryTasks, updateLayerThumbnail, showToast]);
+  }, [
+    layers,
+    activeLayer,
+    activeLayerId,
+    selectedLayerIds,
+    flushPendingHistoryTasks,
+    updateLayerThumbnail,
+    showToast,
+  ]);
 
   const handleExpandSelection = useCallback((pixels = 5) => {
     void nativeSelectionExpand(Math.abs(pixels), documentStore.getActiveDocumentId())
@@ -681,10 +717,30 @@ export function useSelectionTools({
   }, []);
 
   const handleSelectLayerPixels = useCallback(
-    (layerId?: string, mode: NativeSelectionCombineMode = 'replace') => {
+    (
+      layerId?: string,
+      mode: NativeSelectionCombineMode = 'replace',
+      target?: 'layer' | 'mask'
+    ) => {
+      if (transformSession?.active) {
+        showToast(t('Finish or cancel the current transform first'));
+        return;
+      }
       const targetId = layerId || activeLayerId;
-      const target = layers.find((l) => l.id === targetId);
-      if (!target || target.type === 'folder' || target.type === 'adjustment') {
+      const targetLayer = layers.find((l) => l.id === targetId);
+      if (!targetLayer) {
+        showToast(t('Select a layer with pixels'));
+        return;
+      }
+      const targetMask =
+        target === 'mask'
+          ? true
+          : target === 'layer'
+            ? false
+            : targetId === activeLayerId && isEditingLayerMask(targetLayer, selectedLayerIds);
+      if (targetMask) {
+        if (!layerHasMask(targetLayer)) return;
+      } else if (isFolderLikeLayer(targetLayer) || targetLayer.type === 'adjustment') {
         showToast(t('Select a layer with pixels'));
         return;
       }
@@ -692,15 +748,18 @@ export function useSelectionTools({
         docId: documentStore.getActiveDocumentId(),
         layerId: targetId,
         mode,
+        targetMask,
       })
         .then((meta) => {
           const next = selectionMetaToCanvasSelection(meta);
           setSelection(next);
-          if (!next && mode === 'replace') showToast(t('Layer is empty'));
+          if (!next && mode === 'replace') {
+            showToast(targetMask ? t('Mask is empty') : t('Layer is empty'));
+          }
         })
         .catch(() => {});
     },
-    [activeLayerId, layers, showToast]
+    [activeLayerId, layers, selectedLayerIds, showToast, transformSession?.active]
   );
 
   // --- Interactive 5-Mode DX12 GPU Transform & Warp ---
@@ -737,13 +796,20 @@ export function useSelectionTools({
       const text = finishOpenText?.();
       const newText = layers.some((l) => l.id === text?.id) ? undefined : text;
       const mode = normalizeTransformMode(initialMode);
+      const targetMask = !newText && isEditingLayerMask(activeLayer, selectedLayerIds);
+      if (targetMask && isLayerMaskDisabled(activeLayer)) {
+        showToast(t('Layer mask is disabled'));
+        return;
+      }
       const targets = newText
         ? [newText.id]
-        : selectedLayerIds.length > 1
-          ? selectedLayerIds
-          : activeLayer.type === 'folder'
-            ? [activeLayer.id]
-            : [activeLayerId];
+        : targetMask
+          ? [activeLayerId]
+          : selectedLayerIds.length > 1
+            ? selectedLayerIds
+            : activeLayer.type === 'folder'
+              ? [activeLayer.id]
+              : [activeLayerId];
       const hasSel = Boolean(selection);
       const fallbackId = newText?.id ?? activeLayerId;
       if (!guardCollabEdit(targets)) return;
@@ -751,7 +817,7 @@ export function useSelectionTools({
       // Transform reads the layer, which has a hole where a floating selection was lifted.
       const floating = selection?.floating ? handleCommitFloatingSelection() : null;
       const ready = whenLayerIsReady(floating, Boolean(text));
-      const begin = () => nativeTransformBegin(mode, targets);
+      const begin = () => nativeTransformBegin(mode, targets, false, targetMask);
       void (ready ? ready.then(begin) : begin())
         .then((snap) => {
           if (!snap || !snap.active) {
@@ -843,8 +909,14 @@ export function useSelectionTools({
         return;
       }
       flushPendingHistoryTasks?.();
-      const targets =
-        selectedLayerIds.length > 1
+      const targetMask = isEditingLayerMask(activeLayer, selectedLayerIds);
+      if (targetMask && isLayerMaskDisabled(activeLayer)) {
+        showToast(t('Layer mask is disabled'));
+        return;
+      }
+      const targets = targetMask
+        ? [activeLayerId]
+        : selectedLayerIds.length > 1
           ? selectedLayerIds
           : activeLayer.type === 'folder'
             ? [activeLayer.id]
@@ -858,7 +930,7 @@ export function useSelectionTools({
           await handleCommitFloatingSelection();
         }
         await whenLayerMoveIsDone();
-        const snap = await nativeTransformBegin('affine', targets);
+        const snap = await nativeTransformBegin('affine', targets, false, targetMask);
         if (!snap || !snap.active) {
           showToast(t('Nothing to transform on selected layer'));
           return;

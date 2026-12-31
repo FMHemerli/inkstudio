@@ -89,7 +89,9 @@ import {
 import {
   areDeleteTargetsBlockedByLock,
   isLayerEffectivelyLocked,
+  isLayerMaskDisabled,
   isLayerProtectedFromDelete,
+  isMaskEditTargetActive,
 } from './layerManager/layerTreeOps';
 
 export interface UseAppMenuSectionsParams {
@@ -142,7 +144,11 @@ export interface UseAppMenuSectionsParams {
   handleFeatherSelection: (radius?: number) => void;
   /** Opens the amount dialog for Expand / Contract / Feather. Falls back to 5px when absent. */
   handlePromptSelectionAmount?: (kind: 'expand' | 'contract' | 'feather') => void;
-  handleSelectLayerPixels?: () => void;
+  handleSelectLayerPixels?: (
+    layerId?: string,
+    mode?: 'replace' | 'add' | 'subtract' | 'intersect',
+    target?: 'layer' | 'mask'
+  ) => void;
   handleCropToSelection?: () => void;
   handleQuickTransformLayer?: (
     op: 'flip-h' | 'flip-v' | 'rotate-cw' | 'rotate-ccw' | 'rotate-180'
@@ -162,7 +168,7 @@ export interface UseAppMenuSectionsParams {
     initialType?: AdjustmentType
   ) => void;
   addLayerMask: (layerId: string, options?: { invert?: boolean }) => void;
-  removeLayerMask: (layerId: string) => void;
+  removeLayerMask: (layerId: string, apply?: boolean) => void;
   toggleLayerMask: (layerId: string) => void;
   toggleMaskLinked: (layerId: string) => void;
   duplicateLayer: (layerId: string) => void;
@@ -303,8 +309,17 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
 
   const { t, tc, td } = useI18n();
   const activeLayerEffectivelyLocked = isLayerEffectivelyLocked(layers, activeLayer?.id);
+  const activeEditTarget = useDocumentStore((s) => s.activeEditTarget);
+  const isMaskTargetActive = isMaskEditTargetActive(
+    activeEditTarget,
+    activeLayer,
+    selectedLayerIds
+  );
   const isFilterDisabled =
-    !hasOpenDocument || !activeLayer || activeLayer.type !== 'raster' || activeLayerEffectivelyLocked;
+    !hasOpenDocument ||
+    !activeLayer ||
+    activeLayerEffectivelyLocked ||
+    (isMaskTargetActive ? isLayerMaskDisabled(activeLayer) : activeLayer.type !== 'raster');
   const activePreset = useWorkspaceStore((s) => s.activePreset);
   const activeSavedWorkspaceId = useWorkspaceStore((s) => s.activeSavedWorkspaceId);
   const savedWorkspaces = useWorkspaceStore((s) => s.savedWorkspaces);
@@ -692,76 +707,53 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
             disabled:
               !hasOpenDocument ||
               !activeLayer ||
-              activeLayer.type !== 'raster' ||
+              (isMaskTargetActive
+                ? isLayerMaskDisabled(activeLayer)
+                : activeLayer.type !== 'raster') ||
               activeLayerEffectivelyLocked,
             onClick: handleFillSelectionColor,
           },
           {
             id: 'edit-tonal-correction',
             label: t('Tonal Correction'),
-            disabled:
-              !hasOpenDocument || !activeLayer || activeLayerEffectivelyLocked || activeLayer.type !== 'raster',
+            disabled: isFilterDisabled,
             submenu: [
               {
                 id: 'edit-tonal-brightness-contrast',
                 label: t('Brightness/Contrast...'),
-                disabled:
-                  !hasOpenDocument ||
-                  !activeLayer ||
-                  activeLayerEffectivelyLocked ||
-                  activeLayer.type !== 'raster',
+                disabled: isFilterDisabled,
                 onClick: () => handleOpenTonalModal('brightness-contrast'),
               },
               {
                 id: 'edit-tonal-hue-saturation',
                 label: t('Hue/Saturation/Luminosity...'),
                 shortcut: sc('edit.hueSaturation'),
-                disabled:
-                  !hasOpenDocument ||
-                  !activeLayer ||
-                  activeLayerEffectivelyLocked ||
-                  activeLayer.type !== 'raster',
+                disabled: isFilterDisabled,
                 onClick: () => handleOpenTonalModal('hue-saturation'),
               },
               {
                 id: 'edit-tonal-posterization',
                 label: t('Posterization...'),
-                disabled:
-                  !hasOpenDocument ||
-                  !activeLayer ||
-                  activeLayerEffectivelyLocked ||
-                  activeLayer.type !== 'raster',
+                disabled: isFilterDisabled,
                 onClick: () => handleOpenTonalModal('posterization'),
               },
               {
                 id: 'edit-tonal-reverse-gradient',
                 label: t('Reverse Gradient'),
                 shortcut: sc('edit.invertColors'),
-                disabled:
-                  !hasOpenDocument ||
-                  !activeLayer ||
-                  activeLayerEffectivelyLocked ||
-                  activeLayer.type !== 'raster',
+                disabled: isFilterDisabled,
                 onClick: handleApplyReverseGradient,
               },
               {
                 id: 'edit-tonal-level-correction',
                 label: t('Level Correction...'),
-                disabled:
-                  !hasOpenDocument ||
-                  !activeLayer ||
-                  activeLayerEffectivelyLocked ||
-                  activeLayer.type !== 'raster',
+                disabled: isFilterDisabled,
                 onClick: () => handleOpenTonalModal('level-correction'),
               },
               {
                 id: 'edit-tonal-binarization',
                 label: t('Binarization...'),
-                disabled:
-                  !hasOpenDocument ||
-                  !activeLayer ||
-                  activeLayerEffectivelyLocked ||
-                  activeLayer.type !== 'raster',
+                disabled: isFilterDisabled,
                 onClick: () => handleOpenTonalModal('binarization'),
               },
             ],
@@ -842,16 +834,41 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
           },
           { id: 'select-div-1', label: '', divider: true },
           {
-            id: 'select-layer-pixels',
-            label: t('Select Layer Pixels'),
-            shortcut: sc('layer.selectPixels'),
+            id: 'select-from-layer-submenu',
+            label: t('Selection from Layer'),
             disabled:
               !hasOpenDocument ||
               !handleSelectLayerPixels ||
               !activeLayer ||
-              isFolderLikeLayer(activeLayer) ||
-              activeLayer.type === 'adjustment',
-            onClick: () => handleSelectLayerPixels?.(),
+              (!isMaskTargetActive &&
+                (isFolderLikeLayer(activeLayer) || activeLayer.type === 'adjustment')),
+            submenu: [
+              {
+                id: 'select-layer-pixels',
+                label: t('New Selection'),
+                shortcut: sc('layer.selectPixels'),
+                shortcutHint: t('Ctrl+Click'),
+                onClick: () => handleSelectLayerPixels?.(undefined, 'replace'),
+              },
+              {
+                id: 'select-layer-pixels-add',
+                label: t('Add to Selection'),
+                shortcutHint: t('Ctrl+Shift+Click'),
+                onClick: () => handleSelectLayerPixels?.(undefined, 'add'),
+              },
+              {
+                id: 'select-layer-pixels-subtract',
+                label: t('Subtract from Selection'),
+                shortcutHint: t('Ctrl+Alt+Click'),
+                onClick: () => handleSelectLayerPixels?.(undefined, 'subtract'),
+              },
+              {
+                id: 'select-layer-pixels-intersect',
+                label: t('Intersect with Selection'),
+                shortcutHint: t('Ctrl+Shift+Alt+Click'),
+                onClick: () => handleSelectLayerPixels?.(undefined, 'intersect'),
+              },
+            ],
           },
           { id: 'select-div-layer', label: '', divider: true },
           {
@@ -986,7 +1003,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
           {
             id: 'layer-mask-submenu',
             label: t('Layer Mask'),
-            disabled: !hasOpenDocument || !activeLayer || activeLayer.type === 'folder',
+            disabled: !hasOpenDocument || !activeLayer,
             submenu: [
               {
                 id: 'layer-mask-add',
@@ -1008,22 +1025,12 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
                   activeLayerEffectivelyLocked,
                 onClick: () => addLayerMask(activeLayerId, { invert: true }),
               },
-              {
-                id: 'layer-mask-delete',
-                label: t('Delete Layer Mask'),
-                danger: true,
-                disabled:
-                  !Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas) ||
-                  activeLayerEffectivelyLocked,
-                onClick: () => removeLayerMask(activeLayerId),
-              },
+              { id: 'layer-mask-div-1', label: '', divider: true },
               {
                 id: 'layer-mask-toggle',
                 label:
                   activeLayer?.maskEnabled === false ? t('Enable Layer Mask') : t('Disable Layer Mask'),
-                disabled:
-                  !Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas) ||
-                  activeLayerEffectivelyLocked,
+                disabled: !Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas),
                 onClick: () => toggleLayerMask(activeLayerId),
               },
               {
@@ -1036,6 +1043,26 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
                   !Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas) ||
                   activeLayerEffectivelyLocked,
                 onClick: () => toggleMaskLinked(activeLayerId),
+              },
+              { id: 'layer-mask-div-2', label: '', divider: true },
+              {
+                id: 'layer-mask-apply',
+                label: t('Apply Layer Mask'),
+                shortcut: sc('layer.applyMask'),
+                disabled:
+                  !Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas) ||
+                  activeLayer?.type !== 'raster' ||
+                  isLayerEffectivelyLocked(layers, activeLayer?.id),
+                onClick: () => removeLayerMask(activeLayerId, true),
+              },
+              {
+                id: 'layer-mask-delete',
+                label: t('Delete Layer Mask'),
+                danger: true,
+                disabled:
+                  !Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas) ||
+                  isLayerEffectivelyLocked(layers, activeLayer?.id),
+                onClick: () => removeLayerMask(activeLayerId),
               },
             ],
           },
@@ -1289,18 +1316,23 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
           { id: 'layer-div-delete', label: '', divider: true },
           {
             id: 'layer-delete',
-            label: t('Delete Layer'),
+            label: isMaskTargetActive ? t('Delete Layer Mask') : t('Delete Layer'),
             shortcut: sc('layer.delete'),
             danger: true,
-            disabled:
-              !hasOpenDocument ||
-              !activeLayer ||
-              layers.length <= 1 ||
-              areDeleteTargetsBlockedByLock(layers, selectedLayerIds, activeLayerId),
+            disabled: isMaskTargetActive
+              ? !hasOpenDocument ||
+                !activeLayer ||
+                isLayerEffectivelyLocked(layers, activeLayer.id)
+              : !hasOpenDocument ||
+                !activeLayer ||
+                layers.length <= 1 ||
+                areDeleteTargetsBlockedByLock(layers, selectedLayerIds, activeLayerId),
             onClick: () =>
-              handleDeleteSelectedLayers
-                ? handleDeleteSelectedLayers()
-                : deleteLayer(activeLayerId),
+              isMaskTargetActive
+                ? removeLayerMask(activeLayerId)
+                : handleDeleteSelectedLayers
+                  ? handleDeleteSelectedLayers()
+                  : deleteLayer(activeLayerId),
           },
         ],
       },
@@ -2518,6 +2550,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
       hasOpenDocument,
       isAppearanceStudioOpen,
       isFilterDisabled,
+      isMaskTargetActive,
       onOpenCollabModal,
       isSymmetryActive,
       isTimelapseRecording,

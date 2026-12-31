@@ -14,14 +14,19 @@ import {
   TileDelta,
   ToolType,
   hasTileBackedLayer,
+  isFolderLikeLayer,
   resolveLiquifyTarget,
   usesFillBrush,
 } from '../../types/editor';
 import {
   getEffectiveLockReason,
+  getFolderDescendantIds,
   getLockToastMessage,
   isBackgroundLayerId,
   isLayerEffectivelyLocked,
+  isLayerMaskDisabled,
+  isMaskEditTargetActive,
+  layerHasMask,
   resolveLiquifyTargetLayers,
 } from '../layerManager/layerTreeOps';
 import {
@@ -76,7 +81,13 @@ import {
 } from '../../utils/textSettings';
 import { ensureTextFont } from '../../utils/privateFonts';
 import { deepEqualWireValue } from '../../utils/collabSyncUtils';
-import { interactiveToolBridge, useDocumentStore, useToolStore, toolStoreActions } from '../../stores';
+import {
+  documentStoreActions,
+  interactiveToolBridge,
+  useDocumentStore,
+  useToolStore,
+  toolStoreActions,
+} from '../../stores';
 import { t } from '../../i18n';
 import { liquifyNeedsGpuMessage } from '../../utils/nativeGpuApi';
 import { PushHistoryStepFn } from './types';
@@ -222,6 +233,30 @@ export function lassoPreviewOpacity(
   return isErase ? tool : tool * Math.max(0, Math.min(1, layerOpacity ?? 1));
 }
 
+/**
+ * Resolves the SVG preview fill color for Lasso Fill. On a Layer Mask, converts the primary
+ * color to its Rec.601 grayscale luminance (matching Rust `pack_rgba8_to_mask8`).
+ */
+export function resolveLassoPreviewColor(color: string, targetMask: boolean): string {
+  if (!targetMask) return color;
+  const trimmed = color.trim().replace(/^#/, '');
+  const hex =
+    trimmed.length === 3 || trimmed.length === 4
+      ? trimmed
+          .slice(0, 3)
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : trimmed.slice(0, 6);
+  if (hex.length !== 6 || !/^[0-9a-fA-F]{6}$/.test(hex)) return '#000000';
+  const r = parseInt(hex.slice(0, 2), 16);
+  const g = parseInt(hex.slice(2, 4), 16);
+  const b = parseInt(hex.slice(4, 6), 16);
+  const lum = Math.min(255, Math.floor((r * 299 + g * 587 + b * 114 + 500) / 1000));
+  const h = lum.toString(16).padStart(2, '0');
+  return `#${h}${h}${h}`;
+}
+
 /** Fills that are dragged over the canvas and applied on release. */
 type DragFillMode = 'lasso' | 'lasso-erase' | 'enclose-and-fill' | 'paint-unfilled' | 'easy-fill';
 
@@ -344,7 +379,8 @@ function buildNativeShapeParams(
   preview: ShapeDragPreview,
   strokeColor: string,
   fillColor: string,
-  layerId: string
+  layerId: string,
+  targetMask = false
 ): NativeShapeParams {
   const geom = computeShapeGeometry(
     preview.start,
@@ -377,6 +413,7 @@ function buildNativeShapeParams(
     starInnerRatio: s.starInnerRatio,
     antiAlias: s.antiAlias,
     layerId,
+    targetMask,
   };
 }
 
@@ -440,6 +477,7 @@ export function useShapeAndFillTools({
   activeLayerIdRef.current = activeLayerId;
   const lassoFillPointsRef = useRef<Array<{ x: number; y: number }>>([]);
   const lassoFillLayerOpacityRef = useRef(1);
+  const lassoFillTargetMaskRef = useRef(false);
   const activeSmartFillModeRef = useRef<DragFillMode | null>(null);
   const easyFillSessionRef = useRef<EasyFillPreviewSession | null>(null);
   const frameStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -452,6 +490,7 @@ export function useShapeAndFillTools({
     shiftKey: boolean;
     altKey: boolean;
     spaceHeld: boolean;
+    targetMask: boolean;
   } | null>(null);
   const shapePreviewInFlightRef = useRef<boolean>(false);
 
@@ -469,12 +508,14 @@ export function useShapeAndFillTools({
   const pushLiveShapePreview = useCallback(
     (preview: ShapeDragPreview) => {
       if (shapePreviewInFlightRef.current || !activeLayerId) return;
-      const { primaryColor, secondaryColor } = useToolStore.getState();
-      const fillColor = resolveShapeFillColor(preview.settings, primaryColor, secondaryColor);
+      const { primaryColor, secondaryColor, isTransparentColor } = useToolStore.getState();
+      const targetMask = Boolean(shapeDragRef.current?.targetMask);
+      const effectivePrimary = targetMask && isTransparentColor ? '#000000' : primaryColor;
+      const fillColor = resolveShapeFillColor(preview.settings, effectivePrimary, secondaryColor);
       const docId = documentStore.getActiveDocumentId();
       shapePreviewInFlightRef.current = true;
       void nativeShapePreview(
-        buildNativeShapeParams(preview, primaryColor, fillColor, activeLayerId),
+        buildNativeShapeParams(preview, effectivePrimary, fillColor, activeLayerId, targetMask),
         docId
       )
         .catch(() => {})
@@ -615,6 +656,7 @@ export function useShapeAndFillTools({
     const cancelLassoFill = () => {
       if (lassoFillPointsRef.current.length > 0 || activeSmartFillModeRef.current !== null) {
         lassoFillPointsRef.current = [];
+        lassoFillTargetMaskRef.current = false;
         activeSmartFillModeRef.current = null;
         setLassoFillPreview(null);
         cancelFillAreaPreview();
@@ -635,6 +677,14 @@ export function useShapeAndFillTools({
       }
       if (s.tool !== 'frame') {
         cancelFrameDrag();
+      }
+    });
+    const unsubDoc = useDocumentStore.subscribe(() => {
+      if (
+        activeSmartFillModeRef.current === 'easy-fill' &&
+        useDocumentStore.getState().activeEditTarget === 'mask'
+      ) {
+        cancelLassoFill();
       }
     });
     const onShiftChange = (ev: KeyboardEvent) => {
@@ -666,6 +716,7 @@ export function useShapeAndFillTools({
     window.addEventListener('keyup', onShiftChange);
     return () => {
       unsub();
+      unsubDoc();
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onShiftChange);
     };
@@ -1197,12 +1248,26 @@ export function useShapeAndFillTools({
 
       if (tool === 'shape') {
         e.preventDefault();
+        const targetMask = isMaskEditTargetActive(
+          useDocumentStore.getState().activeEditTarget,
+          activeLayer,
+          selectedLayerIds
+        );
         const lockReason = getEffectiveLockReason(layers, activeLayerId);
         if (lockReason) {
           showToast?.(getLockToastMessage(lockReason));
           return true;
         }
-        if (
+        if (targetMask) {
+          if (isLayerMaskDisabled(activeLayer)) {
+            showToast?.(t('Layer mask is disabled'));
+            return true;
+          }
+          if (!activeLayer || !isLayerEffectivelyVisible(activeLayer)) {
+            showToast?.(t('Active layer is hidden'));
+            return true;
+          }
+        } else if (
           !activeLayer ||
           activeLayer.type !== 'raster' ||
           !isLayerEffectivelyVisible(activeLayer)
@@ -1222,6 +1287,7 @@ export function useShapeAndFillTools({
           shiftKey: e.shiftKey,
           altKey: e.altKey,
           spaceHeld: false,
+          targetMask,
         };
         setShapeDragPreview({
           start: pt,
@@ -1235,48 +1301,87 @@ export function useShapeAndFillTools({
 
       if (tool === 'liquify') {
         e.preventDefault();
-        const liquifyTarget = resolveLiquifyTarget(liquifySettings);
-        const resolved = resolveLiquifyTargetLayers(
-          liquifyTarget,
-          layers,
-          activeLayerId,
-          selectedLayerIds,
-          isLayerEffectivelyVisible
+        const targetMask = isMaskEditTargetActive(
+          useDocumentStore.getState().activeEditTarget,
+          activeLayer,
+          selectedLayerIds
         );
-        if (!resolved.ok) {
-          showToast?.(
-            resolved.reason === 'no-selected-layers'
-              ? t('Select one or more unlocked, visible raster layers to use Liquify')
-              : t('Select an unlocked, visible raster layer to use Liquify')
-          );
-          return true;
-        }
-        if (liquifyTarget === 'visible') {
-          const hasAnyEditableVisible = layers.some(
-            (l) =>
-              l.type === 'raster' &&
-              !isLayerEffectivelyLocked(layers, l.id) &&
-              !isBackgroundLayerId(l.id) &&
-              isLayerEffectivelyVisible(l)
-          );
-          if (!hasAnyEditableVisible) {
-            showToast?.(t('Select one or more unlocked, visible raster layers to use Liquify'));
+        let isMulti = false;
+        let targetIds: string[] | null = null;
+
+        if (targetMask) {
+          const liquifyLockReason = getEffectiveLockReason(layers, activeLayerId);
+          if (liquifyLockReason) {
+            showToast?.(getLockToastMessage(liquifyLockReason));
             return true;
           }
+          if (isLayerMaskDisabled(activeLayer)) {
+            showToast?.(t('Layer mask is disabled'));
+            return true;
+          }
+          if (!activeLayer || !isLayerEffectivelyVisible(activeLayer)) {
+            showToast?.(t('Select an unlocked, visible layer mask to use Liquify'));
+            return true;
+          }
+          targetIds = [activeLayerId];
+        } else {
+          const liquifyTarget = resolveLiquifyTarget(liquifySettings);
+          const resolved = resolveLiquifyTargetLayers(
+            liquifyTarget,
+            layers,
+            activeLayerId,
+            selectedLayerIds,
+            isLayerEffectivelyVisible
+          );
+          if (!resolved.ok) {
+            showToast?.(
+              resolved.reason === 'no-selected-layers'
+                ? t('Select one or more unlocked, visible raster layers to use Liquify')
+                : t('Select an unlocked, visible raster layer to use Liquify')
+            );
+            return true;
+          }
+          if (liquifyTarget === 'visible') {
+            const hasAnyEditableVisible = layers.some(
+              (l) =>
+                l.type === 'raster' &&
+                !isLayerEffectivelyLocked(layers, l.id) &&
+                !isBackgroundLayerId(l.id) &&
+                isLayerEffectivelyVisible(l)
+            );
+            if (!hasAnyEditableVisible) {
+              showToast?.(t('Select one or more unlocked, visible raster layers to use Liquify'));
+              return true;
+            }
+          }
+          isMulti = resolved.multiLayer;
+          targetIds = resolved.layerIds;
         }
-        const isMulti = resolved.multiLayer;
-        const targetIds = resolved.layerIds;
         // Collab: every layer Liquify will rewrite must be editable by this peer.
         const liquifyGuardIds =
           targetIds && targetIds.length > 0
-            ? targetIds
+            ? targetMask && activeLayer && isFolderLikeLayer(activeLayer) && activeLayer.maskLinked !== false
+              ? [
+                  ...targetIds,
+                  ...getFolderDescendantIds(layers, activeLayer.id).filter((id) => {
+                    const child = layers.find((l) => l.id === id);
+                    return Boolean(
+                      child &&
+                        !isLayerEffectivelyLocked(layers, child.id) &&
+                        isLayerEffectivelyVisible(child) &&
+                        (hasTileBackedLayer(child) ||
+                          (layerHasMask(child) && child.maskLinked !== false))
+                    );
+                  }),
+                ]
+              : targetIds
             : layers
                 .filter(
                   (l) =>
-                    hasTileBackedLayer(l) &&
                     !isLayerEffectivelyLocked(layers, l.id) &&
                     !isBackgroundLayerId(l.id) &&
-                    isLayerEffectivelyVisible(l)
+                    isLayerEffectivelyVisible(l) &&
+                    (hasTileBackedLayer(l) || (layerHasMask(l) && l.maskLinked !== false))
                 )
                 .map((l) => l.id);
         if (!guardCollabEdit(liquifyGuardIds.length > 0 ? liquifyGuardIds : activeLayerId)) {
@@ -1297,10 +1402,10 @@ export function useShapeAndFillTools({
 
         liquifyBlockedRef.current = false;
         liquifyChainRef.current = liquifyChainRef.current
-          .then(() => nativeLiquifyBegin(isMulti, targetIds))
+          .then(() => nativeLiquifyBegin(isMulti, targetIds, targetMask))
           .catch((err) => {
-            if (!isCpuCompatibilityModeError(err)) return;
-            // The canvas runs on the CPU renderer: say so instead of silently doing nothing.
+            // Without a session the next step would start one on the pixels of the active layer,
+            // also when its mask was meant.
             liquifyBlockedRef.current = true;
             isLiquifyingRef.current = false;
             liquifyPendingStepRef.current = null;
@@ -1308,7 +1413,12 @@ export function useShapeAndFillTools({
               cancelAnimationFrame(liquifyRafIdRef.current);
               liquifyRafIdRef.current = null;
             }
-            showToast?.(liquifyNeedsGpuMessage());
+            if (isCpuCompatibilityModeError(err)) {
+              // The canvas runs on the CPU renderer: say so instead of silently doing nothing.
+              showToast?.(liquifyNeedsGpuMessage());
+            } else {
+              console.warn('[Liquify] nativeLiquifyBegin failed:', err);
+            }
           });
 
         const mode = liquifySettings.mode;
@@ -1330,16 +1440,32 @@ export function useShapeAndFillTools({
         if (selection?.floating) {
           onCommitFloatingSelection?.();
         }
+        const isMaskActive = isMaskEditTargetActive(
+          useDocumentStore.getState().activeEditTarget,
+          activeLayer,
+          selectedLayerIds
+        );
+        if (tool === 'easy-fill' && isMaskActive) {
+          return true;
+        }
+        const dragMode = resolveDragFillMode(tool, fillSettings);
+        const targetMask = tool === 'fill' && isMaskActive;
         if (!activeLayerId || !activeLayer) {
           showToast?.(t('Select a raster layer to use the Fill tool'));
           return true;
         }
-        if (activeLayer.type === 'frame-folder') {
-          showToast?.(t('Select a child layer inside the Frame Border Folder to fill'));
-          return true;
+        if (!targetMask) {
+          if (activeLayer.type === 'frame-folder') {
+            showToast?.(t('Select a child layer inside the Frame Border Folder to fill'));
+            return true;
+          }
+          if (activeLayer.type !== 'raster') {
+            showToast?.(t('Select a raster layer to use the Fill tool'));
+            return true;
+          }
         }
-        if (activeLayer.type !== 'raster') {
-          showToast?.(t('Select a raster layer to use the Fill tool'));
+        if (targetMask && isLayerMaskDisabled(activeLayer)) {
+          showToast?.(t('Layer mask is disabled'));
           return true;
         }
         const fillLockReason = getEffectiveLockReason(layers, activeLayerId);
@@ -1353,12 +1479,11 @@ export function useShapeAndFillTools({
         }
         if (!guardCollabEdit(activeLayerId)) return true;
 
-        const dragMode = resolveDragFillMode(tool, fillSettings);
         if (dragMode) {
           const isTransparentInk = useToolStore.getState().isTransparentColor;
           const isEraseMode = dragMode === 'lasso-erase' || isTransparentInk;
           const isBg = activeLayerId === 'layer-bg' || activeLayerId.startsWith('layer-bg');
-          if (dragMode === 'paint-unfilled' && isTransparentInk && !isBg) {
+          if (dragMode === 'paint-unfilled' && isTransparentInk && !isBg && !targetMask) {
             showToast?.(t('Switch off Transparent Ink (C) to paint unfilled areas'));
             return true;
           }
@@ -1369,11 +1494,16 @@ export function useShapeAndFillTools({
           }
           activeSmartFillModeRef.current = dragMode;
           lassoFillPointsRef.current = [pt];
-          lassoFillLayerOpacityRef.current = activeLayer.opacity;
+          lassoFillTargetMaskRef.current = targetMask;
+          lassoFillLayerOpacityRef.current = targetMask ? 1 : activeLayer.opacity;
           setLassoFillPreview({
             points: [pt],
-            color: primaryColor,
-            opacity: lassoPreviewOpacity(fillSettings.opacity, activeLayer.opacity, isEraseMode),
+            color: resolveLassoPreviewColor(primaryColor, targetMask),
+            opacity: lassoPreviewOpacity(
+              fillSettings.opacity,
+              targetMask ? 1 : activeLayer.opacity,
+              isEraseMode
+            ),
             isTransparentInk: isEraseMode,
             mode: dragMode,
             brushSize: usesFillBrush(tool, fillSettings)
@@ -1405,12 +1535,14 @@ export function useShapeAndFillTools({
             opacity: Math.max(0, Math.min(1, fillSettings.opacity ?? 1)),
             referMode: mapFillReferMode(fillSettings.method),
             layerId: targetLayerId,
+            targetMask,
           },
           docId
         )
           .then((fillRes) => {
             if (fillRes?.modified) {
               updateLayerThumbnail(targetLayerId, true);
+              if (docId) documentStoreActions.markDocumentDirty(docId, true);
             }
           })
           .catch((err) => {
@@ -1620,7 +1752,7 @@ export function useShapeAndFillTools({
             const isErase = dragMode === 'lasso-erase' || ts.isTransparentColor;
             setLassoFillPreview({
               points: [...curPts],
-              color: ts.primaryColor,
+              color: resolveLassoPreviewColor(ts.primaryColor, lassoFillTargetMaskRef.current),
               opacity: lassoPreviewOpacity(
                 ts.fillSettings.opacity,
                 lassoFillLayerOpacityRef.current,
@@ -1708,7 +1840,23 @@ export function useShapeAndFillTools({
           void nativeClearToolPreview();
           return true;
         }
-        if (
+        const targetMask = drag.targetMask;
+        if (targetMask) {
+          if (isLayerMaskDisabled(activeLayer)) {
+            showToast?.(t('Layer mask is disabled'));
+            void nativeClearToolPreview();
+            return true;
+          }
+          if (
+            !activeLayer ||
+            !layerHasMask(activeLayer) ||
+            isLayerEffectivelyLocked(layers, activeLayerId) ||
+            !isLayerEffectivelyVisible(activeLayer)
+          ) {
+            void nativeClearToolPreview();
+            return true;
+          }
+        } else if (
           !activeLayer ||
           activeLayer.type !== 'raster' ||
           isLayerEffectivelyLocked(layers, activeLayerId) ||
@@ -1719,7 +1867,9 @@ export function useShapeAndFillTools({
         }
 
         flushPendingHistoryTasks?.();
-        const fillColor = resolveShapeFillColor(shapeSettings, primaryColor, secondaryColor);
+        const isTransparentInk = useToolStore.getState().isTransparentColor;
+        const effectivePrimary = targetMask && isTransparentInk ? '#000000' : primaryColor;
+        const fillColor = resolveShapeFillColor(shapeSettings, effectivePrimary, secondaryColor);
         const finalPreview: ShapeDragPreview = {
           start: drag.start,
           end: pt,
@@ -1735,12 +1885,13 @@ export function useShapeAndFillTools({
         }
 
         void nativeShapeCommit(
-          buildNativeShapeParams(finalPreview, primaryColor, fillColor, targetLayerId),
+          buildNativeShapeParams(finalPreview, effectivePrimary, fillColor, targetLayerId, targetMask),
           docId
         )
           .then((res) => {
             if (res?.modified) {
               updateLayerThumbnail(targetLayerId, true);
+              if (docId) documentStoreActions.markDocumentDirty(docId, true);
             }
           })
           .catch(() => {
@@ -1795,7 +1946,9 @@ export function useShapeAndFillTools({
         const activeMethod = activeSmartFillModeRef.current ?? dragMode;
         const isBrush = activeMethod === 'paint-unfilled' || activeMethod === 'easy-fill';
         const pts: [number, number][] = lassoFillPointsRef.current.map((p) => [p.x, p.y]);
+        const targetMask = lassoFillTargetMaskRef.current;
         lassoFillPointsRef.current = [];
+        lassoFillTargetMaskRef.current = false;
         activeSmartFillModeRef.current = null;
         setLassoFillPreview(null);
         if (isCancel) {
@@ -1805,14 +1958,30 @@ export function useShapeAndFillTools({
         if (!isBrush && pts.length < 3) {
           return true;
         }
-        flushPendingHistoryTasks?.();
         if (
+          activeMethod === 'easy-fill' &&
+          isMaskEditTargetActive(
+            useDocumentStore.getState().activeEditTarget,
+            activeLayer,
+            selectedLayerIds
+          )
+        ) {
+          cancelFillAreaPreview();
+          return true;
+        }
+        if (targetMask && isLayerMaskDisabled(activeLayer)) {
+          cancelFillAreaPreview();
+          showToast?.(t('Layer mask is disabled'));
+          return true;
+        }
+        flushPendingHistoryTasks?.();
+        const isInvalidTarget =
           !activeLayerId ||
           !activeLayer ||
-          activeLayer.type !== 'raster' ||
           isLayerEffectivelyLocked(layers, activeLayerId) ||
-          !isLayerEffectivelyVisible(activeLayer)
-        ) {
+          !isLayerEffectivelyVisible(activeLayer) ||
+          (targetMask ? !layerHasMask(activeLayer) : activeLayer.type !== 'raster');
+        if (isInvalidTarget) {
           cancelFillAreaPreview();
           return true;
         }
@@ -1844,6 +2013,7 @@ export function useShapeAndFillTools({
                   referMode: mapFillReferMode(fillSettings.smartReferMode ?? 'refer-reference'),
                   encloseTarget: fillSettings.encloseTarget ?? 'all-enclosed',
                   layerId: targetLayerId,
+                  targetMask,
                 },
                 docId
               )
@@ -1860,6 +2030,7 @@ export function useShapeAndFillTools({
                     opacity: fillOpacity,
                     referMode: mapFillReferMode(fillSettings.smartReferMode ?? 'refer-reference'),
                     layerId: targetLayerId,
+                    targetMask,
                   },
                   docId
                 )
@@ -1870,6 +2041,7 @@ export function useShapeAndFillTools({
                     opacity: fillOpacity,
                     antiAlias: fillSettings.antiAlias ?? true,
                     layerId: targetLayerId,
+                    targetMask,
                   },
                   docId
                 );
@@ -1880,6 +2052,7 @@ export function useShapeAndFillTools({
           .then((res) => {
             if (res?.modified) {
               updateLayerThumbnail(targetLayerId, true);
+              if (docId) documentStoreActions.markDocumentDirty(docId, true);
             } else if (activeMethod === 'enclose-and-fill') {
               showToast?.(
                 t('No closed outline found — try increasing Close Gap or check Reference Layer')

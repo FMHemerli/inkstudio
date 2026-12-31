@@ -64,6 +64,7 @@ import {
   isBackgroundLayerId,
   isLayerEffectivelyLocked,
   isLayerProtectedFromDelete,
+  isMaskEditTargetActive,
   normalizeLayerTreeOrder,
   resolveLayerDropTarget,
 } from '../hooks/layerManager/layerTreeOps';
@@ -86,7 +87,11 @@ import {
 import { ColorPanel } from './ColorPanel';
 import { notifyOccludersDirty } from './focus/focusHudUtils';
 import { acquireWorkspaceInteractionLock } from '../utils/workspacePointerGuard';
-import { CONTEXT_MENU_MARGIN, positionContextMenu } from '../utils/contextMenuPosition';
+import {
+  CONTEXT_MENU_MARGIN,
+  positionContextMenu,
+  positionContextSubmenu,
+} from '../utils/contextMenuPosition';
 import { getActiveCssZoom } from '../utils/interfaceScale';
 import {
   useToolStore,
@@ -239,8 +244,12 @@ export interface RightSidebarProps {
   onMergeFolder?: (folderId: string) => void;
   /** Merges the active layer into the raster layer below it. */
   onMergeDown?: (targetLayerId?: string) => void;
-  /** Selection from a layer's opaque pixels (Ctrl+Click thumbnail; +Shift add, +Alt subtract). */
-  onSelectLayerPixels?: (layerId: string, mode: 'replace' | 'add' | 'subtract' | 'intersect') => void;
+  /** Selection from a layer's opaque pixels or its mask (Ctrl+Click thumbnail; +Shift add, +Alt subtract). */
+  onSelectLayerPixels?: (
+    layerId: string,
+    mode: 'replace' | 'add' | 'subtract' | 'intersect',
+    target?: 'layer' | 'mask'
+  ) => void;
   onTransformLayer?: () => void;
   onReorderLayers?: (draggedId: string, targetId: string, position: 'above' | 'below' | 'inside') => void;
   onToggleReferenceLayer?: (id: string) => void;
@@ -495,8 +504,48 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
   const colorLabelPickerRef = useRef<HTMLDivElement>(null);
   const colorLabelPopoverRef = useRef<HTMLDivElement>(null);
 
-  const [contextMenu, setContextMenu] = useState<{ layerId: string; x: number; y: number } | null>(null);
+  const [contextMenu, setContextMenu] = useState<{
+    layerId: string;
+    x: number;
+    y: number;
+    target: 'layer' | 'mask';
+  } | null>(null);
   const contextMenuRef = useRef<HTMLDivElement>(null);
+  const [activeContextSubmenu, setActiveContextSubmenu] = useState<'selection-from-layer' | null>(
+    null
+  );
+  const contextSubmenuTriggerRef = useRef<HTMLButtonElement>(null);
+  const contextSubmenuRef = useRef<HTMLDivElement>(null);
+  const contextSubmenuCloseTimerRef = useRef<number | null>(null);
+
+  const clearContextSubmenuTimer = useCallback(() => {
+    if (contextSubmenuCloseTimerRef.current !== null) {
+      window.clearTimeout(contextSubmenuCloseTimerRef.current);
+      contextSubmenuCloseTimerRef.current = null;
+    }
+  }, []);
+
+  const openContextSubmenu = useCallback(
+    (submenuId: 'selection-from-layer') => {
+      clearContextSubmenuTimer();
+      setActiveContextSubmenu(submenuId);
+    },
+    [clearContextSubmenuTimer]
+  );
+
+  const scheduleCloseContextSubmenu = useCallback(() => {
+    clearContextSubmenuTimer();
+    contextSubmenuCloseTimerRef.current = window.setTimeout(() => {
+      setActiveContextSubmenu(null);
+      contextSubmenuCloseTimerRef.current = null;
+    }, 160);
+  }, [clearContextSubmenuTimer]);
+
+  const closeContextMenu = useCallback(() => {
+    clearContextSubmenuTimer();
+    setActiveContextSubmenu(null);
+    setContextMenu(null);
+  }, [clearContextSubmenuTimer]);
   const [actionBarMenu, setActionBarMenu] = useState<{ x: number; y: number } | null>(null);
   const actionBarMenuRef = useRef<HTMLDivElement>(null);
   const [isNewLayerMenuOpen, setIsNewLayerMenuOpen] = useState(false);
@@ -669,6 +718,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
     return () => notifyOccludersDirty();
   }, [
     Boolean(contextMenu),
+    Boolean(activeContextSubmenu),
     Boolean(actionBarMenu),
     isNewLayerMenuOpen,
     isColorLabelPickerOpen,
@@ -774,15 +824,34 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
   }, [isColorLabelPickerOpen]);
 
   useEffect(() => {
+    return () => clearContextSubmenuTimer();
+  }, [clearContextSubmenuTimer]);
+
+  useEffect(() => {
+    clearContextSubmenuTimer();
+    setActiveContextSubmenu(null);
+  }, [contextMenu, clearContextSubmenuTimer]);
+
+  useEffect(() => {
     if (!contextMenu) return;
     const handleOutsideClick = (e: MouseEvent) => {
-      if (contextMenuRef.current && !contextMenuRef.current.contains(e.target as Node)) {
-        setContextMenu(null);
-      }
+      const target = e.target as Node;
+      if (contextMenuRef.current?.contains(target)) return;
+      if (contextSubmenuRef.current?.contains(target)) return;
+      closeContextMenu();
     };
     const handleKeyDown = (e: KeyboardEvent) => {
       if (isImeComposing(e)) return;
-      if (e.key === 'Escape') setContextMenu(null);
+      if (e.key === 'Escape') {
+        if (activeContextSubmenu) {
+          e.preventDefault();
+          e.stopPropagation();
+          clearContextSubmenuTimer();
+          setActiveContextSubmenu(null);
+        } else {
+          closeContextMenu();
+        }
+      }
     };
     window.addEventListener('pointerdown', handleOutsideClick);
     window.addEventListener('keydown', handleKeyDown);
@@ -790,7 +859,26 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
       window.removeEventListener('pointerdown', handleOutsideClick);
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [contextMenu]);
+  }, [contextMenu, activeContextSubmenu, clearContextSubmenuTimer, closeContextMenu]);
+
+  useLayoutEffect(() => {
+    if (!contextMenu || !activeContextSubmenu) return;
+    const placeSubmenu = () => {
+      const submenuEl = contextSubmenuRef.current;
+      const triggerEl = contextSubmenuTriggerRef.current;
+      if (submenuEl && triggerEl) {
+        positionContextSubmenu(submenuEl, triggerEl.getBoundingClientRect());
+      }
+    };
+    placeSubmenu();
+    const parentMenu = contextMenuRef.current;
+    window.addEventListener('resize', placeSubmenu);
+    parentMenu?.addEventListener('scroll', placeSubmenu, { passive: true });
+    return () => {
+      window.removeEventListener('resize', placeSubmenu);
+      parentMenu?.removeEventListener('scroll', placeSubmenu);
+    };
+  }, [contextMenu, activeContextSubmenu]);
 
   // No dependency list: the menu's size follows the layer it shows, so re-measure on every render.
   useLayoutEffect(() => {
@@ -971,7 +1059,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
     activeLayer && !activeLayer.locked && activeLayerEffectivelyLocked
   );
   const activeLayerProtectedFromFolderMerge = isLayerProtectedFromDelete(layers, activeLayer?.id);
-  const activeLayerCanHaveMask = Boolean(activeLayer && !isFolderLikeLayer(activeLayer));
+  const activeLayerCanHaveMask = Boolean(activeLayer);
+  const activeLayerCanAlphaLock = Boolean(activeLayer && !isFolderLikeLayer(activeLayer));
   const activeLayerCanHaveStyles = Boolean(activeLayer && activeLayer.type !== 'adjustment');
 
   // Build ancestor depth + collapsed visibility map for nested folder trees
@@ -1368,23 +1457,23 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
       {(onAddLayerMask || onToggleLayerMask) && (
         <IconButton
           size="xs"
-          disabled={!activeLayerCanHaveMask || activeLayerEffectivelyLocked}
+          disabled={!activeLayerCanHaveMask || (!activeLayerHasMask && activeLayerEffectivelyLocked)}
           active={Boolean(activeLayerHasMask && activeLayer?.maskEnabled !== false)}
           onClick={(e) => {
             if (!activeLayer) return;
             if (activeLayerHasMask) {
               onToggleLayerMask?.(activeLayer.id);
-            } else {
+            } else if (!activeLayerEffectivelyLocked) {
               onAddLayerMask?.(activeLayer.id, { invert: e.altKey });
             }
           }}
           title={
-            activeLayerEffectivelyLocked
-              ? activeLayerLockTooltip
-              : activeLayerHasMask
-                ? activeLayer?.maskEnabled === false
-                  ? t('Enable Layer Mask')
-                  : t('Toggle Layer Mask')
+            activeLayerHasMask
+              ? activeLayer?.maskEnabled === false
+                ? t('Enable Layer Mask')
+                : t('Toggle Layer Mask')
+              : activeLayerEffectivelyLocked
+                ? activeLayerLockTooltip
                 : t('Add Layer Mask (Alt+click to invert)')
           }
           icon={<LayerMaskIcon className="w-3 h-3" />}
@@ -1433,7 +1522,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
               icon={<ClipToLayerIcon />}
             />
           )}
-          {activeLayerCanHaveMask && (
+          {activeLayerCanAlphaLock && (
             <IconButton
               size="xs"
               disabled={activeLayerEffectivelyLocked}
@@ -1599,17 +1688,24 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
           />
         )}
         {(() => {
+          const isMaskDeleteTarget = isMaskEditTargetActive(
+            activeEditTarget,
+            activeLayer,
+            selectedLayerIds
+          );
           const actionBarDeleteTargets =
             selectedLayerIds && selectedLayerIds.length > 1
               ? selectedLayerIds
               : activeLayerId
                 ? [activeLayerId]
                 : [];
-          const isActionBarDeleteLocked = areDeleteTargetsBlockedByLock(
-            layers,
-            actionBarDeleteTargets,
-            activeLayerId
-          );
+          const isActionBarDeleteLocked = isMaskDeleteTarget
+            ? isLayerEffectivelyLocked(layers, activeLayerId)
+            : areDeleteTargetsBlockedByLock(
+                layers,
+                actionBarDeleteTargets,
+                activeLayerId
+              );
           return (
             <IconButton
               size="xs"
@@ -1617,13 +1713,21 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
               disabled={!activeLayer || isActionBarDeleteLocked}
               onClick={() => {
                 if (isActionBarDeleteLocked) return;
-                if (onDeleteSelectedLayers && selectedLayerIds && selectedLayerIds.length > 1) {
+                if (isMaskDeleteTarget && activeLayerId && onRemoveLayerMask) {
+                  onRemoveLayerMask(activeLayerId);
+                } else if (onDeleteSelectedLayers && selectedLayerIds && selectedLayerIds.length > 1) {
                   onDeleteSelectedLayers();
                 } else if (activeLayerId) {
                   onDeleteLayer(activeLayerId);
                 }
               }}
-              title={isActionBarDeleteLocked ? t('Unlock layer to delete') : t('Delete Layer')}
+              title={
+                isActionBarDeleteLocked
+                  ? t('Unlock layer to delete')
+                  : isMaskDeleteTarget
+                    ? t('Delete Layer Mask')
+                    : t('Delete Layer')
+              }
               icon={<Trash2 className="w-3 h-3" />}
             />
           );
@@ -2298,6 +2402,12 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                       (thumbMetrics.alwaysShowSubMeta ||
                         (layerThumbSize === 'standard' && (!isDefaultBlend || opacityPct < 100)));
 
+                    const rowHasMask = Boolean(
+                      layer.hasMask ||
+                        layer.maskCanvas ||
+                        layer.maskEnabled !== undefined ||
+                        layer.maskThumbnailUrl
+                    );
                     const thumbBoxStyle: React.CSSProperties = {
                       width: `${thumbMetrics.thumbPx}px`,
                       height: `${thumbMetrics.thumbPx}px`,
@@ -2360,10 +2470,12 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                               ? onToggleLayerSelection(layer.id, false, false)
                               : onSelectLayer(layer.id);
                           }
-                          setContextMenu({ layerId: layer.id, x: e.clientX, y: e.clientY });
+                          setContextMenu({ layerId: layer.id, x: e.clientX, y: e.clientY, target: 'layer' });
                         }}
                         className={`group relative flex ${isNarrow ? 'flex-wrap' : ''} items-center rounded-ui-xs border transition-colors select-none touch-none ${
-                          isFolder ? thumbMetrics.folderRowPadClass : thumbMetrics.rowPadClass
+                          isFolder && !rowHasMask
+                            ? thumbMetrics.folderRowPadClass
+                            : thumbMetrics.rowPadClass
                         } ${
                           isDropInside
                             ? 'bg-ui-accent-subtle border-ui-accent ring-1 ring-ui-accent'
@@ -2518,32 +2630,61 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                           </span>
                         )}
 
-                        {/* Folder Controls or Scaled Thumbnail */}
-                        {isFolder ? (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onToggleCollapse(layer.id);
-                            }}
-                            className="flex items-center gap-1 text-ui-icon-muted hover:text-ui-primary shrink-0 cursor-pointer"
-                          >
-                            {layer.collapsed ? (
-                              <ChevronRight className="w-3 h-3" />
-                            ) : (
-                              <ChevronDown className="w-3 h-3" />
-                            )}
-                            {isFrameFolder ? (
-                              <Frame className={`${thumbMetrics.iconClass} text-ui-accent`} />
-                            ) : layer.collapsed ? (
-                              <Folder className={thumbMetrics.iconClass} />
-                            ) : (
-                              <FolderOpen className={thumbMetrics.iconClass} />
-                            )}
-                          </button>
-                        ) : (
-                          <div className="flex items-center gap-1 shrink-0">
-                            {layer.type === 'adjustment' ? (
+                        {/* Folder Controls or Scaled Thumbnail + Shared Layer Mask */}
+                        <div className="flex items-center gap-1 shrink-0">
+                          {isFolder ? (
+                            <>
+                              <button
+                                type="button"
+                                data-testid={`layer-folder-toggle-${layer.id}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onToggleCollapse(layer.id);
+                                }}
+                                className="flex items-center justify-center text-ui-icon-muted hover:text-ui-primary shrink-0 cursor-pointer"
+                                aria-label={
+                                  layer.collapsed ? t('Expand Folder') : t('Collapse Folder')
+                                }
+                              >
+                                {layer.collapsed ? (
+                                  <ChevronRight className="w-3 h-3" />
+                                ) : (
+                                  <ChevronDown className="w-3 h-3" />
+                                )}
+                              </button>
+                              <div
+                                style={rowHasMask ? thumbBoxStyle : undefined}
+                                data-testid={`layer-thumb-${layer.id}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (justDraggedRef.current) return;
+                                  if (!rowHasMask) {
+                                    onToggleCollapse(layer.id);
+                                    return;
+                                  }
+                                  onSelectLayer(layer.id);
+                                  onSelectEditTarget?.('layer');
+                                }}
+                                className={
+                                  rowHasMask
+                                    ? `rounded-ui-xs bg-ui-input flex items-center justify-center shrink-0 cursor-pointer ${
+                                        isActive && activeEditTarget !== 'mask'
+                                          ? 'ring-1 ring-ui-accent'
+                                          : 'ring-1 ring-ui-subtle'
+                                      }`
+                                    : 'flex items-center justify-center text-ui-icon-muted hover:text-ui-primary shrink-0 cursor-pointer'
+                                }
+                              >
+                                {isFrameFolder ? (
+                                  <Frame className={`${thumbMetrics.iconClass} text-ui-accent`} />
+                                ) : layer.collapsed ? (
+                                  <Folder className={thumbMetrics.iconClass} />
+                                ) : (
+                                  <FolderOpen className={thumbMetrics.iconClass} />
+                                )}
+                              </div>
+                            </>
+                          ) : layer.type === 'adjustment' ? (
                               <div
                                 style={thumbBoxStyle}
                                 data-testid={`layer-thumb-${layer.id}`}
@@ -2559,7 +2700,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                                           ? 'add'
                                           : e.altKey
                                             ? 'subtract'
-                                            : 'replace'
+                                            : 'replace',
+                                      'layer'
                                     );
                                     return;
                                   }
@@ -2590,7 +2732,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                                           ? 'add'
                                           : e.altKey
                                             ? 'subtract'
-                                            : 'replace'
+                                            : 'replace',
+                                      'layer'
                                     );
                                     return;
                                   }
@@ -2617,7 +2760,6 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   if (justDraggedRef.current) return;
-                                  // CSP / Photoshop: Ctrl+Click thumbnail = selection from layer pixels
                                   if ((e.ctrlKey || e.metaKey) && onSelectLayerPixels && !isFolderLikeLayer(layer)) {
                                     onSelectLayerPixels(
                                       layer.id,
@@ -2627,7 +2769,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                                           ? 'add'
                                           : e.altKey
                                             ? 'subtract'
-                                            : 'replace'
+                                            : 'replace',
+                                      'layer'
                                     );
                                     return;
                                   }
@@ -2694,44 +2837,113 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                               </div>
                             )}
 
-                            {(layer.hasMask ||
-                              layer.maskCanvas ||
-                              layer.maskEnabled !== undefined ||
-                              layer.maskThumbnailUrl) && (
-                              <div
-                                style={maskBoxStyle}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  if (justDraggedRef.current) return;
-                                  onSelectLayer(layer.id);
-                                  onSelectEditTarget?.('mask');
-                                }}
-                                className={`rounded-ui-xs overflow-hidden shrink-0 relative bg-black ${
-                                  isActive && activeEditTarget === 'mask'
-                                    ? 'ring-[1.5px] ring-ui-accent'
-                                    : 'ring-1 ring-ui-default'
-                                }`}
-                                title={t('Layer Mask')}
-                              >
-                                {layer.maskThumbnailUrl ? (
-                                  <img
-                                    src={layer.maskThumbnailUrl}
-                                    alt=""
-                                    draggable={false}
-                                    className="w-full h-full object-cover pointer-events-none select-none"
-                                  />
-                                ) : (
-                                  <div className="w-full h-full bg-white" />
-                                )}
-                                {layer.maskEnabled === false && (
-                                  <div className="absolute inset-0 flex items-center justify-center">
-                                    <div className="w-[140%] h-[1.5px] bg-ui-danger rotate-45" />
-                                  </div>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        )}
+                          {rowHasMask && (() => {
+                              const rowEffectivelyLocked = isLayerEffectivelyLocked(layers, layer.id);
+                              return (
+                              <>
+                                <button
+                                  type="button"
+                                  data-testid={`layer-mask-link-${layer.id}`}
+                                  disabled={rowEffectivelyLocked}
+                                  aria-label={
+                                    layer.maskLinked === false
+                                      ? t('Link Mask')
+                                      : t('Unlink Mask')
+                                  }
+                                  aria-pressed={layer.maskLinked !== false}
+                                  title={
+                                    rowEffectivelyLocked
+                                      ? getLockToastMessage(
+                                          getEffectiveLockReason(layers, layer.id) ?? 'layer'
+                                        )
+                                      : layer.maskLinked === false
+                                        ? t('Link Mask')
+                                        : t('Unlink Mask')
+                                  }
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (justDraggedRef.current || rowEffectivelyLocked) return;
+                                    onToggleMaskLinked?.(layer.id);
+                                  }}
+                                  className={`w-3.5 h-4 -mx-0.5 flex items-center justify-center rounded-ui-xs shrink-0 transition-all ${
+                                    rowEffectivelyLocked
+                                      ? 'text-ui-disabled opacity-40 cursor-not-allowed'
+                                      : layer.maskLinked === false
+                                        ? 'cursor-pointer hover:bg-ui-control-hover'
+                                        : 'cursor-pointer hover:bg-ui-control-hover text-ui-primary/80 hover:text-ui-primary'
+                                  }`}
+                                >
+                                  {layer.maskLinked !== false && (
+                                    <Link2 className="w-2.5 h-2.5" />
+                                  )}
+                                </button>
+                                <div
+                                  data-testid={`layer-mask-thumb-${layer.id}`}
+                                  style={maskBoxStyle}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (justDraggedRef.current) return;
+                                    if ((e.ctrlKey || e.metaKey) && onSelectLayerPixels) {
+                                      onSelectLayerPixels(
+                                        layer.id,
+                                        e.shiftKey && e.altKey
+                                          ? 'intersect'
+                                          : e.shiftKey
+                                            ? 'add'
+                                            : e.altKey
+                                              ? 'subtract'
+                                              : 'replace',
+                                        'mask'
+                                      );
+                                      return;
+                                    }
+                                    onSelectLayer(layer.id);
+                                    onSelectEditTarget?.('mask');
+                                  }}
+                                  onContextMenu={(e) => {
+                                    e.preventDefault();
+                                    e.stopPropagation();
+                                    if (dragRef.current.active || justDraggedRef.current) return;
+                                    onSelectLayer(layer.id);
+                                    onSelectEditTarget?.('mask');
+                                    setContextMenu({
+                                      layerId: layer.id,
+                                      x: e.clientX,
+                                      y: e.clientY,
+                                      target: 'mask',
+                                    });
+                                  }}
+                                  className={`rounded-ui-xs overflow-hidden shrink-0 relative bg-black ${
+                                    isActive && activeEditTarget === 'mask'
+                                      ? 'ring-[1.5px] ring-ui-accent'
+                                      : 'ring-1 ring-ui-default'
+                                  }`}
+                                  title={
+                                    onSelectLayerPixels
+                                      ? t('Layer Mask (Ctrl+Click: select mask pixels)')
+                                      : t('Layer Mask')
+                                  }
+                                >
+                                  {layer.maskThumbnailUrl ? (
+                                    <img
+                                      src={layer.maskThumbnailUrl}
+                                      alt=""
+                                      draggable={false}
+                                      className="w-full h-full object-cover pointer-events-none select-none"
+                                    />
+                                  ) : (
+                                    <div className="w-full h-full bg-white" />
+                                  )}
+                                  {layer.maskEnabled === false && (
+                                    <div className="absolute inset-0 flex items-center justify-center">
+                                      <div className="w-[140%] h-[1.5px] bg-ui-danger rotate-45" />
+                                    </div>
+                                  )}
+                                </div>
+                              </>
+                              );
+                            })()}
+                        </div>
 
                         {/* Layer Name + Optional Large/Modified Metadata Subtitle */}
                         <div
@@ -3201,6 +3413,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
               targetLayer.maskEnabled !== undefined ||
               targetLayer.maskThumbnailUrl
           );
+          if (contextMenu.target === 'mask' && !hasMask) return null;
           const isAdj = targetLayer.type === 'adjustment';
           const isMultiSelection = Boolean(
             selectedLayerIds && selectedLayerIds.length > 1 && selectedLayerIds.includes(targetLayer.id)
@@ -3213,20 +3426,155 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
             targetLayer.id
           );
 
+          const isSelectionFromLayerOpen = activeContextSubmenu === 'selection-from-layer';
+          const selectionFromLayerTrigger = onSelectLayerPixels ? (
+            <button
+              ref={contextSubmenuTriggerRef}
+              type="button"
+              role="menuitem"
+              data-testid="context-menu-selection-from-layer"
+              aria-haspopup="true"
+              aria-expanded={isSelectionFromLayerOpen}
+              onMouseEnter={() => openContextSubmenu('selection-from-layer')}
+              onMouseLeave={scheduleCloseContextSubmenu}
+              onClick={() => {
+                clearContextSubmenuTimer();
+                setActiveContextSubmenu((prev) =>
+                  prev === 'selection-from-layer' ? null : 'selection-from-layer'
+                );
+              }}
+              onKeyDown={(e) => {
+                if (e.key === 'ArrowRight') {
+                  e.preventDefault();
+                  openContextSubmenu('selection-from-layer');
+                } else if (e.key === 'ArrowLeft' && isSelectionFromLayerOpen) {
+                  e.preventDefault();
+                  clearContextSubmenuTimer();
+                  setActiveContextSubmenu(null);
+                }
+              }}
+              className={`w-full text-left px-2.5 py-1 rounded-ui-xs flex items-center justify-between gap-3 cursor-pointer ${
+                isSelectionFromLayerOpen
+                  ? 'bg-ui-control-hover'
+                  : 'hover:bg-ui-control-hover'
+              }`}
+            >
+              <span>{t('Selection from Layer')}</span>
+              <ChevronRight className="w-3 h-3 text-ui-muted shrink-0" />
+            </button>
+          ) : null;
+
+          const maskActionItems = (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleLayerMask?.(targetLayer.id);
+                  setContextMenu(null);
+                }}
+                className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover cursor-pointer"
+              >
+                {targetLayer.maskEnabled === false ? t('Enable Mask') : t('Disable Mask')}
+              </button>
+              <button
+                type="button"
+                disabled={targetEffectivelyLocked}
+                title={
+                  targetEffectivelyLocked
+                    ? getLockToastMessage(
+                        getEffectiveLockReason(layers, targetLayer.id) ?? 'layer'
+                      )
+                    : undefined
+                }
+                onClick={() => {
+                  if (targetEffectivelyLocked) return;
+                  onToggleMaskLinked?.(targetLayer.id);
+                  setContextMenu(null);
+                }}
+                className={`w-full text-left px-2.5 py-1 rounded-ui-xs ${
+                  targetEffectivelyLocked
+                    ? 'text-ui-disabled cursor-not-allowed'
+                    : 'hover:bg-ui-control-hover cursor-pointer'
+                }`}
+              >
+                {targetLayer.maskLinked === false ? t('Link Mask') : t('Unlink Mask')}
+              </button>
+              <div className="my-0.5 border-t border-ui-subtle" />
+              {(() => {
+                const isNonRaster = targetLayer.type !== 'raster';
+                const applyDisabled = targetEffectivelyLocked || isNonRaster;
+                const applyTitle = targetEffectivelyLocked
+                  ? t('Unlock layer to apply mask')
+                  : targetLayer.type === 'vector' || targetLayer.type === 'text'
+                    ? t('Rasterize layer to apply mask')
+                    : isNonRaster
+                      ? t('Only available on raster layers')
+                      : undefined;
+                return (
+                  <button
+                    type="button"
+                    disabled={applyDisabled}
+                    title={applyTitle}
+                    onClick={() => {
+                      if (applyDisabled) return;
+                      onRemoveLayerMask?.(targetLayer.id, true);
+                      setContextMenu(null);
+                    }}
+                    className={`w-full text-left px-2.5 py-1 rounded-ui-xs ${
+                      applyDisabled
+                        ? 'text-ui-disabled cursor-not-allowed'
+                        : 'hover:bg-ui-control-hover cursor-pointer'
+                    }`}
+                  >
+                    {t('Apply Mask')}
+                  </button>
+                );
+              })()}
+              <button
+                type="button"
+                disabled={targetEffectivelyLocked}
+                title={targetEffectivelyLocked ? t('Unlock layer to delete') : undefined}
+                onClick={() => {
+                  if (targetEffectivelyLocked) return;
+                  onRemoveLayerMask?.(targetLayer.id);
+                  setContextMenu(null);
+                }}
+                className={`w-full text-left px-2.5 py-1 rounded-ui-xs ${
+                  targetEffectivelyLocked
+                    ? 'text-ui-disabled cursor-not-allowed'
+                    : 'hover:bg-ui-danger/15 text-ui-danger cursor-pointer'
+                }`}
+              >
+                {t('Delete Mask')}
+              </button>
+              {selectionFromLayerTrigger && (
+                <>
+                  <div className="my-0.5 border-t border-ui-subtle" />
+                  {selectionFromLayerTrigger}
+                </>
+              )}
+            </>
+          );
+
           // Portal to <body>: each dock column is its own stacking context (z-10), so a
           // menu rendered inside it is painted under the neighbouring column.
           return createPortal(
-            <div
-              ref={contextMenuRef}
-              role="menu"
-              data-native-occluder="true"
-              // left / top / max-height are set by positionContextMenu() from the measured size.
-              // w-max keeps the width from shrinking to the space left beside the right edge; the flex
-              // column keeps the inline-block buttons' widths from adding up into that width.
-              className="fixed z-[1000] flex flex-col *:shrink-0 w-max min-w-44 max-w-72 overflow-x-hidden overflow-y-auto overscroll-contain bg-ui-elevated border border-ui-default rounded-ui-md shadow-ui-popover p-1 text-[11px] text-ui-primary select-none"
-              onClick={(e) => e.stopPropagation()}
-              onContextMenu={(e) => e.preventDefault()}
-            >
+            <>
+              <div
+                ref={contextMenuRef}
+                role="menu"
+                data-native-occluder="true"
+                // left / top / max-height are set by positionContextMenu() from the measured size.
+                // w-max keeps the width from shrinking to the space left beside the right edge; the flex
+                // column keeps the inline-block buttons' widths from adding up into that width.
+                className="fixed z-[1000] flex flex-col *:shrink-0 w-max min-w-44 max-w-72 overflow-x-hidden overflow-y-auto overscroll-contain bg-ui-elevated border border-ui-default rounded-ui-md shadow-ui-popover p-1 text-[11px] text-ui-primary select-none"
+                onClick={(e) => e.stopPropagation()}
+                onContextMenu={(e) => e.preventDefault()}
+              >
+              {contextMenu.target === 'mask' ? (
+                maskActionItems
+              ) : (
+                <>
               <div className="px-2.5 py-1 text-[10px] text-ui-muted truncate">
                 {targetLayer.name}
               </div>
@@ -3332,88 +3680,31 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
 
               <div className="my-0.5 border-t border-ui-subtle" />
 
-              {!isFolderLikeLayer(targetLayer) && (
-                <>
-                  {!hasMask ? (
-                    <button
-                      type="button"
-                      disabled={targetEffectivelyLocked}
-                      title={
-                        targetEffectivelyLocked
-                          ? t('Unlock layer to add mask')
-                          : t('Add Layer Mask (Alt+click to invert)')
-                      }
-                      onClick={(e) => {
-                        if (targetEffectivelyLocked) return;
-                        if (targetLayer.id !== activeLayerId) onSelectLayer(targetLayer.id);
-                        onAddLayerMask?.(targetLayer.id, { invert: e.altKey });
-                        setContextMenu(null);
-                      }}
-                      className={`w-full text-left px-2.5 py-1 rounded-ui-xs ${
-                        targetEffectivelyLocked
-                          ? 'text-ui-disabled cursor-not-allowed'
-                          : 'hover:bg-ui-control-hover cursor-pointer'
-                      }`}
-                    >
-                      {t('Add Layer Mask')}
-                    </button>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        disabled={targetEffectivelyLocked}
-                        onClick={() => {
-                          if (targetEffectivelyLocked) return;
-                          onToggleLayerMask?.(targetLayer.id);
-                          setContextMenu(null);
-                        }}
-                        className={`w-full text-left px-2.5 py-1 rounded-ui-xs ${
-                          targetEffectivelyLocked
-                            ? 'text-ui-disabled cursor-not-allowed'
-                            : 'hover:bg-ui-control-hover cursor-pointer'
-                        }`}
-                      >
-                        {targetLayer.maskEnabled === false ? t('Enable Mask') : t('Disable Mask')}
-                      </button>
-                      <button
-                        type="button"
-                        disabled={targetEffectivelyLocked}
-                        onClick={() => {
-                          if (targetEffectivelyLocked) return;
-                          onToggleMaskLinked?.(targetLayer.id);
-                          setContextMenu(null);
-                        }}
-                        className={`w-full text-left px-2.5 py-1 rounded-ui-xs flex items-center justify-between ${
-                          targetEffectivelyLocked
-                            ? 'text-ui-disabled cursor-not-allowed'
-                            : 'hover:bg-ui-control-hover cursor-pointer'
-                        }`}
-                      >
-                        <span>{targetLayer.maskLinked === false ? t('Link Mask') : t('Unlink Mask')}</span>
-                        <Link2 className="w-3 h-3 text-ui-icon-muted" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={targetEffectivelyLocked}
-                        title={targetEffectivelyLocked ? t('Unlock layer to delete') : undefined}
-                        onClick={() => {
-                          if (targetEffectivelyLocked) return;
-                          onRemoveLayerMask?.(targetLayer.id);
-                          setContextMenu(null);
-                        }}
-                        className={`w-full text-left px-2.5 py-1 rounded-ui-xs ${
-                          targetEffectivelyLocked
-                            ? 'text-ui-disabled cursor-not-allowed'
-                            : 'hover:bg-ui-danger/15 text-ui-danger cursor-pointer'
-                        }`}
-                      >
-                        {t('Delete Mask')}
-                      </button>
-                    </>
-                  )}
-                  <div className="my-0.5 border-t border-ui-subtle" />
-                </>
-              )}
+              <button
+                type="button"
+                disabled={hasMask || targetEffectivelyLocked}
+                title={
+                  hasMask
+                    ? undefined
+                    : targetEffectivelyLocked
+                      ? t('Unlock layer to add mask')
+                      : t('Add Layer Mask (Alt+click to invert)')
+                }
+                onClick={(e) => {
+                  if (hasMask || targetEffectivelyLocked) return;
+                  if (targetLayer.id !== activeLayerId) onSelectLayer(targetLayer.id);
+                  onAddLayerMask?.(targetLayer.id, { invert: e.altKey });
+                  setContextMenu(null);
+                }}
+                className={`w-full text-left px-2.5 py-1 rounded-ui-xs ${
+                  hasMask || targetEffectivelyLocked
+                    ? 'text-ui-disabled cursor-not-allowed'
+                    : 'hover:bg-ui-control-hover cursor-pointer'
+                }`}
+              >
+                {t('Add Layer Mask')}
+              </button>
+              <div className="my-0.5 border-t border-ui-subtle" />
 
               {isAdj && (
                 <button
@@ -3470,20 +3761,6 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
 
               {!isFolderLikeLayer(targetLayer) && targetLayer.type !== 'adjustment' && (
                 <>
-                  {onSelectLayerPixels && (
-                    <button
-                      type="button"
-                      data-testid="context-menu-select-pixels"
-                      onClick={() => {
-                        onSelectLayerPixels(targetLayer.id, 'replace');
-                        setContextMenu(null);
-                      }}
-                      className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover flex items-center justify-between gap-3 cursor-pointer"
-                    >
-                      <span>{t('Select Layer Pixels')}</span>
-                      <span className="text-[9px] text-ui-muted font-ui-mono">{t('Ctrl+Click')}</span>
-                    </button>
-                  )}
                   {onToggleClipping && (
                     <button
                       type="button"
@@ -3532,6 +3809,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                       {t('Merge with Layer Below')}
                     </button>
                   )}
+                  {selectionFromLayerTrigger}
                   <div className="my-0.5 border-t border-ui-subtle" />
                 </>
               )}
@@ -3660,7 +3938,73 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                   {t('Delete')}
                 </button>
               )}
-            </div>,
+                </>
+              )}
+              </div>
+              {isSelectionFromLayerOpen && onSelectLayerPixels && (
+                <div
+                  ref={contextSubmenuRef}
+                  role="menu"
+                  data-testid="context-menu-selection-from-layer-submenu"
+                  data-native-occluder="true"
+                  onMouseEnter={clearContextSubmenuTimer}
+                  onMouseLeave={scheduleCloseContextSubmenu}
+                  onClick={(e) => e.stopPropagation()}
+                  onContextMenu={(e) => e.preventDefault()}
+                  className="fixed z-[1001] flex flex-col *:shrink-0 w-max min-w-48 max-w-72 overflow-x-hidden overflow-y-auto overscroll-contain bg-ui-elevated border border-ui-default rounded-ui-md shadow-ui-popover p-1 text-[11px] text-ui-primary select-none"
+                >
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="context-menu-select-from-layer-replace"
+                    onClick={() => {
+                      onSelectLayerPixels(targetLayer.id, 'replace', contextMenu.target);
+                      closeContextMenu();
+                    }}
+                    className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover flex items-center justify-between gap-3 cursor-pointer"
+                  >
+                    <span>{t('New Selection')}</span>
+                    <span className="text-[9px] text-ui-muted font-ui-mono">{t('Ctrl+Click')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="context-menu-select-from-layer-add"
+                    onClick={() => {
+                      onSelectLayerPixels(targetLayer.id, 'add', contextMenu.target);
+                      closeContextMenu();
+                    }}
+                    className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover cursor-pointer"
+                  >
+                    {t('Add to Selection')}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="context-menu-select-from-layer-subtract"
+                    onClick={() => {
+                      onSelectLayerPixels(targetLayer.id, 'subtract', contextMenu.target);
+                      closeContextMenu();
+                    }}
+                    className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover cursor-pointer"
+                  >
+                    {t('Subtract from Selection')}
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-testid="context-menu-select-from-layer-intersect"
+                    onClick={() => {
+                      onSelectLayerPixels(targetLayer.id, 'intersect', contextMenu.target);
+                      closeContextMenu();
+                    }}
+                    className="w-full text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover cursor-pointer"
+                  >
+                    {t('Intersect with Selection')}
+                  </button>
+                </div>
+              )}
+            </>,
             document.body
           );
         })()}

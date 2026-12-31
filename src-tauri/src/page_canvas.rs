@@ -436,7 +436,10 @@ fn is_mask_uniform(node: &LayerNode, size: CanvasDimensions, value: u8) -> bool 
 
 /// Whether anything of a folder can be seen on the canvas.
 fn is_folder_visible(doc: &Document, folder: &LayerNode, inside: &HashSet<String>) -> bool {
-    if folder.grid.has_mask && is_mask_uniform(folder, doc.dimensions, 0) {
+    if folder.grid.has_mask
+        && folder.meta.mask_enabled != Some(false)
+        && is_mask_uniform(folder, doc.dimensions, 0)
+    {
         return false;
     }
     let (w, h) = (doc.dimensions.width as f64, doc.dimensions.height as f64);
@@ -531,7 +534,9 @@ pub fn cut_page(doc: &mut Document, is_left: bool) -> Result<(), String> {
             && meta.clipped != Some(true)
             && meta.styles.is_none()
             && !has_rulers(folder)
-            && (!folder.grid.has_mask || is_mask_uniform(folder, doc.dimensions, 255));
+            && (!folder.grid.has_mask
+                || (folder.meta.mask_enabled != Some(false)
+                    && is_mask_uniform(folder, doc.dimensions, 255)));
         if is_untouched {
             let folder = doc.layers.remove(at).meta;
             for node in &mut doc.layers {

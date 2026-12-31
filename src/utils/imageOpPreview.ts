@@ -9,6 +9,7 @@ interface PreviewRequest {
   op: NativeImageOpSpec;
   layerId: string;
   docId: string | null;
+  targetMask: boolean;
 }
 
 // The engine has a single preview slot, so its state is shared by every dialog that uses it.
@@ -17,9 +18,9 @@ let pending: PreviewRequest | null = null;
 let whenIdle: Array<() => void> = [];
 let applying = 0;
 
-function run({ op, layerId, docId }: PreviewRequest): void {
+function run({ op, layerId, docId, targetMask }: PreviewRequest): void {
   inFlight = true;
-  void Promise.resolve(nativeImageOpPreview(op, layerId, docId))
+  void Promise.resolve(nativeImageOpPreview(op, layerId, docId, targetMask))
     .catch(() => {})
     .then(() => {
       inFlight = false;
@@ -46,9 +47,10 @@ function stop(then: () => void): void {
 export function requestImageOpPreview(
   op: NativeImageOpSpec,
   layerId: string,
-  docId: string | null
+  docId: string | null,
+  targetMask = false
 ): void {
-  const request = { op, layerId, docId };
+  const request = { op, layerId, docId, targetMask };
   if (inFlight) pending = request;
   else run(request);
 }
@@ -60,16 +62,17 @@ export function clearImageOpPreview(): void {
   });
 }
 
-/** Applies `op` to the layer. The preview stays visible until the result is in place. */
+/** Applies `op` to the layer or its mask. The preview stays visible until the result is in place. */
 export function applyImageOp(
   op: NativeImageOpSpec,
   layerId: string,
-  docId: string | null
+  docId: string | null,
+  targetMask = false
 ): ReturnType<typeof nativeImageOpApply> {
   applying++;
   return new Promise<Awaited<ReturnType<typeof nativeImageOpApply>>>((resolve, reject) => {
     stop(() => {
-      nativeImageOpApply(op, layerId, docId).then(resolve, reject);
+      nativeImageOpApply(op, layerId, docId, targetMask).then(resolve, reject);
     });
   }).then(
     (result) => {

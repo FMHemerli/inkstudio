@@ -22,6 +22,30 @@ export function isBackgroundLayerId(id: string): boolean {
   return id === 'layer-bg' || id.startsWith('layer-bg');
 }
 
+export function layerHasMask(layer: LayerItem | null | undefined): boolean {
+  return Boolean(
+    layer &&
+      (layer.hasMask ||
+        layer.maskCanvas ||
+        layer.maskEnabled !== undefined ||
+        layer.maskThumbnailUrl)
+  );
+}
+
+export function isLayerMaskDisabled(layer: LayerItem | null | undefined): boolean {
+  return layerHasMask(layer) && layer?.maskEnabled === false;
+}
+
+export function isMaskEditTargetActive(
+  activeEditTarget: 'layer' | 'mask',
+  activeLayer: LayerItem | null | undefined,
+  selectedLayerIds?: readonly string[]
+): boolean {
+  if (activeEditTarget !== 'mask') return false;
+  if (selectedLayerIds && selectedLayerIds.length > 1) return false;
+  return layerHasMask(activeLayer);
+}
+
 // Helper to generate the next collaborative layer name (e.g. "Artist 1", "Artist 2", "Alex 1")
 export function getNextCollabLayerName(username: string, layers: LayerItem[]): string {
   const cleanName = (username || 'User').trim();
@@ -736,28 +760,52 @@ export function resolveLiquifyTargetLayers(
         isLayerEffectivelyVisible(l)
     );
 
+  const isEditableFolderWithLinkedMask = (l: LayerItem | undefined): l is LayerItem =>
+    Boolean(
+      l &&
+        isFolderLikeLayer(l) &&
+        layerHasMask(l) &&
+        l.maskLinked !== false &&
+        !isLayerEffectivelyLocked(layers, l.id) &&
+        isLayerEffectivelyVisible(l)
+    );
+
+  const byId = new Map(layers.map((l) => [l.id, l] as const));
+  const collectFolderTargets = (folderId: string, picked: string[], seen: Set<string>) => {
+    const pushIfNew = (id: string) => {
+      if (seen.has(id)) return;
+      seen.add(id);
+      picked.push(id);
+    };
+    const folder = byId.get(folderId);
+    if (isEditableFolderWithLinkedMask(folder)) {
+      pushIfNew(folder.id);
+    }
+    for (const childId of getFolderDescendantIds(layers, folderId)) {
+      const child = byId.get(childId);
+      if (isEditableRaster(child) || isEditableFolderWithLinkedMask(child)) {
+        pushIfNew(child.id);
+      }
+    }
+  };
+
   if (target === 'visible') {
     return { ok: true, multiLayer: true, layerIds: null };
   }
 
   if (target === 'selected') {
-    const byId = new Map(layers.map((l) => [l.id, l] as const));
     const picked: string[] = [];
     const seen = new Set<string>();
-    const push = (id: string) => {
-      if (seen.has(id)) return;
-      seen.add(id);
-      if (isEditableRaster(byId.get(id))) picked.push(id);
-    };
     const source =
       selectedLayerIds.length > 0 ? selectedLayerIds : activeLayerId ? [activeLayerId] : [];
     for (const id of source) {
       const layer = byId.get(id);
       if (!layer) continue;
       if (isFolderLikeLayer(layer)) {
-        for (const childId of getFolderDescendantIds(layers, id)) push(childId);
-      } else {
-        push(id);
+        collectFolderTargets(id, picked, seen);
+      } else if (isEditableRaster(layer) && !seen.has(id)) {
+        seen.add(id);
+        picked.push(id);
       }
     }
     return picked.length > 0
@@ -765,7 +813,15 @@ export function resolveLiquifyTargetLayers(
       : { ok: false, reason: 'no-selected-layers' };
   }
 
-  const active = activeLayerId ? layers.find((l) => l.id === activeLayerId) : undefined;
+  const active = activeLayerId ? byId.get(activeLayerId) : undefined;
+  if (active && isFolderLikeLayer(active)) {
+    const picked: string[] = [];
+    const seen = new Set<string>();
+    collectFolderTargets(active.id, picked, seen);
+    return picked.length > 0
+      ? { ok: true, multiLayer: picked.length > 1, layerIds: picked }
+      : { ok: false, reason: 'no-active-layer' };
+  }
   return isEditableRaster(active)
     ? { ok: true, multiLayer: false, layerIds: [active.id] }
     : { ok: false, reason: 'no-active-layer' };
@@ -1308,4 +1364,29 @@ export function applyLayerTreeDelta(
   }
 
   return { nextLayers, nextActiveLayerId, removedLayerIds, addedLayers };
+}
+
+/**
+ * Shared guard for Layer Mask mutations in App.tsx.
+ * - `allowWhenLocked: false` (add/remove/apply/link): enforces effective lock + collab guard.
+ * - `allowWhenLocked: true` (enable/disable mask): skips lock check, still enforces collab guard.
+ */
+export function runGuardedLayerMaskAction(params: {
+  layers: ReadonlyArray<LayerItem>;
+  layerId: string;
+  allowWhenLocked?: boolean;
+  checkCollabLayerEdit: (layerId: string) => boolean;
+  showToast: (msg: string) => void;
+  action: () => void;
+}): boolean {
+  if (!params.allowWhenLocked) {
+    const lockReason = getEffectiveLockReason(params.layers, params.layerId);
+    if (lockReason) {
+      params.showToast(getLockToastMessage(lockReason));
+      return false;
+    }
+  }
+  if (!params.checkCollabLayerEdit(params.layerId)) return false;
+  params.action();
+  return true;
 }

@@ -41,6 +41,7 @@ export const MENU_ITEM_TO_SHORTCUT_ID: Record<string, string> = {
   'layer-new-raster': 'layer.newRaster',
   'layer-new-vector': 'layer.newVector',
   'layer-duplicate': 'layer.duplicate',
+  'layer-mask-apply': 'layer.applyMask',
   'layer-delete': 'layer.delete',
   'view-zoom-in': 'view.zoomIn',
   'view-zoom-out': 'view.zoomOut',

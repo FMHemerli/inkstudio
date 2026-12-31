@@ -19,7 +19,9 @@ use crate::native_docs;
 use crate::recovery;
 use ink_engine::document::{Document, DocumentManager};
 use parking_lot::RwLock;
-use ink_engine::io::{encode_cow_deltas_to_wal_payload, encode_vector_strokes_to_wal_payload};
+use ink_engine::io::{
+    canvas_tiles, encode_cow_deltas_to_wal_payload, encode_vector_strokes_to_wal_payload, implicit_mask_tile,
+};
 use ink_engine::tiles::{CowTileDelta, TileCoord, TileKind};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -236,6 +238,15 @@ impl JournalWorker {
                             if let Some(layer) = doc.layer(lid) {
                                 add_grid_keys(&mut keys, lid, &layer.grid);
                             }
+                            if grid.has_mask && grid.mask_default_value != 255 {
+                                // Tiles this mask only implies are written out or taken back.
+                                keys.extend(canvas_tiles(&doc.dimensions).map(|c| TileKey {
+                                    layer_id: lid.clone(),
+                                    kind: kind_code(TileKind::Mask),
+                                    tx: c.tx,
+                                    ty: c.ty,
+                                }));
+                            }
                         }
                     }
                 }
@@ -264,6 +275,7 @@ impl JournalWorker {
                 }
 
                 let mut deltas = Vec::with_capacity(keys.len());
+                let mut implicit_masks = HashMap::new();
                 for k in keys {
                     let Some(layer) = doc.layer(&k.layer_id) else {
                         continue; // Layer deleted: removal is carried by the layer-mutation frame.
@@ -275,7 +287,16 @@ impl JournalWorker {
                         TileKind::Mask => layer.grid.get_mask_tile(coord),
                         TileKind::ImpastoHeight => layer.grid.get_impasto_tile(coord),
                     }
-                    .cloned();
+                    .cloned()
+                    .or_else(|| {
+                        if kind != TileKind::Mask {
+                            return None;
+                        }
+                        implicit_masks
+                            .entry(k.layer_id.clone())
+                            .or_insert_with(|| implicit_mask_tile(&layer.grid))
+                            .clone()
+                    });
                     deltas.push(CowTileDelta {
                         layer_id: k.layer_id,
                         kind,
@@ -590,5 +611,62 @@ mod tests {
         }
         assert_eq!(recovered().1, 0);
         std::fs::remove_dir_all(&session_dir).unwrap();
+    }
+
+    /// A cleared mask hides the layer without having a tile. It has to stay hidden after a crash,
+    /// from the journal as well as from a checkpoint.
+    #[test]
+    fn a_cleared_mask_stays_hidden_after_recovery() {
+        let doc_id = "doc-raster-journal-mask";
+        let docs = RwLock::new(DocumentManager::new(
+            MemoryBudgetConfig::default(),
+            Arc::new(InMemoryScratchBackend::new()),
+        ));
+        let layer_id = {
+            let mut mgr = docs.write();
+            let dims = CanvasDimensions { width: 512, height: 300, dpi: 300 };
+            let snap = mgr.create_document(doc_id, "Mask", dims, CanvasColorMode::Color, "#ffffff", 60.0);
+            let id = snap.active_layer_id.clone().unwrap();
+            let doc = mgr.get_document_mut(doc_id).unwrap();
+            doc.add_layer_mask(&id, 255, false).unwrap();
+            id
+        };
+        let session_dir = recovery::recovery_root_for_tests().join(doc_id);
+        let _ = std::fs::remove_dir_all(&session_dir);
+        std::fs::create_dir_all(&session_dir).unwrap();
+        let checkpoint = || {
+            let mgr = docs.read();
+            let (manifest, snapshot, _) =
+                encode_document_checkpoint(mgr.get_document(doc_id).unwrap(), None).unwrap();
+            (manifest, snapshot)
+        };
+        let start = checkpoint();
+        std::fs::write(session_dir.join("manifest.json"), &start.0).unwrap();
+        let mut worker = JournalWorker::default();
+        worker.baseline_in(&docs, doc_id);
+
+        let mask_after = |(manifest, snapshot): &(String, Vec<u8>), with_journal: bool| {
+            let journal = std::fs::read(session_dir.join("journal.wal")).unwrap_or_default();
+            let entries: Vec<WalRawEntry> = recovery::parse_wal_frames(&journal)
+                .into_iter()
+                .filter(|_| with_journal)
+                .map(|f| WalRawEntry { entry_type: f.entry_type, payload: f.payload })
+                .collect();
+            let (doc, _, _) =
+                replay_recovery_into_document("recovered", manifest, Some(snapshot), &entries, 50).unwrap();
+            let grid = &doc.layer(&layer_id).unwrap().grid;
+            [(10, 10), (500, 290)].map(|(x, y)| grid.read_mask8_rect(RectI32::new(x, y, 1, 1), None).unwrap()[0])
+        };
+        assert_eq!(mask_after(&start, true), [255, 255]);
+
+        docs.write().get_document_mut(doc_id).unwrap().clear_layer_mask(&layer_id, true).unwrap();
+        worker.scan_in(&docs);
+        assert_eq!(mask_after(&start, true), [0, 0], "from the journal");
+        assert_eq!(mask_after(&checkpoint(), false), [0, 0], "from a checkpoint");
+
+        docs.write().get_document_mut(doc_id).unwrap().undo();
+        worker.scan_in(&docs);
+        assert_eq!(mask_after(&start, true), [255, 255], "undone");
+        let _ = std::fs::remove_dir_all(&session_dir);
     }
 }

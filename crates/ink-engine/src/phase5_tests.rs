@@ -1432,6 +1432,545 @@ fn test_p5_native_mask_mode_stroke_and_gpu_brush_preview() {
 }
 
 #[test]
+fn test_p5_native_mask_mode_text_vector_and_adjustment_layers() {
+    let _dx12_guard = crate::lock_dx12_test();
+    let (handle, mut producers) = match EngineHandle::spawn(
+        SurfaceTarget::Headless {
+            width: 256,
+            height: 256,
+        },
+        EngineConfig {
+            doc_width: 256,
+            doc_height: 256,
+            ..EngineConfig::default()
+        },
+    ) {
+        Ok(v) => v,
+        Err(err) => {
+            eprintln!("Skipping DX12 Text/Vector/Adjustment Mask-Mode test: {err}");
+            return;
+        }
+    };
+
+    let doc_id = "p5-mask-non-raster".to_string();
+    let docs_lock = handle.documents();
+    let (text_id, vec_id, adj_id) = {
+        let mut mgr = docs_lock.write();
+        mgr.create_document(
+            &doc_id,
+            "Non-Raster Mask Doc",
+            CanvasDimensions {
+                width: 256,
+                height: 256,
+                dpi: 300,
+            },
+            CanvasColorMode::Color,
+            "transparent",
+            60.0,
+        );
+        let doc = mgr.get_document_mut(&doc_id).unwrap();
+
+        let mut text_meta = LayerNodeMeta::new_raster("layer-text-1".to_string(), "Text 1".to_string());
+        text_meta.layer_type = crate::document::LayerType::Text;
+        doc.add_layer(text_meta, None, false, false);
+        fill_layer_rect(doc, "layer-text-1", 0, 0, 256, 256, [20, 120, 220, 255]);
+        let _ = doc.add_layer_mask("layer-text-1", 255, false);
+
+        let mut vec_meta = LayerNodeMeta::new_raster("layer-vec-1".to_string(), "Vector 1".to_string());
+        vec_meta.layer_type = crate::document::LayerType::Vector;
+        vec_meta.vector_strokes = Some(serde_json::json!([]));
+        doc.add_layer(vec_meta, None, false, false);
+        fill_layer_rect(doc, "layer-vec-1", 0, 0, 256, 256, [40, 200, 90, 255]);
+        let _ = doc.add_layer_mask("layer-vec-1", 255, false);
+
+        let mut adj_meta = LayerNodeMeta::new_raster("layer-adj-1".to_string(), "Adjustment 1".to_string());
+        adj_meta.layer_type = crate::document::LayerType::Adjustment;
+        doc.add_layer(adj_meta, None, false, false);
+        let _ = doc.add_layer_mask("layer-adj-1", 255, false);
+
+        (
+            "layer-text-1".to_string(),
+            "layer-vec-1".to_string(),
+            "layer-adj-1".to_string(),
+        )
+    };
+
+    handle.send_command(EngineCommand::SetVisible(true));
+    handle.send_command(EngineCommand::SetViewport(ViewportRect {
+        x_px: 0,
+        y_px: 0,
+        width_px: 256,
+        height_px: 256,
+        dpr: 1.0,
+    }));
+    handle.send_command(EngineCommand::SetCamera(CameraState {
+        pan_x: 128.0,
+        pan_y: 128.0,
+        zoom: 1.0,
+        rotation: 0.0,
+        flip_x: false,
+        flip_y: false,
+    }));
+    handle.send_command(EngineCommand::SetFullBrushConfig(Box::new(NativeBrushConfig {
+        fg_color: [0.0, 0.0, 0.0],
+        size: 36.0,
+        min_size_factor: 0.8,
+        opacity: 1.0,
+        flow: 1.0,
+        hardness: 1.0,
+        spacing: 0.08,
+        ..NativeBrushConfig::default()
+    })));
+
+    let make_stroke = |y: f32, t0: f64| -> Vec<NativeInputSample> {
+        (0..=14usize)
+            .map(|i| {
+                let t = i as f64 / 14.0;
+                let phase = if i == 0 {
+                    1
+                } else if i == 14 {
+                    3
+                } else {
+                    2
+                };
+                NativeInputSample {
+                    phys_x: (48.0 + t * 160.0) as f32,
+                    phys_y: y,
+                    pressure: if phase == 3 { 0.0 } else { 1.0 },
+                    tilt_x: 0.0,
+                    tilt_y: 0.0,
+                    twist: 0.0,
+                    timestamp_ms: t0 + i as f64 * 4.0,
+                    buttons: if phase == 3 { 0 } else { 1 },
+                    phase,
+                    backend: 1,
+                }
+            })
+            .collect()
+    };
+
+    // 1. With SetMaskMode(false): Text layers must ignore native strokes completely, while
+    // stroke-backed Vector layers route through the native vector line pipeline
+    // (`VectorLinesChanged`, never raw raster `StrokeCommitted`) and leave the mask untouched.
+    {
+        {
+            let mut mgr = docs_lock.write();
+            let doc = mgr.get_document_mut(&doc_id).unwrap();
+            assert!(doc.set_active_layer(Some(text_id.clone())));
+        }
+        handle.send_command(EngineCommand::SyncActiveDocument);
+        handle.send_command(EngineCommand::SetMaskMode(false));
+        let samples = make_stroke(128.0, clock::now_ms());
+        // Flush `SyncActiveDocument` and `SetMaskMode(false)` before pushing tablet samples, then
+        // give the engine loop time to run `drain_tablet_rings()` (which runs after
+        // `drain_commands()` on each iteration) before switching `active_layer_id` to `vec_id`.
+        let barrier = || {
+            let (tx, rx) = crossbeam_channel::bounded(1);
+            handle.send_command(EngineCommand::RenderBrushPreview {
+                brush: Box::new(NativeBrushConfig::default()),
+                width: 32,
+                height: 16,
+                reply: tx,
+            });
+            let _ = rx.recv_timeout(crate::COLD_SHADER_TIMEOUT);
+        };
+        barrier();
+        producers.wintab.push_batch(&samples);
+        std::thread::sleep(Duration::from_millis(60));
+        barrier();
+        for ev in handle.events().try_iter() {
+            assert!(
+                !matches!(
+                    ev,
+                    EngineEvent::StrokeCommitted { .. } | EngineEvent::VectorLinesChanged { .. }
+                ),
+                "Non-mask stroke must NOT commit on non-tile layer {text_id}"
+            );
+        }
+        let mgr = docs_lock.read();
+        let layer = mgr.get_document(&doc_id).unwrap().layer(&text_id).unwrap();
+        assert_eq!(
+            layer.grid.get_pixel_rgba8(128, 128, None),
+            [20u8, 120, 220, 255],
+            "Non-mask stroke must not corrupt artwork tiles on {text_id}"
+        );
+        assert_eq!(
+            layer.grid.get_mask_alpha(128, 128, None),
+            255,
+            "Mask must stay untouched when SetMaskMode(false) on {text_id}"
+        );
+    }
+
+    {
+        {
+            let mut mgr = docs_lock.write();
+            let doc = mgr.get_document_mut(&doc_id).unwrap();
+            assert!(doc.set_active_layer(Some(vec_id.clone())));
+        }
+        handle.send_command(EngineCommand::SyncActiveDocument);
+        handle.send_command(EngineCommand::SetMaskMode(false));
+        let samples = make_stroke(128.0, clock::now_ms() + 100.0);
+        producers.wintab.push_batch(&samples);
+
+        let mut committed_vector = false;
+        let deadline = Instant::now() + crate::COLD_SHADER_TIMEOUT;
+        while Instant::now() < deadline && !committed_vector {
+            for ev in handle.events().try_iter() {
+                assert!(
+                    !matches!(ev, EngineEvent::StrokeCommitted { .. }),
+                    "Non-mask stroke on stroke-backed vector layer {vec_id} must NOT emit raw StrokeCommitted"
+                );
+                if let EngineEvent::VectorLinesChanged { layer_id, .. } = ev {
+                    if layer_id == vec_id {
+                        committed_vector = true;
+                        break;
+                    }
+                }
+            }
+            if !committed_vector {
+                std::thread::sleep(Duration::from_millis(8));
+            }
+        }
+        assert!(
+            committed_vector,
+            "Non-mask stroke on stroke-backed vector layer {vec_id} must emit VectorLinesChanged"
+        );
+        {
+            let mut mgr = docs_lock.write();
+            let doc = mgr.get_document_mut(&doc_id).unwrap();
+            let layer = doc.layer(&vec_id).unwrap();
+            assert_eq!(
+                layer
+                    .meta
+                    .vector_strokes
+                    .as_ref()
+                    .and_then(|v| v.as_array())
+                    .map(Vec::len),
+                Some(1),
+                "Non-mask stroke must add a vector line on {vec_id}"
+            );
+            assert_eq!(
+                layer.grid.get_mask_alpha(128, 128, None),
+                255,
+                "Mask must stay untouched when SetMaskMode(false) on {vec_id}"
+            );
+
+            let _ = doc.undo();
+            let layer = doc.layer(&vec_id).unwrap();
+            assert_eq!(
+                layer.grid.get_pixel_rgba8(128, 128, None),
+                [40u8, 200, 90, 255],
+                "Undo after vector stroke must restore initial pixels on {vec_id}"
+            );
+            assert_eq!(
+                layer
+                    .meta
+                    .vector_strokes
+                    .as_ref()
+                    .and_then(|v| v.as_array())
+                    .map(Vec::len),
+                Some(0),
+                "Undo after vector stroke must restore empty vector_strokes on {vec_id}"
+            );
+        }
+        handle.send_command(EngineCommand::SyncActiveDocument);
+        for _ in handle.events().try_iter() {}
+    }
+
+    // 2. Mask-mode strokes (SetMaskMode(true)) must commit cleanly on Text, Vector, and Adjustment layers.
+    for (idx, (lid, expected_rgba)) in [
+        (&text_id, Some([20u8, 120, 220, 255])),
+        (&vec_id, Some([40u8, 200, 90, 255])),
+        (&adj_id, None),
+    ]
+    .iter()
+    .enumerate()
+    {
+        {
+            let mut mgr = docs_lock.write();
+            let doc = mgr.get_document_mut(&doc_id).unwrap();
+            assert!(doc.set_active_layer(Some((*lid).clone())));
+        }
+        handle.send_command(EngineCommand::SyncActiveDocument);
+        handle.send_command(EngineCommand::SetMaskMode(true));
+        let samples = make_stroke(128.0, clock::now_ms() + 400.0 + idx as f64 * 100.0);
+        producers.wintab.push_batch(&samples);
+
+        let mut committed_mask = false;
+        let deadline = Instant::now() + crate::COLD_SHADER_TIMEOUT;
+        while Instant::now() < deadline && !committed_mask {
+            for ev in handle.events().try_iter() {
+                if let EngineEvent::StrokeCommitted {
+                    layer_id, is_mask, ..
+                } = ev
+                {
+                    if layer_id == **lid {
+                        assert!(is_mask, "Committed stroke on {lid} must be flagged is_mask=true");
+                        committed_mask = true;
+                        break;
+                    }
+                }
+            }
+            if !committed_mask {
+                std::thread::sleep(Duration::from_millis(8));
+            }
+        }
+        assert!(committed_mask, "Mask-mode stroke must commit natively on {lid}");
+
+        let mut mgr = docs_lock.write();
+        let doc = mgr.get_document_mut(&doc_id).unwrap();
+        let layer = doc.layer(lid).unwrap();
+        let mask_center = layer.grid.get_mask_alpha(128, 128, None);
+        let mask_corner = layer.grid.get_mask_alpha(16, 16, None);
+        assert!(
+            mask_center < 40,
+            "Black stroke on {lid} mask must carve mask alpha: got {mask_center}"
+        );
+        assert_eq!(mask_corner, 255, "Untouched mask corner on {lid} must stay 255");
+        if let Some(rgba) = expected_rgba {
+            assert_eq!(
+                layer.grid.get_pixel_rgba8(128, 128, None),
+                *rgba,
+                "Mask stroke on {lid} must NOT alter layer artwork pixels"
+            );
+        }
+
+        let _ = doc.undo();
+        assert_eq!(
+            doc.layer(lid).unwrap().grid.get_mask_alpha(128, 128, None),
+            255,
+            "Undo on {lid} must restore mask alpha to 255"
+        );
+        let _ = doc.redo();
+        assert!(
+            doc.layer(lid).unwrap().grid.get_mask_alpha(128, 128, None) < 40,
+            "Redo on {lid} must re-apply carved mask alpha"
+        );
+    }
+
+    // 3. Re-committing Text content or re-rasterizing Vector strokes must preserve painted mask_tiles.
+    {
+        let mut mgr = docs_lock.write();
+        let doc = mgr.get_document_mut(&doc_id).unwrap();
+        let mut new_text_rgba = vec![0u8; 32 * 32 * 4];
+        for px in new_text_rgba.chunks_exact_mut(4) {
+            px.copy_from_slice(&[250, 180, 10, 255]);
+        }
+        doc.commit_text_layer(
+            &text_id,
+            "Updated Text".to_string(),
+            serde_json::json!({ "text": "Hello" }),
+            &[(RectI32::new(112, 112, 32, 32), new_text_rgba.as_slice())],
+            None,
+        )
+        .expect("commit_text_layer must succeed");
+        let text_layer = doc.layer(&text_id).unwrap();
+        assert_eq!(text_layer.grid.get_pixel_rgba8(128, 128, None), [250, 180, 10, 255]);
+        assert!(
+            text_layer.grid.get_mask_alpha(128, 128, None) < 40,
+            "commit_text_layer must preserve painted mask_tiles"
+        );
+
+        crate::tools::rasterize_vector_layer(doc, &vec_id, &[], None, true, None)
+            .expect("rasterize_vector_layer must succeed");
+        let vec_layer = doc.layer(&vec_id).unwrap();
+        assert!(
+            vec_layer.grid.get_mask_alpha(128, 128, None) < 40,
+            "rasterize_vector_layer must preserve painted mask_tiles"
+        );
+    }
+
+    handle.shutdown();
+}
+
+#[test]
+fn test_p5_native_pixel_only_vector_and_inherited_lock_mask_strokes() {
+    let _dx12_guard = crate::lock_dx12_test();
+    let (handle, mut producers) = match EngineHandle::spawn(
+        SurfaceTarget::Headless {
+            width: 256,
+            height: 256,
+        },
+        EngineConfig {
+            doc_width: 256,
+            doc_height: 256,
+            ..EngineConfig::default()
+        },
+    ) {
+        Ok(v) => v,
+        Err(err) => {
+            eprintln!("Skipping DX12 pixel-only vector / inherited-lock test: {err}");
+            return;
+        }
+    };
+
+    let doc_id = "p5-pixel-vec-and-lock".to_string();
+    let docs_lock = handle.documents();
+    let (pixel_vec_id, locked_child_id) = {
+        let mut mgr = docs_lock.write();
+        mgr.create_document(
+            &doc_id,
+            "Pixel Vector & Lock Doc",
+            CanvasDimensions {
+                width: 256,
+                height: 256,
+                dpi: 300,
+            },
+            CanvasColorMode::Color,
+            "transparent",
+            60.0,
+        );
+        let doc = mgr.get_document_mut(&doc_id).unwrap();
+
+        // Legacy pixel-only vector layer: LayerType::Vector with vector_strokes == None
+        let mut pixel_vec =
+            LayerNodeMeta::new_raster("layer-pixel-vec".to_string(), "Pixel Vector".to_string());
+        pixel_vec.layer_type = crate::document::LayerType::Vector;
+        pixel_vec.vector_strokes = None;
+        doc.add_layer(pixel_vec, None, false, false);
+        fill_layer_rect(doc, "layer-pixel-vec", 0, 0, 256, 256, [30, 140, 220, 255]);
+        let _ = doc.add_layer_mask("layer-pixel-vec", 255, false);
+
+        // Unlocked raster child inside a locked folder (effectively locked via ancestor)
+        let mut folder =
+            LayerNodeMeta::new_raster("folder-locked".to_string(), "Locked Folder".to_string());
+        folder.layer_type = crate::document::LayerType::Folder;
+        doc.add_layer(folder, None, false, false);
+
+        let mut child =
+            LayerNodeMeta::new_raster("layer-locked-child".to_string(), "Child".to_string());
+        child.parent_id = Some("folder-locked".to_string());
+        doc.add_layer(child, None, false, false);
+        fill_layer_rect(doc, "layer-locked-child", 0, 0, 256, 256, [80, 190, 90, 255]);
+        let _ = doc.add_layer_mask("layer-locked-child", 255, false);
+        doc.layer_mut("folder-locked").unwrap().meta.locked = true;
+
+        (
+            "layer-pixel-vec".to_string(),
+            "layer-locked-child".to_string(),
+        )
+    };
+
+    handle.send_command(EngineCommand::SetVisible(true));
+    handle.send_command(EngineCommand::SetViewport(ViewportRect {
+        x_px: 0,
+        y_px: 0,
+        width_px: 256,
+        height_px: 256,
+        dpr: 1.0,
+    }));
+    handle.send_command(EngineCommand::SetCamera(CameraState {
+        pan_x: 128.0,
+        pan_y: 128.0,
+        zoom: 1.0,
+        rotation: 0.0,
+        flip_x: false,
+        flip_y: false,
+    }));
+    handle.send_command(EngineCommand::SetFullBrushConfig(Box::new(NativeBrushConfig {
+        fg_color: [0.0, 0.0, 0.0],
+        size: 36.0,
+        min_size_factor: 0.8,
+        opacity: 1.0,
+        flow: 1.0,
+        hardness: 1.0,
+        spacing: 0.08,
+        ..NativeBrushConfig::default()
+    })));
+
+    let make_stroke = |y: f32, t0: f64| -> Vec<NativeInputSample> {
+        (0..=14usize)
+            .map(|i| {
+                let t = i as f64 / 14.0;
+                let phase = if i == 0 {
+                    1
+                } else if i == 14 {
+                    3
+                } else {
+                    2
+                };
+                NativeInputSample {
+                    phys_x: (48.0 + t * 160.0) as f32,
+                    phys_y: y,
+                    pressure: if phase == 3 { 0.0 } else { 1.0 },
+                    tilt_x: 0.0,
+                    tilt_y: 0.0,
+                    twist: 0.0,
+                    timestamp_ms: t0 + i as f64 * 4.0,
+                    buttons: if phase == 3 { 0 } else { 1 },
+                    phase,
+                    backend: 1,
+                }
+            })
+            .collect()
+    };
+
+    // 1. Legacy pixel-only vector layer allows non-mask native brush strokes in engine.rs.
+    {
+        let mut mgr = docs_lock.write();
+        let doc = mgr.get_document_mut(&doc_id).unwrap();
+        assert!(doc.set_active_layer(Some(pixel_vec_id.clone())));
+    }
+    handle.send_command(EngineCommand::SyncActiveDocument);
+    handle.send_command(EngineCommand::SetMaskMode(false));
+    producers.wintab.push_batch(&make_stroke(128.0, clock::now_ms() + 100.0));
+    let mut committed = false;
+    let deadline = Instant::now() + crate::COLD_SHADER_TIMEOUT;
+    while Instant::now() < deadline && !committed {
+        for ev in handle.events().try_iter() {
+            if let EngineEvent::StrokeCommitted { layer_id, is_mask, .. } = ev {
+                if layer_id == pixel_vec_id {
+                    assert!(!is_mask, "Pixel stroke on pixel-only vector layer must have is_mask=false");
+                    committed = true;
+                    break;
+                }
+            }
+        }
+        if !committed {
+            std::thread::sleep(Duration::from_millis(8));
+        }
+    }
+    assert!(committed, "Native stroke must commit on legacy pixel-only vector layer");
+    {
+        let mgr = docs_lock.read();
+        let layer = mgr.get_document(&doc_id).unwrap().layer(&pixel_vec_id).unwrap();
+        let px = layer.grid.get_pixel_rgba8(128, 128, None);
+        assert!(px[0] < 20 && px[1] < 20 && px[2] < 20, "Black stroke must paint onto pixel-only vector layer: {px:?}");
+    }
+
+    // 2. Effectively locked child (inside locked folder) blocks both non-mask and mask-mode strokes.
+    {
+        let mut mgr = docs_lock.write();
+        let doc = mgr.get_document_mut(&doc_id).unwrap();
+        assert!(doc.set_active_layer(Some(locked_child_id.clone())));
+    }
+    handle.send_command(EngineCommand::SyncActiveDocument);
+    for (idx, mask_mode) in [false, true].into_iter().enumerate() {
+        handle.send_command(EngineCommand::SetMaskMode(mask_mode));
+        producers
+            .wintab
+            .push_batch(&make_stroke(128.0, clock::now_ms() + 300.0 + idx as f64 * 120.0));
+        std::thread::sleep(Duration::from_millis(120));
+        for ev in handle.events().try_iter() {
+            if let EngineEvent::StrokeCommitted { layer_id, .. } = ev {
+                assert_ne!(
+                    layer_id, locked_child_id,
+                    "Effectively locked child must reject stroke (mask_mode={mask_mode})"
+                );
+            }
+        }
+    }
+    {
+        let mgr = docs_lock.read();
+        let layer = mgr.get_document(&doc_id).unwrap().layer(&locked_child_id).unwrap();
+        assert_eq!(layer.grid.get_pixel_rgba8(128, 128, None), [80, 190, 90, 255]);
+        assert_eq!(layer.grid.get_mask_alpha(128, 128, None), 255);
+    }
+
+    handle.shutdown();
+}
+
+#[test]
 fn test_p5_brush_studio_live_scratchpad_preview_replays_edits() {
     let _dx12_guard = crate::lock_dx12_test();
     let (handle, _producers) = match EngineHandle::spawn(

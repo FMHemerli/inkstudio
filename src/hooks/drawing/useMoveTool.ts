@@ -6,7 +6,7 @@ import type {
   Point2D,
   TextLayerData,
 } from '../../types/editor';
-import { documentStoreActions } from '../../stores';
+import { documentStoreActions, useDocumentStore } from '../../stores';
 import { documentStore } from '../../utils/documentStore';
 import { guardCollabEdit } from '../../utils/collabEditGuard';
 import {
@@ -26,7 +26,13 @@ import {
 } from '../../utils/nativeEngineBridge';
 import { selectionMetaToCanvasSelection } from '../../utils/selectionUtils';
 import { measureDrawnText } from '../../utils/vectorLayerRenderer';
-import { getEffectiveLockReason, getLockToastMessage } from '../layerManager/layerTreeOps';
+import {
+  getEffectiveLockReason,
+  getLockToastMessage,
+  isLayerMaskDisabled,
+  isMaskEditTargetActive,
+  layerHasMask,
+} from '../layerManager/layerTreeOps';
 import { t } from '../../i18n';
 
 /** Screen pixels the pointer must travel before a press becomes a drag. */
@@ -40,6 +46,7 @@ export interface UseMoveToolParams {
   selectedLayerIds: string[];
   selection: CanvasSelection | null;
   setSelection: React.Dispatch<React.SetStateAction<CanvasSelection | null>>;
+  handleCommitFloatingSelection?: () => Promise<void> | void;
   flushPendingHistoryTasks?: () => void;
   updateLayerThumbnail: (layerId: string, immediate?: boolean) => void;
   upsertTextLayer: (
@@ -73,6 +80,7 @@ export function useMoveTool({
   selectedLayerIds,
   selection,
   setSelection,
+  handleCommitFloatingSelection,
   flushPendingHistoryTasks,
   updateLayerThumbnail,
   upsertTextLayer,
@@ -83,6 +91,8 @@ export function useMoveTool({
   layersRef.current = layers;
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
+  const commitFloatingSelectionRef = useRef(handleCommitFloatingSelection);
+  commitFloatingSelectionRef.current = handleCommitFloatingSelection;
   const pressRef = useRef<{
     start: Point2D;
     clientX: number;
@@ -128,15 +138,22 @@ export function useMoveTool({
     };
   };
 
-  const layerSteps = (targets: string[]): LayerMoveSteps => {
+  const layerSteps = (targets: string[], targetMask: boolean): LayerMoveSteps => {
     const docId = documentStore.getActiveDocumentId();
     let payloadAt: (dx: number, dy: number) => NativeTransformUpdatePayload;
     let movedText: LayerItem | null = null;
     return {
       begin: async () => {
+        if (selectionRef.current?.floating) {
+          await commitFloatingSelectionRef.current?.();
+        }
         // A text on its way to the engine has to be there first
         await whenNativeVectorRasterIdle();
-        const snap = await nativeTransformBegin('affine', targets, true).catch(() => null);
+        const snap = await (
+          targetMask
+            ? nativeTransformBegin('affine', targets, true, true)
+            : nativeTransformBegin('affine', targets, true)
+        ).catch(() => null);
         if (!snap?.active) {
           showToast(t('Nothing to move on this layer'));
           return false;
@@ -147,10 +164,12 @@ export function useMoveTool({
           affine: { ...affine, x: affine.x + dx, y: affine.y + dy },
         });
         // Text that still looks as its data says is drawn again at the new place, so it can be
-        // edited there. Imported or transformed text would lose its look, so only its pixels move.
+        // edited there. Imported, transformed, or linked-mask text (and direct mask drags) commit
+        // through nativeTransformCommit so mask alignment stays atomic.
         const single = targets.length === 1 ? layersRef.current.find((l) => l.id === targets[0]) : undefined;
+        const hasLinkedMask = Boolean(single && layerHasMask(single) && single.maskLinked !== false);
         const drawn =
-          single?.type === 'text' && single.textData
+          !targetMask && !hasLinkedMask && single?.type === 'text' && single.textData
             ? measureDrawnText(single.textData, dimensions)
             : null;
         const isSame = (key: 'x' | 'y' | 'width' | 'height') =>
@@ -194,16 +213,28 @@ export function useMoveTool({
       showToast(t('Select a layer to move'));
       return;
     }
+    const targetMask = isMaskEditTargetActive(
+      useDocumentStore.getState().activeEditTarget,
+      activeLayer,
+      selectedLayerIds
+    );
     const movesSelection =
-      selection && !selection.isDraftPreview && (selection.floating || activeLayer.type === 'raster');
+      !targetMask &&
+      Boolean(selection && !selection.isDraftPreview && (selection.floating || activeLayer.type === 'raster'));
     const targets = movesSelection
-      ? [selection.floating?.layerId || activeLayerId]
-      : selectedLayerIds.length > 1
-        ? selectedLayerIds
-        : [activeLayerId];
+      ? [selection!.floating?.layerId || activeLayerId]
+      : targetMask
+        ? [activeLayerId]
+        : selectedLayerIds.length > 1
+          ? selectedLayerIds
+          : [activeLayerId];
     const lockReason = getEffectiveLockReason(layers, movesSelection ? targets[0] : activeLayerId);
     if (lockReason) {
       showToast(getLockToastMessage(lockReason));
+      return;
+    }
+    if (targetMask && isLayerMaskDisabled(activeLayer)) {
+      showToast(t('Layer mask is disabled'));
       return;
     }
     if (!guardCollabEdit(targets)) return;
@@ -211,7 +242,7 @@ export function useMoveTool({
       start: pt,
       clientX: e.clientX,
       clientY: e.clientY,
-      steps: movesSelection ? selectionSteps() : layerSteps(targets),
+      steps: movesSelection ? selectionSteps() : layerSteps(targets, targetMask),
       drag: null,
     };
   };

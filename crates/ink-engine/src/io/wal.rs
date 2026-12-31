@@ -190,6 +190,22 @@ pub fn encode_cow_deltas_to_wal_payload(
     deflate_fast(&raw)
 }
 
+/// Every tile coordinate of the canvas.
+pub fn canvas_tiles(dims: &CanvasDimensions) -> impl Iterator<Item = TileCoord> {
+    let across = |px: u32| px.div_ceil(crate::tiles::TILE_SIZE as u32) as i32;
+    let (cols, rows) = (across(dims.width), across(dims.height));
+    (0..rows).flat_map(move |ty| (0..cols).map(move |tx| TileCoord::new(tx, ty)))
+}
+
+/// What a mask holds where it has no tile, or `None` if that is "fully revealed". Recovery data has
+/// no place for this value and reads missing tiles as revealed, so such tiles are written out.
+pub fn implicit_mask_tile(grid: &SparseLayerGrid) -> Option<Arc<TileData>> {
+    (grid.has_mask && grid.mask_default_value != 255).then(|| {
+        let raw = vec![grid.mask_default_value; TileFormat::Grayscale8Bit.byte_size()];
+        Arc::new(TileData::from_raw_auto_compact(TileFormat::Grayscale8Bit, TileKind::Mask, raw))
+    })
+}
+
 /// Encodes an entire [`Document`] into a recovery checkpoint tuple:
 /// `(manifest_json, deflate(INKG v1 snapshot), thumbnail_png)`.
 pub fn encode_document_checkpoint(
@@ -256,6 +272,15 @@ pub fn encode_document_checkpoint(
                     kind: WalTileKind::Mask,
                     tile: Arc::clone(tile),
                 });
+            }
+            if let Some(tile) = implicit_mask_tile(&layer.grid) {
+                let missing = canvas_tiles(&doc.dimensions).filter(|c| !layer.grid.mask_tiles.contains_key(c));
+                tasks.extend(missing.map(|coord| WalTileTask {
+                    key: mask_key.clone(),
+                    coord,
+                    kind: WalTileKind::Mask,
+                    tile: Arc::clone(&tile),
+                }));
             }
         }
         if !layer.grid.impasto_tiles.is_empty() {
@@ -490,6 +515,9 @@ pub fn replay_recovery_into_document(
                 .unwrap_or_else(|| SparseLayerGrid::new(TileFormat::Color32Bit));
             if meta.has_mask && !grid.has_mask {
                 grid.init_mask(255);
+            } else if !meta.has_mask && grid.has_mask {
+                grid.has_mask = false;
+                grid.mask_tiles.clear();
             }
             let mut node = LayerNode { meta, grid };
             node.restore_stroke_list();

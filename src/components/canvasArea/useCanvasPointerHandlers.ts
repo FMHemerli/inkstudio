@@ -47,6 +47,8 @@ import {
   syncNativeFullBrushConfig,
 } from '../../utils/nativeEngineBridge';
 import { isBackgroundLayerId } from '../../hooks/drawing/types';
+import { isLayerMaskDisabled } from '../../hooks/layerManager/layerTreeOps';
+import { t } from '../../i18n';
 import { multiplayerService } from '../../services/multiplayerService';
 import { isWorkspaceInteractionActive } from '../../utils/workspacePointerGuard';
 import { artworkTimeTracker } from '../../utils/artworkTimeTracker';
@@ -1819,6 +1821,18 @@ export function useCanvasPointerHandlers({
             )
           : isNativeStrokeTool(effectiveTool))
       : (nativeStrokeOwned ?? (nativeCanvasActive && isNativeStrokeTool(effectiveTool)));
+
+    // Block brush/eraser/decoration strokes on a disabled Layer Mask before activating
+    // native stroke state, preventing Focus Mode flicker and any fallthrough onto the layer.
+    if (
+      !isSelectionNativeTool &&
+      isNativeStrokeTool(effectiveTool) &&
+      isMaskMode &&
+      isLayerMaskDisabled(activeLayer)
+    ) {
+      uiStoreActions.showToast(t('Layer mask is disabled'));
+      return;
+    }
 
     // When native DX12 `ink-engine` owns Brush/Decoration/Eraser strokes directly via lock-free SPSC
     // rings (WinTab/Windows Ink/native mouse/native touch), notify BOTH recoveryService and

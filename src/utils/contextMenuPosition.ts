@@ -24,3 +24,31 @@ export function positionContextMenu(menu: HTMLElement, anchorX: number, anchorY:
   menu.style.left = `${Math.max(margin, left)}px`;
   menu.style.top = `${Math.max(margin, top)}px`;
 }
+
+/**
+ * Places a flyout submenu beside its parent trigger row, flipping to the left when right-side
+ * viewport space is insufficient and clamping vertically within the viewport.
+ */
+export function positionContextSubmenu(submenu: HTMLElement, triggerRect: DOMRect): void {
+  const zoom = getActiveCssZoom();
+  const viewportWidth = window.innerWidth / zoom;
+  const viewportHeight = window.innerHeight / zoom;
+  const margin = CONTEXT_MENU_MARGIN;
+  const gap = 4;
+
+  submenu.style.maxHeight = `${viewportHeight - margin * 2}px`;
+
+  const triggerLeft = triggerRect.left / zoom;
+  const triggerRight = triggerRect.right / zoom;
+  const triggerTop = triggerRect.top / zoom;
+  const width = submenu.offsetWidth;
+  const height = submenu.offsetHeight;
+
+  const fitsRight = triggerRight + gap + width <= viewportWidth - margin;
+  const rawLeft = fitsRight ? triggerRight + gap : triggerLeft - width - gap;
+  const left = Math.max(margin, Math.min(rawLeft, viewportWidth - width - margin));
+  const top = Math.max(margin, Math.min(triggerTop - 4, viewportHeight - height - margin));
+
+  submenu.style.left = `${Math.round(left)}px`;
+  submenu.style.top = `${Math.round(top)}px`;
+}

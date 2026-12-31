@@ -26,9 +26,20 @@ import {
   nativeGradientCommit,
   nativeGradientPreview,
 } from '../../utils/nativeEngineBridge';
-import { interactiveToolBridge, toolStoreActions, useToolStore } from '../../stores';
+import {
+  documentStoreActions,
+  interactiveToolBridge,
+  toolStoreActions,
+  useDocumentStore,
+  useToolStore,
+} from '../../stores';
 import { t } from '../../i18n';
-import { getEffectiveLockReason, getLockToastMessage } from '../layerManager/layerTreeOps';
+import {
+  getEffectiveLockReason,
+  getLockToastMessage,
+  isLayerMaskDisabled,
+  isMaskEditTargetActive,
+} from '../layerManager/layerTreeOps';
 import type { PushHistoryStepFn } from './types';
 import { guardCollabEdit } from '../../utils/collabEditGuard';
 
@@ -45,6 +56,7 @@ export interface UseGradientToolParams {
   layers?: LayerItem[];
   activeLayer: LayerItem | undefined;
   activeLayerId: string;
+  selectedLayerIds?: string[];
   selection: CanvasSelection | null;
   zoomRef: React.MutableRefObject<number>;
   flushPendingHistoryTasks?: () => void;
@@ -77,6 +89,7 @@ export function useGradientTool({
   layers,
   activeLayer,
   activeLayerId,
+  selectedLayerIds = [],
   selection,
   zoomRef,
   flushPendingHistoryTasks,
@@ -118,6 +131,14 @@ export function useGradientTool({
   gradientMeshRef.current = gradientMesh;
   const previewInFlightRef = useRef<boolean>(false);
 
+  const isTargetMaskActive = useCallback((): boolean => {
+    return isMaskEditTargetActive(
+      useDocumentStore.getState().activeEditTarget,
+      activeLayer,
+      selectedLayerIds
+    );
+  }, [activeLayer, selectedLayerIds]);
+
   const pushLiveGradientPreview = useCallback(
     (args: {
       start: Point2D;
@@ -136,6 +157,7 @@ export function useGradientTool({
         secondaryColor,
         mesh: args.mesh ?? null,
         layerId: activeLayerId,
+        targetMask: isTargetMaskActive(),
       });
       previewInFlightRef.current = true;
       void nativeGradientPreview(nativeParams, docId)
@@ -144,7 +166,7 @@ export function useGradientTool({
           previewInFlightRef.current = false;
         });
     },
-    [activeLayerId]
+    [activeLayerId, isTargetMaskActive]
   );
 
   // Live GPU preview whenever Mesh Gradient vertices/colors update
@@ -185,6 +207,18 @@ export function useGradientTool({
       showToast?.(getLockToastMessage(lockReason));
       return false;
     }
+    const targetMask = isTargetMaskActive();
+    if (targetMask) {
+      if (isLayerMaskDisabled(activeLayer)) {
+        showToast?.(t('Layer mask is disabled'));
+        return false;
+      }
+      if (!activeLayer || !isLayerEffectivelyVisible(activeLayer)) {
+        showToast?.(t('Active layer is hidden'));
+        return false;
+      }
+      return guardCollabEdit(activeLayer.id);
+    }
     if (
       !activeLayer ||
       activeLayer.type !== 'raster' ||
@@ -195,9 +229,10 @@ export function useGradientTool({
     }
     // Collab: viewers and layers reserved by another participant are read-only.
     return guardCollabEdit(activeLayer.id);
-  }, [activeLayer, activeLayerId, isLayerEffectivelyVisible, layers, showToast]);
+  }, [activeLayer, activeLayerId, isLayerEffectivelyVisible, isTargetMaskActive, layers, showToast]);
 
   const handleInitGradientMesh = useCallback(() => {
+    if (!canPaintActiveLayer()) return;
     const { gradientSettings, primaryColor, secondaryColor } = useToolStore.getState();
     const bounds = selection
       ? selection.bounds
@@ -217,7 +252,7 @@ export function useGradientTool({
         gradientSettings.stops
       )
     );
-  }, [dimensions.height, dimensions.width, selection, setGradientMesh]);
+  }, [canPaintActiveLayer, dimensions.height, dimensions.width, selection, setGradientMesh]);
 
   const handleApplyGradientMesh = useCallback(() => {
     const mesh = gradientMeshRef.current;
@@ -235,6 +270,7 @@ export function useGradientTool({
       secondaryColor,
       mesh,
       layerId: activeLayerId,
+      targetMask: isTargetMaskActive(),
     });
 
     stopMeshRotation();
@@ -243,6 +279,7 @@ export function useGradientTool({
       .then((res) => {
         if (res?.modified) {
           updateLayerThumbnail(activeLayerId, true);
+          if (docId) documentStoreActions.markDocumentDirty(docId, true);
         }
       })
       .catch(() => {
@@ -254,6 +291,7 @@ export function useGradientTool({
     dimensions.height,
     dimensions.width,
     flushPendingHistoryTasks,
+    isTargetMaskActive,
     setGradientMesh,
     stopMeshRotation,
     updateLayerThumbnail,
@@ -660,11 +698,13 @@ export function useGradientTool({
           primaryColor,
           secondaryColor,
           layerId: activeLayerId,
+          targetMask: isTargetMaskActive(),
         });
         void nativeGradientCommit(nativeParams, docId)
           .then((res) => {
             if (res?.modified) {
               updateLayerThumbnail(activeLayerId, true);
+              if (docId) documentStoreActions.markDocumentDirty(docId, true);
             }
           })
           .catch(() => {
@@ -680,6 +720,7 @@ export function useGradientTool({
       canPaintActiveLayer,
       flushPendingHistoryTasks,
       handleInitGradientMesh,
+      isTargetMaskActive,
       setGradientMesh,
       updateLayerThumbnail,
     ]

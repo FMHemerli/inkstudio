@@ -54,6 +54,7 @@ export interface UseCanvasEffectsParams {
   resizeOriginRef: React.MutableRefObject<{ clientX: number; clientY: number }>;
   resizeStartSettingsRef: React.MutableRefObject<{ size: number; hardness: number }>;
   nativeCanvasActive?: boolean;
+  isToolDisabled?: boolean;
 }
 
 export function useCanvasEffects({
@@ -87,6 +88,7 @@ export function useCanvasEffects({
   resizeOriginRef,
   resizeStartSettingsRef,
   nativeCanvasActive = false,
+  isToolDisabled = false,
 }: UseCanvasEffectsParams) {
   // Resolve tip image and extract vector outline silhouette
   const activeTipImage = resolveBrushTipImage(brushSettings);
@@ -294,6 +296,7 @@ export function useCanvasEffects({
   const isResizeCanvasModalOpen = useUiStore((s) => s.isResizeCanvasModalOpen);
 
   const shouldHideCursorRing =
+    Boolean(isToolDisabled) ||
     Boolean(nativeCanvasActive && isNativeStrokeTool(tool)) ||
     Boolean(isBrushOrEraser && brushSettings.hideCursor) ||
     isResizeCanvasModalOpen ||

@@ -150,6 +150,7 @@ export interface GlobalShortcutListenerProps {
   handleMoveActiveLayer?: (direction: 'up' | 'down') => void;
   handleToggleActiveLayerProperty?: (prop: 'clipping' | 'alphaLock' | 'lock' | 'visibility') => void;
   handleSelectLayerPixels?: (layerId?: string) => void;
+  removeLayerMask?: (layerId: string, apply?: boolean) => void;
   handleQuickTransformLayer?: (
     op: 'flip-h' | 'flip-v' | 'rotate-cw' | 'rotate-ccw' | 'rotate-180'
   ) => void;
@@ -208,6 +209,7 @@ const NON_REPEATABLE_COMMANDS = new Set<string>([
   'layer.toggleVisibility',
   'layer.solo',
   'layer.selectPixels',
+  'layer.applyMask',
   'layer.clear',
   'layer.mergeDown',
   'layer.mergeVisibleToNew',
@@ -537,26 +539,12 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
         },
         'edit.invertColors': () => {
           const p = propsRef.current;
-          if (
-            !p.hasOpenDocument ||
-            !p.activeLayer ||
-            isLayerEffectivelyLocked(p.layers, p.activeLayer.id) ||
-            p.activeLayer.type !== 'raster'
-          ) {
-            return;
-          }
+          if (!p.hasOpenDocument || !p.activeLayer) return;
           p.handleApplyReverseGradient();
         },
         'edit.hueSaturation': () => {
           const p = propsRef.current;
-          if (
-            !p.hasOpenDocument ||
-            !p.activeLayer ||
-            isLayerEffectivelyLocked(p.layers, p.activeLayer.id) ||
-            p.activeLayer.type !== 'raster'
-          ) {
-            return;
-          }
+          if (!p.hasOpenDocument || !p.activeLayer) return;
           p.handleOpenTonalModal('hue-saturation');
         },
 
@@ -622,7 +610,17 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
           }
         },
         'layer.selectPixels': () => {
-          if (propsRef.current.hasOpenDocument) propsRef.current.handleSelectLayerPixels?.();
+          const p = propsRef.current;
+          if (!p.hasOpenDocument || p.transformSession?.active) return;
+          p.handleSelectLayerPixels?.();
+        },
+        'layer.applyMask': () => {
+          const p = propsRef.current;
+          if (!p.hasOpenDocument || p.transformSession?.active || !p.activeLayer) return;
+          if (!p.activeLayer.hasMask && !p.activeLayer.maskCanvas) return;
+          if (p.activeLayer.type !== 'raster') return;
+          if (isLayerEffectivelyLocked(p.layers, p.activeLayer.id)) return;
+          p.removeLayerMask?.(p.activeLayerId, true);
         },
         'layer.clear': () => {
           const p = propsRef.current;

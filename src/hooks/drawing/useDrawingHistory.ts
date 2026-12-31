@@ -36,7 +36,8 @@ import {
 } from '../../utils/nativeEngineBridge';
 import { recoveryService } from '../../services/recoveryService';
 import { flushLayerTreeDiffNow } from '../../utils/collabLayerTreeFlush';
-import { documentStoreActions, useUiStore } from '../../stores';
+import { documentStoreActions, uiStoreActions, useDocumentStore, useUiStore } from '../../stores';
+import { isLayerEffectivelyLocked, isLayerMaskDisabled, isMaskEditTargetActive } from '../layerManager/layerTreeOps';
 import { applyStrokeListChange } from '../../utils/vectorEngine';
 import { notifyLinesChanged, publishLineChange } from '../../utils/vectorLineSync';
 import {
@@ -736,15 +737,26 @@ export function useDrawingHistory({
 
   const clearCanvas = useCallback(() => {
     if (!activeLayerId || activeLayerLocked) return;
+    const currentLayers = layersRef.current ?? [];
+    if (isLayerEffectivelyLocked(currentLayers, activeLayerId)) return;
     const dims = dimensionsRef.current;
     if (dims.width <= 0 || dims.height <= 0) return;
     const docId = activeSessionIdRef.current;
     if (!docId) return;
-    // Rust empties the stroke list too: a kept one would bring the strokes back
-    const cleared = layersRef.current?.find((l) => l.id === activeLayerId);
-    const strokes = cleared?.vectorStrokes;
+    const cleared = currentLayers.find((l) => l.id === activeLayerId);
+    const targetMask = isMaskEditTargetActive(
+      useDocumentStore.getState().activeEditTarget,
+      cleared
+    );
+    if (targetMask && isLayerMaskDisabled(cleared)) {
+      uiStoreActions.showToast(t('Layer mask is disabled'));
+      return;
+    }
+    // Rust empties the stroke list too when clearing the layer: a kept one would bring the strokes back.
+    // When clearing a layer mask, the layer's vector strokes remain untouched.
+    const strokes = !targetMask ? cleared?.vectorStrokes : undefined;
     if (cleared && strokes) cleared.vectorStrokes = [];
-    void clearNativeLayer(docId, activeLayerId, true)
+    void clearNativeLayer(docId, activeLayerId, true, targetMask)
       .then((snap) => {
         if (snap && activeSessionIdRef.current === docId) {
           applyNativeHistorySnapshot(snap.history);
@@ -752,8 +764,14 @@ export function useDrawingHistory({
           void requestNativeThumbnails(docId, [activeLayerId]);
           // The menu's "Clear canvas" lands here directly (not through the collab wrapper), so
           // peers must hear about it or the layer stays painted on every other screen.
+          // When clearing a mask, Rust emits EVENT_COLLAB_LOCAL_PIXELS (`changed_mask_layer_ids`),
+          // so we must NOT send `sendLayerClear` (which would wipe peers' raster pixels).
           // sendLayerClear itself refuses for viewers / disconnected sessions.
-          if (multiplayerService.isConnected() && multiplayerService.getLocalRole() !== 'viewer') {
+          if (
+            !targetMask &&
+            multiplayerService.isConnected() &&
+            multiplayerService.getLocalRole() !== 'viewer'
+          ) {
             multiplayerService.sendLayerClear(activeLayerId);
             if (activeLayerId.startsWith('layer-bg')) {
               // Same as the collab wrapper: a cleared background is re-filled, so send its tiles.

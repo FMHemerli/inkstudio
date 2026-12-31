@@ -953,3 +953,75 @@ pub fn sparse_stroke_project_wgsl() -> String {
         &crate::brush::stroke_pages::paged_pool_wgsl("stroke_atlas", 0, 1, 16),
     )
 }
+
+/// Lightweight fullscreen pass that merges a live brush stroke (`SurfaceId::LiveStroke`) with
+/// a layer's clean projected `DocMaskCache` (`R8Unorm`) and optional viewport selection mask into
+/// `CompositorTargets::live_mask_surface` (`R8Unorm`). Used for live WYSIWYG mask painting on
+/// non-tile layers (`Folder`, `FrameFolder`, `Adjustment`).
+pub const LIVE_MASK_MERGE_WGSL: &str = r#"
+struct LiveMaskMergeUniforms {
+    viewport_size_phys: vec2<f32>,
+    brush_opacity: f32,
+    sel_scale: f32,
+    mask_default_f: f32,
+    has_doc_mask: u32,
+    _pad0: u32,
+    _pad1: u32,
+};
+
+@group(0) @binding(0) var<uniform> u: LiveMaskMergeUniforms;
+@group(0) @binding(1) var doc_mask_tex: texture_2d<f32>;
+@group(0) @binding(2) var stroke_tex: texture_2d<f32>;
+@group(0) @binding(3) var sel_vp_mask_tex: texture_2d<f32>;
+@group(0) @binding(4) var linear_sampler: sampler;
+
+@vertex
+fn vs_main(@builtin(vertex_index) vid: u32) -> @builtin(position) vec4<f32> {
+    let x = f32((vid << 1u) & 2u);
+    let y = f32(vid & 2u);
+    return vec4<f32>(x * 2.0 - 1.0, 1.0 - y * 2.0, 0.0, 1.0);
+}
+
+@fragment
+fn fs_main(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let px_coord = clamp(
+        vec2<i32>(pos.xy),
+        vec2<i32>(0),
+        max(vec2<i32>(0), vec2<i32>(u.viewport_size_phys) - vec2<i32>(1)),
+    );
+
+    var base_m = u.mask_default_f;
+    if (u.has_doc_mask != 0u) {
+        let mask_uv = clamp(
+            pos.xy / max(vec2<f32>(1.0), u.viewport_size_phys),
+            vec2<f32>(0.0),
+            vec2<f32>(1.0),
+        );
+        base_m = textureSampleLevel(doc_mask_tex, linear_sampler, mask_uv, 0.0).r;
+    }
+
+    let stroke_raw = textureLoad(stroke_tex, px_coord, 0);
+    var sel_a = 1.0;
+    if (u.sel_scale > 0.5) {
+        let sel_dims = vec2<i32>(textureDimensions(sel_vp_mask_tex, 0));
+        let sel_px = clamp(
+            vec2<i32>(pos.xy * u.sel_scale),
+            vec2<i32>(0),
+            max(vec2<i32>(0), sel_dims - vec2<i32>(1)),
+        );
+        sel_a = textureLoad(sel_vp_mask_tex, sel_px, 0).r;
+    }
+
+    let stroke_a = clamp(stroke_raw.a * u.brush_opacity, 0.0, 1.0) * sel_a;
+    var out_m = base_m;
+    if (stroke_a > 0.0005) {
+        let stroke_lum = select(
+            0.0,
+            clamp(stroke_raw.r / max(1e-5, stroke_raw.a), 0.0, 1.0),
+            stroke_raw.a > 0.0005,
+        );
+        out_m = mix(base_m, stroke_lum, stroke_a);
+    }
+    return vec4<f32>(out_m, 0.0, 0.0, 1.0);
+}
+"#;

@@ -25,9 +25,21 @@ import {
 } from '../../utils/nativeEngineBridge';
 import { strokeListChange } from '../../utils/vectorEngine';
 import { publishLineChange } from '../../utils/vectorLineSync';
-import { interactiveToolBridge, toolStoreActions, useToolStore } from '../../stores';
+import {
+  documentStoreActions,
+  interactiveToolBridge,
+  toolStoreActions,
+  useDocumentStore,
+  useToolStore,
+} from '../../stores';
 import { t } from '../../i18n';
-import { getEffectiveLockReason, getLockToastMessage } from '../layerManager/layerTreeOps';
+import {
+  getEffectiveLockReason,
+  getLockToastMessage,
+  isLayerMaskDisabled,
+  isMaskEditTargetActive,
+} from '../layerManager/layerTreeOps';
+import { guardCollabEdit } from '../../utils/collabEditGuard';
 
 export interface UsePenToolParams {
   dimensions: CanvasDimensions;
@@ -35,6 +47,7 @@ export interface UsePenToolParams {
   layers?: LayerItem[];
   activeLayer: LayerItem | undefined;
   activeLayerId: string;
+  selectedLayerIds?: string[];
   selection: CanvasSelection | null;
   zoomRef: React.MutableRefObject<number>;
   flushPendingHistoryTasks?: () => void;
@@ -80,6 +93,7 @@ export function usePenTool({
   layers,
   activeLayer,
   activeLayerId,
+  selectedLayerIds = [],
   zoomRef,
   flushPendingHistoryTasks,
   isLayerEffectivelyVisible,
@@ -151,7 +165,22 @@ export function usePenTool({
       showToast?.(getLockToastMessage(commitLockReason));
       return;
     }
-    if (
+    const targetMask = isMaskEditTargetActive(
+      useDocumentStore.getState().activeEditTarget,
+      activeLayer,
+      selectedLayerIds
+    );
+    if (targetMask) {
+      if (isLayerMaskDisabled(activeLayer)) {
+        showToast?.(t('Layer mask is disabled'));
+        return;
+      }
+      if (!activeLayer || !isLayerEffectivelyVisible(activeLayer)) {
+        showToast?.(t('Active layer is hidden'));
+        return;
+      }
+      if (!guardCollabEdit(activeLayer.id)) return;
+    } else if (
       !activeLayer ||
       (activeLayer.type !== 'raster' && activeLayer.type !== 'vector') ||
       isPixelOnlyVectorLayer(activeLayer) ||
@@ -161,13 +190,15 @@ export function usePenTool({
       return;
     }
 
-    const { penSettings, primaryColor, secondaryColor } = useToolStore.getState();
-    const strokeColor = penSettings.strokeEnabled ? primaryColor || '#000000' : 'none';
+    const { penSettings, primaryColor, secondaryColor, isTransparentColor } =
+      useToolStore.getState();
+    const effectivePrimary = targetMask && isTransparentColor ? '#000000' : primaryColor;
+    const strokeColor = penSettings.strokeEnabled ? effectivePrimary || '#000000' : 'none';
     const fillColor = resolvePenFillColor(
       penSettings.fillEnabled && session.closed,
       penSettings.fillColorMode,
       penSettings.customFillColor,
-      primaryColor,
+      effectivePrimary,
       secondaryColor
     );
 
@@ -206,7 +237,7 @@ export function usePenTool({
     flushPendingHistoryTasks?.();
     const docId = documentStore.getActiveDocumentId();
 
-    if (activeLayer.type === 'vector') {
+    if (!targetMask && activeLayer.type === 'vector') {
       const prevStrokes = [...(activeLayer.vectorStrokes || [])];
       const existingIdx = session.editingStrokeId
         ? prevStrokes.findIndex((s) => s.id === session.editingStrokeId)
@@ -231,7 +262,7 @@ export function usePenTool({
       return;
     }
 
-    // Raster layer commit: native Rust cubic Bézier rasterizer directly into sparse tiles
+    // Raster layer or Layer Mask commit: native Rust cubic Bézier rasterizer directly into sparse tiles
     void nativeRasterizeBezier(
       {
         anchors: syncedKnots.map((k) => ({
@@ -249,12 +280,14 @@ export function usePenTool({
         fill: Boolean(fillColor),
         antiAlias: true,
         layerId: activeLayerId,
+        targetMask,
       },
       docId
     )
       .then((res) => {
         if (res?.modified) {
           updateLayerThumbnail(activeLayerId, true);
+          if (docId) documentStoreActions.markDocumentDirty(docId, true);
         }
       })
       .catch(() => {});
@@ -265,6 +298,8 @@ export function usePenTool({
     activeLayerId,
     flushPendingHistoryTasks,
     isLayerEffectivelyVisible,
+    layers,
+    selectedLayerIds,
     showToast,
     updateLayerThumbnail,
   ]);
@@ -350,7 +385,22 @@ export function usePenTool({
         showToast?.(getLockToastMessage(penLockReason));
         return true;
       }
-      if (
+      const targetMask = isMaskEditTargetActive(
+        useDocumentStore.getState().activeEditTarget,
+        activeLayer,
+        selectedLayerIds
+      );
+      if (targetMask) {
+        if (isLayerMaskDisabled(activeLayer)) {
+          showToast?.(t('Layer mask is disabled'));
+          return true;
+        }
+        if (!activeLayer || !isLayerEffectivelyVisible(activeLayer)) {
+          showToast?.(t('Active layer is hidden'));
+          return true;
+        }
+        if (!guardCollabEdit(activeLayer.id)) return true;
+      } else if (
         !activeLayer ||
         (activeLayer.type !== 'raster' && activeLayer.type !== 'vector') ||
         isPixelOnlyVectorLayer(activeLayer) ||
@@ -430,6 +480,7 @@ export function usePenTool({
 
       if (
         !session &&
+        !targetMask &&
         penSettings.mode === 'edit' &&
         activeLayer.type === 'vector' &&
         activeLayer.vectorStrokes
@@ -529,7 +580,7 @@ export function usePenTool({
       };
       return true;
     },
-    [activeLayer, handleCommitPenPath, isLayerEffectivelyVisible, showToast, zoomRef]
+    [activeLayer, handleCommitPenPath, isLayerEffectivelyVisible, layers, selectedLayerIds, showToast, zoomRef]
   );
 
   const handlePenPointerMove = useCallback(

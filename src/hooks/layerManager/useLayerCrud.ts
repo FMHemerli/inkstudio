@@ -17,6 +17,7 @@ import {
   computeMoveLayerToFolder,
   createLayerTreeSnapshotDelta,
   isLayerEffectivelyLocked,
+  layerHasMask,
   normalizeLayerTreeOrder,
   resolveUnlockedAncestorEscape,
   resolveUnlockedInsertionTarget,
@@ -199,6 +200,9 @@ export function useLayerCrud(ctx: LayerManagerContext) {
         isRootFolder: boolean
       ) => {
         const folderNewId = `${folder.type}-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`;
+        if (layerHasMask(folder)) {
+          duplicates.push([folder.id, folderNewId]);
+        }
         const folderCopy: LayerItem = {
           ...folder,
           id: folderNewId,

@@ -1,6 +1,7 @@
 import React from 'react';
 import { useLengthFormat } from '../../utils/lengthUnit';
 import { buildShapeSvgPaths, isOpenShape, resolveShapeFillColor } from '../../utils/shapeEngine';
+import { resolveLassoPreviewColor } from '../../hooks/drawing/useShapeAndFillTools';
 import { SelectionOverlay } from '../SelectionOverlay';
 import { GradientOverlay } from '../GradientOverlay';
 import { LineEditOverlay } from '../LineEditOverlay';
@@ -33,6 +34,7 @@ export interface CanvasArtboardOverlaysProps {
   liveRotation: number;
   liveFlipX: boolean;
   liveFlipY: boolean;
+  isMaskMode?: boolean;
 }
 
 export const CanvasArtboardOverlays: React.FC<CanvasArtboardOverlaysProps> = ({
@@ -43,6 +45,7 @@ export const CanvasArtboardOverlays: React.FC<CanvasArtboardOverlaysProps> = ({
   liveRotation,
   liveFlipX,
   liveFlipY,
+  isMaskMode = false,
 }) => {
   const length = useLengthFormat();
   const {
@@ -324,8 +327,10 @@ export const CanvasArtboardOverlays: React.FC<CanvasArtboardOverlaysProps> = ({
         const { geom, mainPath, arrowHeadPath } = buildShapeSvgPaths(shapeDragPreview);
         const s = shapeDragPreview.settings;
         const open = isOpenShape(s.shape);
-        const strokeColor = primaryColor || '#000000';
-        const fillColor = resolveShapeFillColor(s, strokeColor, secondaryColor);
+        const rawStrokeColor = primaryColor || '#000000';
+        const rawFillColor = resolveShapeFillColor(s, rawStrokeColor, secondaryColor);
+        const strokeColor = resolveLassoPreviewColor(rawStrokeColor, isMaskMode);
+        const fillColor = resolveLassoPreviewColor(rawFillColor, isMaskMode);
         const shouldFill = !open && (s.mode === 'fill' || s.mode === 'both');
         const shouldStroke = open || s.mode === 'stroke' || s.mode === 'both';
         const dashArray = s.dashed ? `${Math.max(1, s.dashLength)} ${Math.max(1, s.dashGap)}` : undefined;
@@ -632,6 +637,7 @@ export const CanvasArtboardOverlays: React.FC<CanvasArtboardOverlaysProps> = ({
 
       {/* Clone Stamp Source Anchor & Live Sample Crosshair */}
       {tool === 'retouch' &&
+        !isMaskMode &&
         retouchSettings?.mode === 'clone-stamp' &&
         cloneSourceIndicator &&
         cloneSourceIndicator.anchor.x > -9000 && (() => {
@@ -686,6 +692,7 @@ export const CanvasArtboardOverlays: React.FC<CanvasArtboardOverlaysProps> = ({
           settings={penSettings}
           primaryColor={primaryColor}
           secondaryColor={secondaryColor}
+          isMaskMode={isMaskMode}
           onCommit={onCommitPenPath}
           onCancel={onCancelPenPath}
           onToggleClose={onToggleClosePenPath}

@@ -202,6 +202,10 @@ const COMMAND_KEYWORDS: Record<string, string[]> = {
   'layer-new-folder': ['group', 'directory'],
   'layer-solo': ['solo mode', 'isolate', 'only this layer', 'hide others'],
   'layer-styles': ['stroke', 'drop shadow', 'outer glow', 'effects', 'fx'],
+  'select-layer-pixels': ['selection from layer', 'select layer pixels', 'select mask pixels', 'new selection', 'alpha', 'opaque', 'mask'],
+  'select-layer-pixels-add': ['selection from layer', 'select layer pixels', 'select mask pixels', 'add to selection', 'union', 'alpha', 'mask'],
+  'select-layer-pixels-subtract': ['selection from layer', 'select layer pixels', 'select mask pixels', 'subtract from selection', 'remove', 'alpha', 'mask'],
+  'select-layer-pixels-intersect': ['selection from layer', 'select layer pixels', 'select mask pixels', 'intersect with selection', 'alpha', 'mask'],
 };
 
 const PANEL_KEYWORDS: Record<DockPanelId, string[]> = {

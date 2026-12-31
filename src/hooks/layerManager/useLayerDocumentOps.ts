@@ -17,13 +17,16 @@ import {
   switchNativeDocument,
   syncNativeLayers,
 } from '../../utils/nativeEngineBridge';
-import { documentStoreActions } from '../../stores';
+import { documentStoreActions, uiStoreActions, useDocumentStore } from '../../stores';
+import { t } from '../../i18n';
 import { mergedRulers } from '../../utils/layerRulers';
 import {
   computeMergeFolderLayers,
   hasLockedAncestor,
   isBackgroundLayerId,
   isLayerEffectivelyLocked,
+  isLayerMaskDisabled,
+  isMaskEditTargetActive,
 } from './layerTreeOps';
 import { LayerCanvasRegistryApi, LayerManagerContext } from './types';
 
@@ -62,16 +65,29 @@ export function useLayerDocumentOps(
     activeLayerIdRef,
     setActiveLayerId,
     setSelectedLayerIds,
+    selectedLayerIdsRef,
   } = ctx;
 
   const clearActiveLayer = useCallback(() => {
     const targetId = activeLayerIdRef.current || activeLayerId;
     const docId = activeSessionIdRef.current;
     if (!targetId || !docId) return;
-    void clearNativeLayer(docId, targetId, true).then(() => {
+    if (isLayerEffectivelyLocked(layersRef.current, targetId)) return;
+    const activeLayer = layersRef.current.find((l) => l.id === targetId);
+    const targetMask = isMaskEditTargetActive(
+      useDocumentStore.getState().activeEditTarget,
+      activeLayer,
+      selectedLayerIdsRef.current
+    );
+    if (targetMask && isLayerMaskDisabled(activeLayer)) {
+      uiStoreActions.showToast(t('Layer mask is disabled'));
+      return;
+    }
+    documentStoreActions.markDocumentDirty(docId, true);
+    void clearNativeLayer(docId, targetId, true, targetMask).then(() => {
       void requestNativeThumbnails(docId, [targetId]);
     });
-  }, [activeLayerId, activeLayerIdRef, activeSessionIdRef]);
+  }, [activeLayerId, activeLayerIdRef, activeSessionIdRef, layersRef, selectedLayerIdsRef]);
 
   const setBackgroundColor = useCallback(
     (layerId: string, hex: string) => {

@@ -36,6 +36,12 @@ impl LayerNode {
         Self { meta, grid }
     }
 
+    /// Returns true when this layer carries a mask that is currently disabled (`mask_enabled == Some(false)`).
+    #[inline]
+    pub fn is_mask_disabled(&self) -> bool {
+        self.grid.has_mask && self.meta.mask_enabled == Some(false)
+    }
+
     /// Gives an empty vector layer its stroke list. Older files and recovery logs leave the list
     /// out, which otherwise marks a layer that has only pixels and takes no strokes.
     pub(crate) fn restore_stroke_list(&mut self) {
@@ -979,7 +985,6 @@ impl Document {
             || patch.mono_threshold.is_some()
             || patch.mono_express_black.is_some()
             || patch.mono_express_white.is_some()
-            || patch.mask_enabled.is_some()
             || patch.mask_linked.is_some()
             || patch.adjustment_data.is_some()
             || patch.styles.is_some()
@@ -1141,6 +1146,7 @@ impl Document {
         }
         if let Some(v) = patch.mask_linked {
             node.meta.mask_linked = Some(v);
+            visual_changed = true;
         }
         if let Some(v) = patch.adjustment_data {
             node.meta.adjustment_data = Some(v);
@@ -1349,6 +1355,60 @@ impl Document {
         Ok(())
     }
 
+    /// Clears a layer's non-destructive 8-bit mask to uniform `0` (hide all), dropping all
+    /// sparse and off-canvas mask tiles with atomic CoW undo that restores both
+    /// `mask_default_value` and `mask_tiles`. Layer raster/vector/text/adjustment content is untouched.
+    pub fn clear_layer_mask(
+        &mut self,
+        layer_id: &str,
+        record_history: bool,
+    ) -> Result<bool, String> {
+        if self.is_layer_effectively_locked(layer_id) {
+            return Err("Target layer is locked".to_string());
+        }
+        let before_layers: Vec<LayerNodeMeta> =
+            self.layers.iter().map(|l| l.meta.clone()).collect();
+        let before_active = self.active_layer_id.clone();
+
+        let Some(node) = self.layer_mut(layer_id) else {
+            return Err(format!("Layer not found: {layer_id}"));
+        };
+        if !node.grid.has_mask {
+            return Ok(false);
+        }
+        if node.is_mask_disabled() {
+            return Err("Layer mask is disabled".to_string());
+        }
+        // Idempotent no-op if already uniformly hidden (0) with no sparse tiles
+        if node.grid.mask_default_value == 0 && node.grid.mask_tiles.is_empty() {
+            return Ok(false);
+        }
+
+        let before_grid = (layer_id.to_string(), node.grid.clone_cow());
+        node.grid.mask_default_value = 0;
+        node.grid.mask_tiles.clear();
+        node.grid.bump_mask_version();
+        node.grid.bump_version();
+        node.meta.mask_version = Some(node.grid.mask_version);
+        let after_grid = (layer_id.to_string(), node.grid.clone_cow());
+        self.dirty_for_render = true;
+
+        if record_history {
+            self.record_tree_history(
+                "mask",
+                "Clear Layer Mask",
+                Some(layer_id.to_string()),
+                before_layers,
+                before_active,
+                vec![before_grid],
+                vec![after_grid],
+                Vec::new(),
+                None,
+            );
+        }
+        Ok(true)
+    }
+
     /// Quickly fills the document's Background layer with a solid color (or transparent),
     /// even while the Background layer remains locked, recording atomic CoW undo history
     /// and refreshing the layer's thumbnail immediately.
@@ -1512,6 +1572,15 @@ impl Document {
     }
 
     /// Removes (or permanently applies) a layer's non-destructive 8-bit mask.
+    ///
+    /// When `apply_to_raster` is true:
+    /// - Only `LayerType::Raster` layers are accepted.
+    /// - Respects the mask's visual state: if `mask_enabled == Some(false)`, the canvas shows
+    ///   the unmasked layer, so raster and impasto tiles are left untouched while the mask is removed.
+    /// - Otherwise, iterates sparsely over all populated raster and impasto tiles (including
+    ///   off-canvas tiles) without full-canvas allocations, modulates pixel alpha and impasto
+    ///   height by mask opacity, prunes empty tiles, and updates `background_color` to
+    ///   `"transparent"` on background layers when transparency is introduced.
     pub fn remove_layer_mask(
         &mut self,
         layer_id: &str,
@@ -1522,7 +1591,6 @@ impl Document {
         let before_layers: Vec<LayerNodeMeta> =
             self.layers.iter().map(|l| l.meta.clone()).collect();
         let before_active = self.active_layer_id.clone();
-        let dims = self.dimensions;
 
         if self.is_layer_effectively_locked(layer_id) {
             return Err("Target layer is locked".to_string());
@@ -1530,28 +1598,149 @@ impl Document {
         let Some(node) = self.layer_mut(layer_id) else {
             return Err(format!("Layer not found: {layer_id}"));
         };
+        if apply_to_raster && node.meta.layer_type != LayerType::Raster {
+            return Err("Layer mask can only be applied to raster layers".to_string());
+        }
         let before_grid = (layer_id.to_string(), node.grid.clone_cow());
 
-        if apply_to_raster && node.grid.has_mask {
-            let mut rgba = node.grid.read_rgba8_rect(
-                RectI32::new(0, 0, dims.width, dims.height),
-                false,
-                scratch,
-            )?;
-            let mask = node.grid.read_mask8_rect(
-                RectI32::new(0, 0, dims.width, dims.height),
-                scratch,
-            )?;
-            for (px, &m) in rgba.chunks_exact_mut(4).zip(mask.iter()) {
-                px[3] = ((u32::from(px[3]) * u32::from(m) + 127) / 255) as u8;
-            }
+        let mask_is_active = node.grid.has_mask && node.meta.mask_enabled.unwrap_or(true);
+        if apply_to_raster && mask_is_active {
             let thresh = node.meta.mono_threshold.unwrap_or(128);
-            node.grid.write_rgba8_rect(
-                &rgba,
-                RectI32::new(0, 0, dims.width, dims.height),
-                thresh,
-                scratch,
-            )?;
+            let default_mask = node.grid.mask_default_value;
+            let mut introduced_transparency = false;
+
+            // 1. Sparse raster tiles (covers both in-canvas and off-canvas tiles)
+            let raster_coords: Vec<TileCoord> = node.grid.tiles.keys().copied().collect();
+            for coord in raster_coords {
+                match node.grid.mask_tiles.get(&coord).cloned() {
+                    None if default_mask == 255 => {
+                        // Tile is uniformly 100% revealed: keep Arc untouched.
+                    }
+                    None if default_mask == 0 => {
+                        node.grid.remove_tile(coord);
+                        introduced_transparency = true;
+                    }
+                    None => {
+                        if let Some(mut rgba8) =
+                            compositor_cpu::read_layer_tile_rgba8(node, coord, scratch)?
+                        {
+                            for px in rgba8.chunks_exact_mut(4) {
+                                let old_a = px[3];
+                                if old_a == 0 {
+                                    continue;
+                                }
+                                let new_a = ((u32::from(old_a) * u32::from(default_mask) + 127)
+                                    / 255) as u8;
+                                if new_a < old_a {
+                                    introduced_transparency = true;
+                                }
+                                if new_a == 0 {
+                                    px.fill(0);
+                                } else {
+                                    px[3] = new_a;
+                                }
+                            }
+                            Self::write_rgba8_tile_to_grid(&mut node.grid, coord, rgba8, thresh);
+                        }
+                    }
+                    Some(mask_arc) => {
+                        let mask8 = mask_arc.to_format_raw(
+                            TileFormat::Grayscale8Bit,
+                            128,
+                            false,
+                            scratch,
+                        )?;
+                        if let Some(mut rgba8) =
+                            compositor_cpu::read_layer_tile_rgba8(node, coord, scratch)?
+                        {
+                            for (px, &m) in rgba8.chunks_exact_mut(4).zip(mask8.iter()) {
+                                let old_a = px[3];
+                                if old_a == 0 || m == 255 {
+                                    continue;
+                                }
+                                let new_a =
+                                    ((u32::from(old_a) * u32::from(m) + 127) / 255) as u8;
+                                if new_a < old_a {
+                                    introduced_transparency = true;
+                                }
+                                if new_a == 0 {
+                                    px.fill(0);
+                                } else {
+                                    px[3] = new_a;
+                                }
+                            }
+                            Self::write_rgba8_tile_to_grid(&mut node.grid, coord, rgba8, thresh);
+                        }
+                    }
+                }
+            }
+
+            // 2. Sparse impasto heightfield tiles (modulate height by mask opacity & prune zeros)
+            let impasto_coords: Vec<TileCoord> = node.grid.impasto_tiles.keys().copied().collect();
+            for coord in impasto_coords {
+                match node.grid.mask_tiles.get(&coord).cloned() {
+                    None if default_mask == 255 => {}
+                    None if default_mask == 0 => {
+                        node.grid.remove_impasto_tile(coord);
+                    }
+                    None => {
+                        if let Some(mut r16f) =
+                            compositor_cpu::read_layer_impasto_tile_r16f(node, coord, scratch)?
+                        {
+                            let factor = f32::from(default_mask) / 255.0;
+                            for chunk in r16f.chunks_exact_mut(2) {
+                                let h = half::f16::from_le_bytes([chunk[0], chunk[1]]).to_f32();
+                                if h == 0.0 || !h.is_finite() {
+                                    continue;
+                                }
+                                let out = half::f16::from_f32(h * factor).to_le_bytes();
+                                chunk[0] = out[0];
+                                chunk[1] = out[1];
+                            }
+                            Self::write_impasto_tile_to_grid(&mut node.grid, coord, r16f);
+                        }
+                    }
+                    Some(mask_arc) => {
+                        let mask8 = mask_arc.to_format_raw(
+                            TileFormat::Grayscale8Bit,
+                            128,
+                            false,
+                            scratch,
+                        )?;
+                        if let Some(mut r16f) =
+                            compositor_cpu::read_layer_impasto_tile_r16f(node, coord, scratch)?
+                        {
+                            for (chunk, &m) in r16f.chunks_exact_mut(2).zip(mask8.iter()) {
+                                if m == 255 {
+                                    continue;
+                                }
+                                if m == 0 {
+                                    chunk[0] = 0;
+                                    chunk[1] = 0;
+                                    continue;
+                                }
+                                let h = half::f16::from_le_bytes([chunk[0], chunk[1]]).to_f32();
+                                if h == 0.0 || !h.is_finite() {
+                                    continue;
+                                }
+                                let out =
+                                    half::f16::from_f32(h * (f32::from(m) / 255.0)).to_le_bytes();
+                                chunk[0] = out[0];
+                                chunk[1] = out[1];
+                            }
+                            Self::write_impasto_tile_to_grid(&mut node.grid, coord, r16f);
+                        }
+                    }
+                }
+            }
+
+            // 3. Keep background layer metadata aligned if transparency was introduced
+            if introduced_transparency
+                && Self::is_background_layer_id(layer_id)
+                && node.meta.background_color.as_deref() != Some("transparent")
+            {
+                node.meta.background_color = Some("transparent".to_string());
+            }
         }
 
         node.grid.remove_mask();
@@ -1559,6 +1748,7 @@ impl Document {
         node.meta.mask_enabled = None;
         node.meta.mask_linked = None;
         node.meta.mask_thumbnail_url = None;
+        node.meta.mask_version = None;
         let after_grid = (layer_id.to_string(), node.grid.clone_cow());
         let updated = node.meta.clone();
         self.dirty_for_render = true;
@@ -2182,6 +2372,10 @@ impl Document {
         new_meta.has_mask = folder_meta.has_mask;
         new_meta.mask_enabled = folder_meta.mask_enabled;
         new_meta.mask_linked = folder_meta.mask_linked;
+        if self.layers[folder_idx].grid.has_mask {
+            new_meta.mask_version = Some(new_grid.mask_version);
+            new_meta.mask_thumbnail_url = folder_meta.mask_thumbnail_url.clone();
+        }
         if !new_grid.impasto_tiles.is_empty() {
             new_meta.impasto_light = merged_impasto_light;
         }
@@ -3597,5 +3791,38 @@ mod settle_for_saving_tests {
         }
         // Reading the tile and writing it back can both fail
         assert!((2..100).contains(&failed), "{failed}");
+    }
+
+    #[test]
+    fn merge_folder_preserves_mask_version_and_thumbnail_url() {
+        let dims = CanvasDimensions { width: 64, height: 64, dpi: 72 };
+        let mut doc = Document::new_blank("d-merge", "Merge", dims, CanvasColorMode::Color, "#ffffff", 60.0, 10);
+        let mut folder_meta = LayerNodeMeta::new_folder("folder-1", "Group");
+        folder_meta.has_mask = true;
+        folder_meta.mask_enabled = Some(true);
+        folder_meta.mask_linked = Some(false);
+        folder_meta.mask_thumbnail_url = Some("data:image/png;base64,AAAA".to_string());
+        let mut folder_grid = SparseLayerGrid::new(TileFormat::Color32Bit);
+        folder_grid.init_mask(255);
+        folder_grid
+            .write_mask8_rect(&vec![0u8; 16], RectI32::new(0, 0, 4, 4), None)
+            .unwrap();
+        let expected_ver = folder_grid.mask_version;
+
+        let mut child_meta = LayerNodeMeta::new_raster("child-1", "Child");
+        child_meta.parent_id = Some("folder-1".to_string());
+        let mut child_grid = SparseLayerGrid::new(TileFormat::Color32Bit);
+        child_grid
+            .write_rgba8_rect(&[255, 0, 0, 255].repeat(16), RectI32::new(0, 0, 4, 4), 128, None)
+            .unwrap();
+
+        doc.layers.insert(0, LayerNode { meta: child_meta, grid: child_grid });
+        doc.layers.insert(0, LayerNode { meta: folder_meta, grid: folder_grid });
+
+        let merged = doc.merge_folder("folder-1", "merged-1", None).unwrap();
+        assert!(merged.has_mask);
+        assert_eq!(merged.mask_linked, Some(false));
+        assert_eq!(merged.mask_version, Some(expected_ver));
+        assert_eq!(merged.mask_thumbnail_url.as_deref(), Some("data:image/png;base64,AAAA"));
     }
 }

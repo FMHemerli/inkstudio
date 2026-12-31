@@ -20,6 +20,7 @@ import {
   SelectionCombineCursorMode,
   extractCoalescedEvents,
   getCursorStyle,
+  isToolDisabledOnActiveTarget,
 } from './canvasArea/types';
 import { useCanvasEffects } from './canvasArea/useCanvasEffects';
 import { useCompositorViewport } from './canvasArea/useCompositorViewport';
@@ -98,13 +99,14 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
     ? layers.find((l) => l.id === activeLayerId)
     : undefined;
   const autoCreateCels = useUiStore((s) => s.appSettings.autoCreateAnimationCels);
+  const isMaskMode = activeEditTarget === 'mask' && Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas);
   // An empty track has its folder selected. The engine makes the cel and draws the same stroke on it
   const drawsOnNewCel =
+    !isMaskMode &&
     autoCreateCels &&
     activeLayer?.type === 'folder' &&
     !isLayerEffectivelyLocked(layers, activeLayer.id) &&
     getFrameForNewCel(animationTimeline, layers, activeLayer.id) !== null;
-  const isMaskMode = activeEditTarget === 'mask' && Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas);
 
   // Dynamic cursor dimensions according to brush tip shape, aspect ratio, and thickness
   const liveCamera = navigation
@@ -196,6 +198,12 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
     flipY: liveFlipY,
   });
 
+  const isToolDisabled = isToolDisabledOnActiveTarget({
+    tool: effectiveTool,
+    activeLayer,
+    isMaskMode,
+  });
+
   const {
     tipOutline,
     isCustomTip,
@@ -242,6 +250,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
     resizeOriginRef,
     resizeStartSettingsRef,
     nativeCanvasActive: nativeActive,
+    isToolDisabled,
   });
 
   useCompositorViewport({
@@ -324,7 +333,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
         return;
       }
       if (!animationTimeline) return;
-      if (animationTimeline.symbols?.some((s) => s.layerId === activeLayerId)) {
+      if (!isMaskMode && animationTimeline.symbols?.some((s) => s.layerId === activeLayerId)) {
         uiStoreActions.showToast(t('Choose or add a drawing of the symbol to draw here'));
       } else if (
         !useUiStore.getState().appSettings.autoCreateAnimationCels &&
@@ -352,6 +361,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
     isPanning,
     isSpaceDown,
     isResizeCanvasOpen,
+    isToolDisabled,
     tool: effectiveTool,
     fillMethod: fillSettings?.method,
     selectionCombineMode,
@@ -498,6 +508,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
         liveRotation={liveRotation}
         liveFlipX={liveFlipX}
         liveFlipY={liveFlipY}
+        isMaskMode={isMaskMode}
       />
 
       {/* SVG 1-bit Discrete Binary Threshold Filter for Manga WYSIWYG */}

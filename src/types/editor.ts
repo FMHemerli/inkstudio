@@ -1925,6 +1925,8 @@ export interface MenuItem {
   id: string;
   label: string;
   shortcut?: string;
+  /** Display-only hint (e.g. mouse modifier like Ctrl+Click) shown when no keyboard shortcut is bound. */
+  shortcutHint?: string;
   icon?: ReactNode;
   href?: string;
   disabled?: boolean;

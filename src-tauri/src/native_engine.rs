@@ -3140,6 +3140,7 @@ mod win_host {
     pub fn liquify_begin(
         multi_layer: bool,
         layer_ids: Option<Vec<String>>,
+        target_mask: bool,
     ) -> Result<Vec<String>, String> {
         let rx = {
             let guard = RUNTIME
@@ -3152,6 +3153,7 @@ mod win_host {
             rt.engine.send_command(EngineCommand::LiquifyBegin {
                 multi_layer,
                 layer_ids,
+                target_mask,
                 reply: tx,
             });
             rx
@@ -3206,6 +3208,7 @@ mod win_host {
         mode: TransformMode,
         layer_ids: Option<Vec<String>>,
         ignore_selection: bool,
+        target_mask: bool,
     ) -> Result<TransformSessionSnapshot, String> {
         let rx = {
             let guard = RUNTIME
@@ -3219,6 +3222,7 @@ mod win_host {
                 mode,
                 layer_ids,
                 ignore_selection,
+                target_mask,
                 reply: tx,
             });
             rx
@@ -3305,6 +3309,18 @@ mod win_host {
                     rgba,
                     opacity,
                     replaced_layer_id,
+                });
+            }
+        }
+    }
+
+    pub fn set_tool_preview_mask8(rect: RectI32, mask8: Vec<u8>, layer_id: String) {
+        if let Ok(guard) = RUNTIME.lock() {
+            if let Some(rt) = guard.as_ref() {
+                rt.engine.send_command(EngineCommand::SetToolPreviewMask8 {
+                    rect,
+                    mask8,
+                    layer_id,
                 });
             }
         }
@@ -3524,6 +3540,7 @@ mod win_host {
     pub fn liquify_begin(
         _multi_layer: bool,
         _layer_ids: Option<Vec<String>>,
+        _target_mask: bool,
     ) -> Result<Vec<String>, String> {
         Err("Native DX12 engine is not supported on this OS".to_string())
     }
@@ -3538,6 +3555,7 @@ mod win_host {
         _mode: TransformMode,
         _layer_ids: Option<Vec<String>>,
         _ignore_selection: bool,
+        _target_mask: bool,
     ) -> Result<TransformSessionSnapshot, String> {
         Err("Native DX12 engine is not supported on this OS".to_string())
     }
@@ -3562,6 +3580,7 @@ mod win_host {
         _replaced_layer_id: Option<String>,
     ) {
     }
+    pub fn set_tool_preview_mask8(_rect: RectI32, _mask8: Vec<u8>, _layer_id: String) {}
     pub fn clear_tool_preview() {}
     pub fn remote_stroke_start(_params: RemoteStrokeStartParams) {}
     pub fn remote_stroke_chunk(
@@ -3595,7 +3614,7 @@ pub use win_host::{
     set_collab_points_enabled, set_cursor, set_cursor_pro_options, set_cursor_shape,
     set_display_config, set_document, set_full_brush, set_mask_mode, set_occluded_rects,
     quick_shape_apply, set_policy, set_pressure_curve, set_quick_shape_enabled, set_rulers, set_stabilizer_mode, set_symmetry_ruler,
-    set_tool_preview_rgba8, set_viewport, set_vram_budget, shutdown, sync_active_document,
+    set_tool_preview_mask8, set_tool_preview_rgba8, set_viewport, set_vram_budget, shutdown, sync_active_document,
     set_vector_eraser_mode, vector_edit, transform_begin, transform_cancel, transform_commit, transform_switch_mode, transform_update,
     upload_brush_texture,
 };
@@ -3624,7 +3643,7 @@ pub use macos_host::{
     set_collab_points_enabled, set_cursor, set_cursor_pro_options, set_cursor_shape,
     set_display_config, set_document, set_full_brush, set_mask_mode, set_occluded_rects,
     quick_shape_apply, set_policy, set_pressure_curve, set_quick_shape_enabled, set_rulers, set_stabilizer_mode, set_symmetry_ruler,
-    set_tool_preview_rgba8, set_viewport, set_vram_budget, shutdown, sync_active_document,
+    set_tool_preview_mask8, set_tool_preview_rgba8, set_viewport, set_vram_budget, shutdown, sync_active_document,
     set_vector_eraser_mode, vector_edit, transform_begin, transform_cancel, transform_commit, transform_switch_mode, transform_update,
     upload_brush_texture,
 };
@@ -3660,7 +3679,7 @@ pub use linux_host::{
     set_collab_points_enabled, set_cursor, set_cursor_pro_options, set_cursor_shape,
     set_display_config, set_document, set_full_brush, set_mask_mode, set_occluded_rects,
     quick_shape_apply, set_policy, set_pressure_curve, set_quick_shape_enabled, set_rulers, set_stabilizer_mode, set_symmetry_ruler,
-    set_tool_preview_rgba8, set_viewport, set_vram_budget, shutdown, sync_active_document,
+    set_tool_preview_mask8, set_tool_preview_rgba8, set_viewport, set_vram_budget, shutdown, sync_active_document,
     set_vector_eraser_mode, vector_edit, transform_begin, transform_cancel, transform_commit, transform_switch_mode, transform_update,
     upload_brush_texture,
 };

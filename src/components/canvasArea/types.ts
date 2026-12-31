@@ -23,6 +23,7 @@ import {
 } from '../../types/editor';
 import type { CloneSourceIndicator } from '../../hooks/drawing/useRetouchTool';
 import type { GradientMeshMarqueeRect } from '../../hooks/drawing/useGradientTool';
+import { isLayerMaskDisabled } from '../../hooks/layerManager/layerTreeOps';
 import type { FillAreaPreview } from '../../hooks/drawing/easyFillPreview';
 import type { LassoFillPreview } from '../../hooks/drawing/useShapeAndFillTools';
 import type { QuickShapePreviewState } from '../../utils/quickShapeEngine';
@@ -465,11 +466,47 @@ export interface CursorStyleParams {
   isPanning: boolean;
   isSpaceDown: boolean;
   isResizeCanvasOpen?: boolean;
+  isToolDisabled?: boolean;
   tool: ToolType;
   fillMethod?: FillMethod;
   selectionCombineMode?: SelectionCombineCursorMode;
   activeLayerLocked?: boolean;
   liquifyTarget?: 'current' | 'selected' | 'visible';
+}
+
+/**
+ * Returns true when the active drawing tool cannot operate on the current edit target:
+ * - Retouch and Easy Fill are unconditionally blocked on any Layer Mask.
+ * - Brush, Decoration, Eraser, Liquify, Fill (all methods), Gradient, Shape, Bézier Pen,
+ *   and Move are blocked on a disabled Layer Mask.
+ */
+export function isToolDisabledOnActiveTarget(params: {
+  tool: ToolType;
+  activeLayer?: LayerItem | null;
+  isMaskMode: boolean;
+}): boolean {
+  const { tool, activeLayer, isMaskMode } = params;
+  if (isMaskMode) {
+    if (tool === 'retouch' || tool === 'easy-fill') {
+      return true;
+    }
+    if (isLayerMaskDisabled(activeLayer)) {
+      if (
+        tool === 'brush' ||
+        tool === 'decoration' ||
+        tool === 'eraser' ||
+        tool === 'liquify' ||
+        tool === 'fill' ||
+        tool === 'gradient' ||
+        tool === 'shape' ||
+        tool === 'pen' ||
+        tool === 'move'
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 export function extractCoalescedEvents(e: React.PointerEvent<HTMLElement>): PointerEvent[] {
@@ -599,6 +636,7 @@ export function getCursorStyle({
   isPanning,
   isSpaceDown,
   isResizeCanvasOpen = false,
+  isToolDisabled = false,
   tool,
   fillMethod,
   selectionCombineMode = 'replace',
@@ -625,6 +663,9 @@ export function getCursorStyle({
   }
   if (tool === 'pipette' || heldModifierAction === 'eyedropper') {
     return { cursor: PIPETTE_CURSOR_CSS };
+  }
+  if (isToolDisabled) {
+    return { cursor: 'not-allowed' };
   }
   if (
     isOverCanvas &&

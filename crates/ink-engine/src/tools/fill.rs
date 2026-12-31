@@ -53,6 +53,8 @@ pub struct FloodFillParams {
     pub refer_mode: FillReferMode,
     #[serde(default)]
     pub layer_id: Option<LayerId>,
+    #[serde(default)]
+    pub target_mask: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -66,6 +68,8 @@ pub struct LassoFillParams {
     pub anti_alias: bool,
     #[serde(default)]
     pub layer_id: Option<LayerId>,
+    #[serde(default)]
+    pub target_mask: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -89,6 +93,8 @@ pub struct EncloseFillParams {
     pub enclose_target: EncloseTarget,
     #[serde(default)]
     pub layer_id: Option<LayerId>,
+    #[serde(default)]
+    pub target_mask: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -111,6 +117,8 @@ pub struct PaintUnfilledParams {
     pub refer_mode: FillReferMode,
     #[serde(default)]
     pub layer_id: Option<LayerId>,
+    #[serde(default)]
+    pub target_mask: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -174,6 +182,32 @@ pub(super) fn resolve_target_layer_id(doc: &Document, explicit: Option<&str>) ->
         return Err("Target layer is locked".to_string());
     }
     Ok(lid)
+}
+
+/// Resolves a target layer for a Layer Mask fill operation (allows any layer type that carries
+/// a mask — including folders, adjustment, vector, text, and frame folders — while still
+/// enforcing effective lock checks).
+pub(crate) fn resolve_mask_target_layer_id(
+    doc: &Document,
+    explicit: Option<&str>,
+) -> Result<Option<LayerId>, String> {
+    let lid = explicit
+        .map(str::to_string)
+        .or_else(|| doc.active_layer_id.clone())
+        .ok_or_else(|| "No active layer for fill".to_string())?;
+    let Some(layer) = doc.layer(&lid) else {
+        return Err(format!("Layer not found: {lid}"));
+    };
+    if doc.is_layer_effectively_locked(&lid) {
+        return Err("Target layer is locked".to_string());
+    }
+    if !layer.grid.has_mask {
+        return Ok(None);
+    }
+    if layer.is_mask_disabled() {
+        return Err("Layer mask is disabled".to_string());
+    }
+    Ok(Some(lid))
 }
 
 /// Layer subset selector for full-fidelity CPU document rect compositing
@@ -513,6 +547,28 @@ pub(super) fn build_reference_rgba(
     rect: RectI32,
     scratch: Option<&dyn ScratchBackend>,
 ) -> Result<Vec<u8>, String> {
+    build_reference_rgba_for_target(doc, target_layer_id, refer_mode, false, rect, scratch)
+}
+
+pub(super) fn build_reference_rgba_for_target(
+    doc: &Document,
+    target_layer_id: &str,
+    refer_mode: FillReferMode,
+    target_mask: bool,
+    rect: RectI32,
+    scratch: Option<&dyn ScratchBackend>,
+) -> Result<Vec<u8>, String> {
+    if target_mask && refer_mode == FillReferMode::ReferActive {
+        let layer = doc
+            .layer(target_layer_id)
+            .ok_or_else(|| format!("Layer not found: {target_layer_id}"))?;
+        let mask = layer.grid.read_mask8_rect(rect, scratch)?;
+        let mut out = Vec::with_capacity(mask.len() * 4);
+        for m in mask {
+            out.extend_from_slice(&[m, m, m, 255]);
+        }
+        return Ok(out);
+    }
     match refer_mode {
         FillReferMode::ReferActive => {
             let layer = doc
@@ -1123,6 +1179,195 @@ pub(super) fn commit_fill_coverage_mask(
     })
 }
 
+/// Commits an alpha coverage buffer (`0..=255`) inside `work_rect` onto `layer_id`'s Layer Mask,
+/// honoring active `SparseSelectionMask`, `opacity`, luminance/erase mapping (`0` = hide,
+/// `255` = reveal), ignoring raster `alphaLocked`, and recording an atomic CoW Undo step.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn commit_fill_coverage_to_mask(
+    doc: &mut Document,
+    layer_id: &str,
+    work_rect: RectI32,
+    coverage: &[u8],
+    fill_rgba: [u8; 4],
+    opacity: f32,
+    action_type: &str,
+    label: &str,
+    scratch: Option<&dyn ScratchBackend>,
+) -> Result<FillOutcome, String> {
+    let w = work_rect.width as usize;
+    let h = work_rect.height as usize;
+    let is_erase = fill_rgba[3] == 0;
+    let op = if is_erase {
+        let clamped = opacity.clamp(0.0, 1.0);
+        if clamped <= 0.0005 {
+            1.0
+        } else {
+            clamped
+        }
+    } else {
+        (opacity.clamp(0.0, 1.0) * (fill_rgba[3] as f32 / 255.0)).clamp(0.0, 1.0)
+    };
+    if op <= 0.0005 || w == 0 || h == 0 {
+        return Ok(FillOutcome {
+            modified: false,
+            layer_id: layer_id.to_string(),
+            dirty_rect: RectI32::empty(),
+            filled_pixels: 0,
+        });
+    }
+
+    if doc.is_layer_effectively_locked(layer_id) {
+        return Err("Target layer is locked".to_string());
+    }
+    {
+        let l = doc
+            .layer(layer_id)
+            .ok_or_else(|| format!("Layer not found: {layer_id}"))?;
+        if !l.grid.has_mask {
+            return Ok(FillOutcome {
+                modified: false,
+                layer_id: layer_id.to_string(),
+                dirty_rect: RectI32::empty(),
+                filled_pixels: 0,
+            });
+        }
+    }
+
+    // Read selection mask clipped to `work_rect` if active
+    let sel_buf: Option<Vec<u8>> = doc
+        .selection
+        .as_ref()
+        .filter(|s| !s.is_empty())
+        .map(|s| s.read_rect(work_rect));
+
+    // Compute tight dirty bounding box of non-zero coverage pixels
+    let mut min_x = w;
+    let mut min_y = h;
+    let mut max_x = 0usize;
+    let mut max_y = 0usize;
+    let mut filled_pixels = 0u64;
+
+    for y in 0..h {
+        let row_off = y * w;
+        for x in 0..w {
+            let mut cov = coverage[row_off + x];
+            if let Some(ref sb) = sel_buf {
+                cov = ((u32::from(cov) * u32::from(sb[row_off + x]) + 127) / 255) as u8;
+            }
+            if cov > 0 {
+                min_x = min_x.min(x);
+                min_y = min_y.min(y);
+                max_x = max_x.max(x);
+                max_y = max_y.max(y);
+                filled_pixels += 1;
+            }
+        }
+    }
+
+    if filled_pixels == 0 {
+        return Ok(FillOutcome {
+            modified: false,
+            layer_id: layer_id.to_string(),
+            dirty_rect: RectI32::empty(),
+            filled_pixels: 0,
+        });
+    }
+
+    let tight_rect = RectI32::new(
+        work_rect.x + min_x as i32,
+        work_rect.y + min_y as i32,
+        (max_x - min_x + 1) as u32,
+        (max_y - min_y + 1) as u32,
+    );
+
+    // Mask value: erase/transparent ink -> 0 (hide); normal color -> Rec.601 luminance
+    // (matches brush mask strokes and `native_selection_fill_color`).
+    let target_value: u8 = if is_erase {
+        0
+    } else {
+        let mut v = [0u8; 1];
+        crate::tiles::pack_rgba8_to_mask8(&[fill_rgba[0], fill_rgba[1], fill_rgba[2], 255], &mut v);
+        v[0]
+    };
+
+    let tw = tight_rect.width as usize;
+    let mut dst_mask = {
+        let l = doc
+            .layer(layer_id)
+            .ok_or_else(|| format!("Layer not found: {layer_id}"))?;
+        l.grid.read_mask8_rect(tight_rect, scratch)?
+    };
+
+    let any_changed = std::sync::atomic::AtomicBool::new(false);
+    dst_mask
+        .par_chunks_mut(tw)
+        .enumerate()
+        .for_each(|(ty, row)| {
+            let wy = min_y + ty;
+            let row_off = wy * w;
+            let mut row_changed = false;
+            for tx in 0..tw {
+                let wx = min_x + tx;
+                let mut cov = coverage[row_off + wx];
+                if let Some(ref sb) = sel_buf {
+                    cov = ((u32::from(cov) * u32::from(sb[row_off + wx]) + 127) / 255) as u8;
+                }
+                if cov == 0 {
+                    continue;
+                }
+                let a = (f32::from(cov) / 255.0) * op;
+                let prev = row[tx];
+                let next = (f32::from(prev) * (1.0 - a) + f32::from(target_value) * a)
+                    .round()
+                    .clamp(0.0, 255.0) as u8;
+                if next != prev {
+                    row[tx] = next;
+                    row_changed = true;
+                }
+            }
+            if row_changed {
+                any_changed.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        });
+
+    if !any_changed.load(std::sync::atomic::Ordering::Relaxed) {
+        return Ok(FillOutcome {
+            modified: false,
+            layer_id: layer_id.to_string(),
+            dirty_rect: RectI32::empty(),
+            filled_pixels: 0,
+        });
+    }
+
+    let deltas = {
+        let l = doc
+            .layer_mut(layer_id)
+            .ok_or_else(|| format!("Layer not found: {layer_id}"))?;
+        let before = l.grid.snapshot_all_cow(TileKind::Mask);
+        l.grid.write_mask8_rect(&dst_mask, tight_rect, scratch)?;
+        l.meta.mask_version = Some(l.grid.mask_version);
+        l.grid.diff_from_full_snapshot(layer_id, TileKind::Mask, &before)
+    };
+
+    if deltas.is_empty() {
+        return Ok(FillOutcome {
+            modified: false,
+            layer_id: layer_id.to_string(),
+            dirty_rect: RectI32::empty(),
+            filled_pixels: 0,
+        });
+    }
+
+    doc.record_stroke_deltas(layer_id, action_type, label, deltas, None, None);
+
+    Ok(FillOutcome {
+        modified: true,
+        layer_id: layer_id.to_string(),
+        dirty_rect: tight_rect,
+        filled_pixels,
+    })
+}
+
 /// Smooth tolerance-graded & geometry-aware anti-aliased edge pass for binary fill masks
 /// (`0/1` -> `0..=255`). Smooths straight, curved, and gentle diagonal boundaries while
 /// strictly respecting original `barrier` walls (never leaking across `close_gap` bridges!).
@@ -1213,7 +1458,25 @@ pub fn flood_fill_document(
         });
     }
 
-    let layer_id = resolve_target_layer_id(doc, params.layer_id.as_deref())?;
+    let layer_id = if params.target_mask {
+        match resolve_mask_target_layer_id(doc, params.layer_id.as_deref())? {
+            Some(id) => id,
+            None => {
+                return Ok(FillOutcome {
+                    modified: false,
+                    layer_id: params
+                        .layer_id
+                        .clone()
+                        .or_else(|| doc.active_layer_id.clone())
+                        .unwrap_or_default(),
+                    dirty_rect: RectI32::empty(),
+                    filled_pixels: 0,
+                });
+            }
+        }
+    } else {
+        resolve_target_layer_id(doc, params.layer_id.as_deref())?
+    };
     let fill_rgba = parse_hex_rgba8(&params.color).unwrap_or([0, 0, 0, 255]);
     let full_rect = RectI32::new(0, 0, doc.dimensions.width, doc.dimensions.height);
 
@@ -1229,7 +1492,14 @@ pub fn flood_fill_document(
         }
     }
 
-    let ref_rgba = build_reference_rgba(doc, &layer_id, params.refer_mode, full_rect, scratch)?;
+    let ref_rgba = build_reference_rgba_for_target(
+        doc,
+        &layer_id,
+        params.refer_mode,
+        params.target_mask,
+        full_rect,
+        scratch,
+    )?;
     let sx = params.x as usize;
     let sy = params.y as usize;
     let seed_off = (sy * w + sx) * 4;
@@ -1450,6 +1720,19 @@ pub fn flood_fill_document(
         h,
         params.anti_alias,
     );
+    if params.target_mask {
+        return commit_fill_coverage_to_mask(
+            doc,
+            &layer_id,
+            full_rect,
+            &coverage,
+            fill_rgba,
+            params.opacity,
+            "mask",
+            "Flood Fill Mask",
+            scratch,
+        );
+    }
     commit_fill_coverage_mask(
         doc,
         &layer_id,
@@ -1553,7 +1836,25 @@ pub fn lasso_fill_document(
             filled_pixels: 0,
         });
     }
-    let layer_id = resolve_target_layer_id(doc, params.layer_id.as_deref())?;
+    let layer_id = if params.target_mask {
+        match resolve_mask_target_layer_id(doc, params.layer_id.as_deref())? {
+            Some(id) => id,
+            None => {
+                return Ok(FillOutcome {
+                    modified: false,
+                    layer_id: params
+                        .layer_id
+                        .clone()
+                        .or_else(|| doc.active_layer_id.clone())
+                        .unwrap_or_default(),
+                    dirty_rect: RectI32::empty(),
+                    filled_pixels: 0,
+                });
+            }
+        }
+    } else {
+        resolve_target_layer_id(doc, params.layer_id.as_deref())?
+    };
     let fill_rgba = parse_hex_rgba8(&params.color).unwrap_or([0, 0, 0, 255]);
 
     let mut min_x = f32::INFINITY;
@@ -1584,6 +1885,24 @@ pub fn lasso_fill_document(
     }
 
     let coverage = rasterize_polygon_coverage(&params.points, work_rect, params.anti_alias);
+    if params.target_mask {
+        let label = if fill_rgba[3] == 0 {
+            "Lasso Erase Mask"
+        } else {
+            "Lasso Fill Mask"
+        };
+        return commit_fill_coverage_to_mask(
+            doc,
+            &layer_id,
+            work_rect,
+            &coverage,
+            fill_rgba,
+            params.opacity,
+            "mask",
+            label,
+            scratch,
+        );
+    }
     let label = if fill_rgba[3] == 0 {
         "Lasso Erase"
     } else {
@@ -1889,7 +2208,25 @@ pub fn enclose_and_fill_document(
         });
     }
 
-    let layer_id = resolve_target_layer_id(doc, params.layer_id.as_deref())?;
+    let layer_id = if params.target_mask {
+        match resolve_mask_target_layer_id(doc, params.layer_id.as_deref())? {
+            Some(id) => id,
+            None => {
+                return Ok(FillOutcome {
+                    modified: false,
+                    layer_id: params
+                        .layer_id
+                        .clone()
+                        .or_else(|| doc.active_layer_id.clone())
+                        .unwrap_or_default(),
+                    dirty_rect: RectI32::empty(),
+                    filled_pixels: 0,
+                });
+            }
+        }
+    } else {
+        resolve_target_layer_id(doc, params.layer_id.as_deref())?
+    };
     let fill_rgba = parse_hex_rgba8(&params.color).unwrap_or([0, 0, 0, 255]);
     let pad = (params.close_gap.min(40) as i32) + params.area_scale.abs().min(20) + 8;
 
@@ -1923,7 +2260,14 @@ pub fn enclose_and_fill_document(
     let w = work_rect.width as usize;
     let h = work_rect.height as usize;
     let poly_cov = rasterize_polygon_coverage(&params.points, work_rect, false);
-    let ref_rgba = build_reference_rgba(doc, &layer_id, params.refer_mode, work_rect, scratch)?;
+    let ref_rgba = build_reference_rgba_for_target(
+        doc,
+        &layer_id,
+        params.refer_mode,
+        params.target_mask,
+        work_rect,
+        scratch,
+    )?;
     let (barrier, edge_softness, mut ink) = extract_lineart_barrier_with_softness(
         doc,
         params.refer_mode,
@@ -1934,11 +2278,15 @@ pub fn enclose_and_fill_document(
         params.anti_alias,
         scratch,
     );
-    keep_covered_rims(
-        &mut ink,
-        &ref_rgba,
-        &colors_under_fill(doc, &layer_id, work_rect, scratch)?,
-    );
+    if !params.target_mask {
+        keep_covered_rims(
+            &mut ink,
+            &ref_rgba,
+            &colors_under_fill(doc, &layer_id, work_rect, scratch)?,
+        );
+    } else if params.refer_mode == FillReferMode::ReferActive {
+        keep_covered_rims(&mut ink, &ref_rgba, &ref_rgba);
+    }
 
     // Everything outside the user's lasso is outside, and what it reaches between the lines
     let on_border = |i: usize| i < w || i >= w * (h - 1) || i % w == 0 || i % w == w - 1;
@@ -1953,16 +2301,29 @@ pub fn enclose_and_fill_document(
         }
     }
 
-    // Optional `unfilled-only` target mode: skip pixels already painted on target layer
+    // Optional `unfilled-only` target mode: skip pixels already painted on target layer (or mask)
     if params.enclose_target == EncloseTarget::UnfilledOnly {
-        let active_rgba = doc
-            .layer(&layer_id)
-            .ok_or_else(|| format!("Layer not found: {layer_id}"))?
-            .grid
-            .read_rgba8_rect(work_rect, false, scratch)?;
-        for i in 0..(w * h) {
-            if filled[i] != 0 && active_rgba[i * 4 + 3] > 24 {
-                filled[i] = 0;
+        if params.target_mask {
+            let layer = doc
+                .layer(&layer_id)
+                .ok_or_else(|| format!("Layer not found: {layer_id}"))?;
+            let default_v = i32::from(layer.grid.mask_default_value);
+            let active_mask = layer.grid.read_mask8_rect(work_rect, scratch)?;
+            for i in 0..(w * h) {
+                if filled[i] != 0 && (i32::from(active_mask[i]) - default_v).abs() > 24 {
+                    filled[i] = 0;
+                }
+            }
+        } else {
+            let active_rgba = doc
+                .layer(&layer_id)
+                .ok_or_else(|| format!("Layer not found: {layer_id}"))?
+                .grid
+                .read_rgba8_rect(work_rect, false, scratch)?;
+            for i in 0..(w * h) {
+                if filled[i] != 0 && active_rgba[i * 4 + 3] > 24 {
+                    filled[i] = 0;
+                }
             }
         }
     }
@@ -1981,6 +2342,19 @@ pub fn enclose_and_fill_document(
         h,
         params.anti_alias,
     );
+    if params.target_mask {
+        return commit_fill_coverage_to_mask(
+            doc,
+            &layer_id,
+            work_rect,
+            &coverage,
+            fill_rgba,
+            params.opacity,
+            "mask",
+            "Enclose & Fill Mask",
+            scratch,
+        );
+    }
     commit_fill_coverage_mask(
         doc,
         &layer_id,
@@ -2016,7 +2390,25 @@ pub fn paint_unfilled_document(
         });
     }
 
-    let layer_id = resolve_target_layer_id(doc, params.layer_id.as_deref())?;
+    let layer_id = if params.target_mask {
+        match resolve_mask_target_layer_id(doc, params.layer_id.as_deref())? {
+            Some(id) => id,
+            None => {
+                return Ok(FillOutcome {
+                    modified: false,
+                    layer_id: params
+                        .layer_id
+                        .clone()
+                        .or_else(|| doc.active_layer_id.clone())
+                        .unwrap_or_default(),
+                    dirty_rect: RectI32::empty(),
+                    filled_pixels: 0,
+                });
+            }
+        }
+    } else {
+        resolve_target_layer_id(doc, params.layer_id.as_deref())?
+    };
     let fill_rgba = parse_hex_rgba8(&params.color).unwrap_or([0, 0, 0, 255]);
     let radius = params.brush_radius.clamp(2.0, 256.0);
     let pad = radius.ceil() as i32 + (params.close_gap.min(40) as i32) + 24;
@@ -2095,14 +2487,16 @@ pub fn paint_unfilled_document(
             }
         });
 
-    let ref_rgba = build_reference_rgba(doc, &layer_id, params.refer_mode, work_rect, scratch)?;
-    let active_rgba = doc
-        .layer(&layer_id)
-        .ok_or_else(|| format!("Layer not found: {layer_id}"))?
-        .grid
-        .read_rgba8_rect(work_rect, false, scratch)?;
+    let ref_rgba = build_reference_rgba_for_target(
+        doc,
+        &layer_id,
+        params.refer_mode,
+        params.target_mask,
+        work_rect,
+        scratch,
+    )?;
 
-    // Barrier = reference lineart OR already-painted target layer pixels
+    // Barrier = reference lineart OR already-painted target layer (or mask) pixels
     let (mut barrier, edge_softness, mut ink) = extract_lineart_barrier_with_softness(
         doc,
         params.refer_mode,
@@ -2113,15 +2507,37 @@ pub fn paint_unfilled_document(
         params.anti_alias,
         scratch,
     );
-    keep_covered_rims(
-        &mut ink,
-        &ref_rgba,
-        &colors_under_fill(doc, &layer_id, work_rect, scratch)?,
-    );
-    for i in 0..(w * h) {
-        if active_rgba[i * 4 + 3] > 24 {
-            barrier[i] = 1;
-            ink[i] = 0;
+    if !params.target_mask {
+        keep_covered_rims(
+            &mut ink,
+            &ref_rgba,
+            &colors_under_fill(doc, &layer_id, work_rect, scratch)?,
+        );
+        let active_rgba = doc
+            .layer(&layer_id)
+            .ok_or_else(|| format!("Layer not found: {layer_id}"))?
+            .grid
+            .read_rgba8_rect(work_rect, false, scratch)?;
+        for i in 0..(w * h) {
+            if active_rgba[i * 4 + 3] > 24 {
+                barrier[i] = 1;
+                ink[i] = 0;
+            }
+        }
+    } else {
+        if params.refer_mode == FillReferMode::ReferActive {
+            keep_covered_rims(&mut ink, &ref_rgba, &ref_rgba);
+        }
+        let layer = doc
+            .layer(&layer_id)
+            .ok_or_else(|| format!("Layer not found: {layer_id}"))?;
+        let default_v = i32::from(layer.grid.mask_default_value);
+        let active_mask = layer.grid.read_mask8_rect(work_rect, scratch)?;
+        for i in 0..(w * h) {
+            if (i32::from(active_mask[i]) - default_v).abs() > 24 {
+                barrier[i] = 1;
+                ink[i] = 0;
+            }
         }
     }
 
@@ -2175,6 +2591,19 @@ pub fn paint_unfilled_document(
         h,
         params.anti_alias,
     );
+    if params.target_mask {
+        return commit_fill_coverage_to_mask(
+            doc,
+            &layer_id,
+            work_rect,
+            &coverage,
+            fill_rgba,
+            params.opacity,
+            "mask",
+            "Paint Unfilled Mask",
+            scratch,
+        );
+    }
     commit_fill_coverage_mask(
         doc,
         &layer_id,

@@ -807,6 +807,7 @@ pub enum EngineCommand {
     LiquifyBegin {
         multi_layer: bool,
         layer_ids: Option<Vec<String>>,
+        target_mask: bool,
         reply: crossbeam_channel::Sender<Result<Vec<String>, String>>,
     },
     LiquifyStep {
@@ -821,6 +822,7 @@ pub enum EngineCommand {
         mode: crate::tools::TransformMode,
         layer_ids: Option<Vec<String>>,
         ignore_selection: bool,
+        target_mask: bool,
         reply: crossbeam_channel::Sender<Result<crate::tools::TransformSessionSnapshot, String>>,
     },
     TransformUpdate {
@@ -840,6 +842,11 @@ pub enum EngineCommand {
         rgba: Vec<u8>,
         opacity: f32,
         replaced_layer_id: Option<String>,
+    },
+    SetToolPreviewMask8 {
+        rect: crate::tiles::RectI32,
+        mask8: Vec<u8>,
+        layer_id: String,
     },
     ClearToolPreview,
     RemoteStrokeStart(crate::collab::RemoteStrokeStartParams),

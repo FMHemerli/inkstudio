@@ -183,6 +183,10 @@ describe('Layer lock inheritance, reordering, placement, and CSP conventions', (
     expect(getCursorStyle({ ...base, tool: 'brush' })).toEqual({ cursor: 'not-allowed' });
     expect(getCursorStyle({ ...base, tool: 'eraser' })).toEqual({ cursor: 'not-allowed' });
     expect(getCursorStyle({ ...base, tool: 'fill' })).toEqual({ cursor: 'not-allowed' });
+    expect(getCursorStyle({ ...base, tool: 'move' })).toEqual({ cursor: 'not-allowed' });
+    expect(getCursorStyle({ ...base, activeLayerLocked: false, isToolDisabled: true, tool: 'brush' })).toEqual({
+      cursor: 'not-allowed',
+    });
     expect(getCursorStyle({ ...base, tool: 'liquify', liquifyTarget: 'current' })).toEqual({
       cursor: 'not-allowed',
     });

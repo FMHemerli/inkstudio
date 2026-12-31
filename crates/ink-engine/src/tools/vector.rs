@@ -73,6 +73,8 @@ pub struct BezierPathParams {
     pub anti_alias: bool,
     #[serde(default)]
     pub layer_id: Option<LayerId>,
+    #[serde(default)]
+    pub target_mask: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -571,12 +573,31 @@ pub fn rasterize_bezier_path(
             dirty_rect: RectI32::empty(),
         });
     }
-    let layer_id = params
-        .layer_id
-        .clone()
-        .or_else(|| doc.active_layer_id.clone())
-        .ok_or_else(|| "No active layer for pen path".to_string())?;
-    let (alpha_locked, mono_thresh) = {
+    let layer_id = if params.target_mask {
+        match crate::tools::fill::resolve_mask_target_layer_id(doc, params.layer_id.as_deref())? {
+            Some(id) => id,
+            None => {
+                return Ok(VectorRasterResult {
+                    modified: false,
+                    layer_id: params
+                        .layer_id
+                        .clone()
+                        .or_else(|| doc.active_layer_id.clone())
+                        .unwrap_or_default(),
+                    dirty_rect: RectI32::empty(),
+                });
+            }
+        }
+    } else {
+        params
+            .layer_id
+            .clone()
+            .or_else(|| doc.active_layer_id.clone())
+            .ok_or_else(|| "No active layer for pen path".to_string())?
+    };
+    let (alpha_locked, mono_thresh) = if params.target_mask {
+        (false, 128)
+    } else {
         let l = doc
             .layer(&layer_id)
             .ok_or_else(|| format!("Layer not found: {layer_id}"))?;
@@ -662,12 +683,6 @@ pub fn rasterize_bezier_path(
         .filter(|s| !s.is_empty())
         .map(|s| s.read_rect(work_rect));
 
-    let mut dst_rgba = doc
-        .layer(&layer_id)
-        .ok_or_else(|| format!("Layer not found: {layer_id}"))?
-        .grid
-        .read_rgba8_rect(work_rect, false, scratch)?;
-
     let w = work_rect.width as usize;
     let h = work_rect.height as usize;
     let do_fill = params.fill && params.closed && poly.len() >= 3;
@@ -727,6 +742,139 @@ pub fn rasterize_bezier_path(
     } else {
         Vec::new()
     };
+
+    if params.target_mask {
+        let mut dst_mask = doc
+            .layer(&layer_id)
+            .ok_or_else(|| format!("Layer not found: {layer_id}"))?
+            .grid
+            .read_mask8_rect(work_rect, scratch)?;
+
+        dst_mask
+            .par_chunks_mut(w)
+            .enumerate()
+            .for_each(|(ry, row)| {
+                let py = work_rect.y as f32 + ry as f32 + 0.5;
+                let roff = ry * w;
+                let gy = ry / bin_w;
+                let bin_row_base = gy * grid_w;
+                let band_edges = if do_fill {
+                    &fill_band_edges[gy][..]
+                } else {
+                    &[][..]
+                };
+
+                for gx in 0..grid_w {
+                    let local_segs = &seg_bins[bin_row_base + gx];
+                    if !do_fill && local_segs.is_empty() {
+                        continue;
+                    }
+                    let x0 = gx * bin_w;
+                    let x1 = ((gx + 1) * bin_w).min(w);
+
+                    for rx in x0..x1 {
+                        let px = work_rect.x as f32 + rx as f32 + 0.5;
+                        let mut best_d = f32::INFINITY;
+                        for &si in local_segs {
+                            let a = poly[si as usize];
+                            let b = poly[si as usize + 1];
+                            let abx = b[0] - a[0];
+                            let aby = b[1] - a[1];
+                            let ab2 = abx * abx + aby * aby;
+                            let t = if ab2 > 1e-6 {
+                                (((px - a[0]) * abx + (py - a[1]) * aby) / ab2).clamp(0.0, 1.0)
+                            } else {
+                                0.0
+                            };
+                            let d = (px - (a[0] + abx * t)).hypot(py - (a[1] + aby * t));
+                            if d < best_d {
+                                best_d = d;
+                            }
+                        }
+                        let fill_a = if do_fill {
+                            let mut inside = false;
+                            for &(i, j) in band_edges {
+                                let (xi, yi) = (poly[i as usize][0], poly[i as usize][1]);
+                                let (xj, yj) = (poly[j as usize][0], poly[j as usize][1]);
+                                if ((yi > py) != (yj > py))
+                                    && (px < (xj - xi) * (py - yi) / (yj - yi) + xi)
+                                {
+                                    inside = !inside;
+                                }
+                            }
+                            let cov = if best_d.is_finite() {
+                                let sd = if inside { -best_d } else { best_d };
+                                (0.5 - sd / aa).clamp(0.0, 1.0)
+                            } else if inside {
+                                1.0
+                            } else {
+                                0.0
+                            };
+                            cov * (fill_c[3] as f32 / 255.0) * op
+                        } else {
+                            0.0
+                        };
+                        let stroke_a = if do_stroke && best_d.is_finite() {
+                            ((half_sw + 0.5 * aa - best_d) / aa).clamp(0.0, 1.0)
+                                * (stroke_c[3] as f32 / 255.0)
+                                * op
+                        } else {
+                            0.0
+                        };
+
+                        let sel_a = sel_mask
+                            .as_ref()
+                            .map(|m| m[roff + rx] as f32 / 255.0)
+                            .unwrap_or(1.0);
+                        let sa_s = stroke_a * sel_a;
+                        let sa_f = fill_a * sel_a;
+                        let src_a = (sa_s + sa_f * (1.0 - sa_s)).clamp(0.0, 1.0);
+                        if src_a <= 1e-4 {
+                            continue;
+                        }
+                        let mut srgb = [0.0f32; 3];
+                        for c in 0..3 {
+                            srgb[c] = ((stroke_c[c] as f32 / 255.0) * sa_s
+                                + (fill_c[c] as f32 / 255.0) * sa_f * (1.0 - sa_s))
+                                / src_a;
+                        }
+                        let lum = (srgb[0] * 0.299 + srgb[1] * 0.587 + srgb[2] * 0.114)
+                            .clamp(0.0, 1.0)
+                            * 255.0;
+                        let prev = row[rx] as f32;
+                        row[rx] = (prev * (1.0 - src_a) + lum * src_a)
+                            .round()
+                            .clamp(0.0, 255.0) as u8;
+                    }
+                }
+            });
+
+        let deltas = {
+            let layer = doc
+                .layer_mut(&layer_id)
+                .ok_or_else(|| format!("Layer not found: {layer_id}"))?;
+            let before = layer.grid.snapshot_all_cow(TileKind::Mask);
+            layer.grid.write_mask8_rect(&dst_mask, work_rect, scratch)?;
+            layer.meta.mask_version = Some(layer.grid.mask_version);
+            layer.grid.diff_from_full_snapshot(&layer_id, TileKind::Mask, &before)
+        };
+
+        let modified = !deltas.is_empty();
+        if modified {
+            doc.record_stroke_deltas(&layer_id, "mask", "Pen Path Mask", deltas, None, None);
+        }
+        return Ok(VectorRasterResult {
+            modified,
+            layer_id,
+            dirty_rect: work_rect,
+        });
+    }
+
+    let mut dst_rgba = doc
+        .layer(&layer_id)
+        .ok_or_else(|| format!("Layer not found: {layer_id}"))?
+        .grid
+        .read_rgba8_rect(work_rect, false, scratch)?;
 
     dst_rgba
         .par_chunks_mut(w * 4)

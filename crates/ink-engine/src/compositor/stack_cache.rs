@@ -526,6 +526,7 @@ fn hash_layer_node_impl(
         layer.grid.mask_tiles.len().hash(h);
         layer.grid.mask_version.hash(h);
         m.mask_version.unwrap_or(0).hash(h);
+        h.write_bool(m.mask_linked.unwrap_or(true));
     }
 
     // Screentone
@@ -665,6 +666,7 @@ fn hash_onion_skins(
                     target.grid.mask_version.hash(h);
                     target.grid.mask_default_value.hash(h);
                     target.grid.mask_tiles.len().hash(h);
+                    h.write_bool(m.mask_linked.unwrap_or(true));
                 }
                 // Expression color & screentone properties
                 m.expression_color.map(|e| e as u8).unwrap_or(0).hash(h);

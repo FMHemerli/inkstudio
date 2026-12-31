@@ -19,14 +19,14 @@ use crate::selection::ops::{
     clear_outside_selection, clear_selection_pixels, commit_floating_selection, copy_selection,
     cut_selection, fill_selection_color, fill_selection_mask, lift_floating_selection,
     move_floating_selection, MaskFillRegion,
-    move_selection_to_new_layer, paste_selection, select_lasso, select_layer_alpha, select_magic_wand,
-    select_rect,
+    move_selection_to_new_layer, paste_selection, select_lasso, select_layer_alpha,
+    select_layer_alpha_for_target, select_magic_wand, select_rect,
 };
 use crate::selection::{SelectionCombineMode, WandReferMode};
 use crate::stroke::{centripetal_catmull_rom_to_bezier, StrokePoint};
 use crate::tiles::{RectI32, TileCoord, TILE_SIZE};
 use crate::tools::{
-    apply_image_op_to_document, apply_tonal_rgba8, commit_gradient_to_document, commit_shape_to_document,
+    apply_image_op_to_document, apply_image_op_to_document_for_target, apply_tonal_rgba8, commit_gradient_to_document, commit_shape_to_document,
     compute_layer_histogram, enclose_and_fill_document, flood_fill_document, lasso_fill_document,
     paint_unfilled_document, pick_color_document, rasterize_bezier_path, rasterize_vector_layer,
     recognize_quick_shape, render_image_op_layer_preview_rgba, render_image_op_preview_rgba, AffineState, BezierAnchor,
@@ -596,6 +596,7 @@ fn test_phase6_flood_fill_smart_line_fill_and_eyedropper() {
             opacity: 1.0,
             refer_mode: FillReferMode::ReferReference,
             layer_id: Some(color_layer.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -623,6 +624,7 @@ fn test_phase6_flood_fill_smart_line_fill_and_eyedropper() {
             refer_mode: FillReferMode::ReferAll,
             enclose_target: EncloseTarget::AllEnclosed,
             layer_id: Some(color_layer.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -645,6 +647,7 @@ fn test_phase6_flood_fill_smart_line_fill_and_eyedropper() {
             opacity: 1.0,
             refer_mode: FillReferMode::ReferAll,
             layer_id: Some(color_layer.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -660,6 +663,7 @@ fn test_phase6_flood_fill_smart_line_fill_and_eyedropper() {
             opacity: 1.0,
             anti_alias: true,
             layer_id: Some(color_layer.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -676,6 +680,7 @@ fn test_phase6_flood_fill_smart_line_fill_and_eyedropper() {
             opacity: 1.0,
             anti_alias: true,
             layer_id: Some(color_layer.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -903,6 +908,8 @@ fn test_phase6_retouch_all_7_modes() {
             pressure: 1.0,
             settings: settings.clone(),
             clone_source,
+            layer_id: None,
+            target_mask: false,
         };
         sess.begin(doc, &p0, None).unwrap();
         let _ = sess.apply_step(doc, &p0, None).unwrap();
@@ -912,6 +919,8 @@ fn test_phase6_retouch_all_7_modes() {
             pressure: 1.0,
             settings,
             clone_source,
+            layer_id: None,
+            target_mask: false,
         };
         let _ = sess.apply_step(doc, &p1, None).unwrap();
         sess.commit(doc)
@@ -1014,6 +1023,7 @@ fn test_phase6_gradients_shapes_quickshape_and_vector_raster() {
                 pigment_blending: true,
                 mesh: None,
                 layer_id: Some(lid.clone()),
+                target_mask: false,
             },
             None,
         )
@@ -1050,6 +1060,7 @@ fn test_phase6_gradients_shapes_quickshape_and_vector_raster() {
                 ],
             }),
             layer_id: Some(lid.clone()),
+            target_mask: false,
         },
         None,
     )
@@ -1085,6 +1096,7 @@ fn test_phase6_gradients_shapes_quickshape_and_vector_raster() {
                 star_inner_ratio: 0.45,
                 anti_alias: true,
                 layer_id: Some(lid.clone()),
+                target_mask: false,
             },
             None,
         )
@@ -1151,6 +1163,7 @@ fn test_phase6_gradients_shapes_quickshape_and_vector_raster() {
             fill: true,
             anti_alias: true,
             layer_id: Some(lid),
+            target_mask: false,
         },
         None,
     )
@@ -1560,6 +1573,7 @@ fn test_phase6_4k_8k_performance_and_memory_benchmarks() {
             opacity: 1.0,
             refer_mode: FillReferMode::ReferActive,
             layer_id: Some("layer-4k-1".into()),
+            target_mask: false,
         },
         None,
     );
@@ -1730,6 +1744,301 @@ fn test_select_layer_alpha_builds_selection_from_layer_opacity() {
     assert_eq!(px, [10, 20, 30, 255]);
 }
 
+#[test]
+fn test_select_layer_alpha_for_target_mask_grayscale_inverted_and_edge_cases() {
+    let mut doc = make_doc("sel-mask-doc", 128, 128);
+    let l1 = active_id(&doc);
+
+    // 1. No mask attached -> leaves existing selection untouched
+    let _ = select_rect(&mut doc, RectI32::new(1, 1, 10, 10), SelectionCombineMode::Replace);
+    let unchanged =
+        select_layer_alpha_for_target(&mut doc, &l1, SelectionCombineMode::Replace, true, None)
+            .unwrap();
+    assert!(unchanged.active);
+    assert_eq!(unchanged.bounds, RectI32::new(1, 1, 10, 10));
+
+    // 2. Uniform Reveal-All mask (default = 255, zero mask tiles)
+    doc.add_layer_mask(&l1, 255, false).unwrap();
+    let all =
+        select_layer_alpha_for_target(&mut doc, &l1, SelectionCombineMode::Replace, true, None)
+            .unwrap();
+    assert!(all.active);
+    assert_eq!(all.bounds, RectI32::new(0, 0, 128, 128));
+    assert!(
+        doc.selection.as_ref().unwrap().tiles.is_empty(),
+        "Uniform Reveal-All mask should use zero-tile SparseSelectionMask::new_all fast path"
+    );
+
+    // Intersect with uniform 255 keeps existing selection
+    let _ = select_rect(&mut doc, RectI32::new(10, 10, 20, 20), SelectionCombineMode::Replace);
+    let inter =
+        select_layer_alpha_for_target(&mut doc, &l1, SelectionCombineMode::Intersect, true, None)
+            .unwrap();
+    assert_eq!(inter.bounds, RectI32::new(10, 10, 20, 20));
+
+    // Subtract uniform 255 clears selection
+    let sub =
+        select_layer_alpha_for_target(&mut doc, &l1, SelectionCombineMode::Subtract, true, None)
+            .unwrap();
+    assert!(!sub.active);
+    assert!(doc.selection.is_none());
+
+    // Add uniform 255 selects all
+    let add_all =
+        select_layer_alpha_for_target(&mut doc, &l1, SelectionCombineMode::Add, true, None)
+            .unwrap();
+    assert!(add_all.active);
+    assert_eq!(add_all.bounds, RectI32::new(0, 0, 128, 128));
+
+    // 3. Uniform Hide-All mask (default = 0, zero mask tiles)
+    doc.layer_mut(&l1).unwrap().grid.init_mask(0);
+    let empty_rep =
+        select_layer_alpha_for_target(&mut doc, &l1, SelectionCombineMode::Replace, true, None)
+            .unwrap();
+    assert!(!empty_rep.active);
+    assert!(doc.selection.is_none());
+
+    // Add / Subtract with uniform 0 keeps existing selection
+    let _ = select_rect(&mut doc, RectI32::new(5, 5, 15, 15), SelectionCombineMode::Replace);
+    let add_zero =
+        select_layer_alpha_for_target(&mut doc, &l1, SelectionCombineMode::Add, true, None)
+            .unwrap();
+    assert_eq!(add_zero.bounds, RectI32::new(5, 5, 15, 15));
+    let sub_zero =
+        select_layer_alpha_for_target(&mut doc, &l1, SelectionCombineMode::Subtract, true, None)
+            .unwrap();
+    assert_eq!(sub_zero.bounds, RectI32::new(5, 5, 15, 15));
+    let inter_zero =
+        select_layer_alpha_for_target(&mut doc, &l1, SelectionCombineMode::Intersect, true, None)
+            .unwrap();
+    assert!(!inter_zero.active);
+
+    // 4. Inverted mask from selection (Option A: selects white/revealed pixels outside original selection)
+    doc.remove_layer_mask(&l1, false, false, None).unwrap();
+    let _ = select_rect(&mut doc, RectI32::new(30, 30, 40, 40), SelectionCombineMode::Replace);
+    doc.add_layer_mask_from_selection(&l1, true, false, None).unwrap();
+    let inv_snap =
+        select_layer_alpha_for_target(&mut doc, &l1, SelectionCombineMode::Replace, true, None)
+            .unwrap();
+    assert!(inv_snap.active);
+    let sel = doc.selection.as_ref().unwrap();
+    assert_eq!(sel.get_alpha(40, 40), 0, "hidden (black) interior must not be selected");
+    assert_eq!(sel.get_alpha(5, 5), 255, "revealed (white) exterior must be selected");
+
+    // 5. Inverting mask via ReverseGradient swaps which pixels are selected
+    doc.selection = None;
+    let inv_op = ImageOpSpec::Tonal {
+        tonal: TonalSpec::ReverseGradient,
+    };
+    let _ = apply_image_op_to_document_for_target(&mut doc, Some(&l1), &inv_op, true, None)
+        .unwrap();
+    let flipped_snap =
+        select_layer_alpha_for_target(&mut doc, &l1, SelectionCombineMode::Replace, true, None)
+            .unwrap();
+    assert!(flipped_snap.active);
+    assert_eq!(flipped_snap.bounds, RectI32::new(30, 30, 40, 40));
+    let sel = doc.selection.as_ref().unwrap();
+    assert_eq!(sel.get_alpha(40, 40), 255);
+    assert_eq!(sel.get_alpha(5, 5), 0);
+
+    // 6. Partial gray mask values, disabled mask, hidden & locked layer
+    doc.layer_mut(&l1)
+        .unwrap()
+        .grid
+        .write_mask8_rect(&vec![128u8; 10 * 10], RectI32::new(80, 80, 10, 10), None)
+        .unwrap();
+    {
+        let node = doc.layer_mut(&l1).unwrap();
+        node.meta.mask_enabled = Some(false);
+        node.meta.visible = false;
+        node.meta.locked = true;
+        node.meta.opacity = 0.0;
+    }
+    let disabled_snap =
+        select_layer_alpha_for_target(&mut doc, &l1, SelectionCombineMode::Replace, true, None)
+            .unwrap();
+    assert!(disabled_snap.active);
+    assert_eq!(disabled_snap.bounds, RectI32::new(30, 30, 60, 60));
+    let sel = doc.selection.as_ref().unwrap();
+    assert_eq!(sel.get_alpha(85, 85), 128);
+    assert_eq!(sel.get_alpha(40, 40), 255);
+
+    // 7. Non-raster layers (Adjustment & Folder) with masks work when target_mask = true
+    let mut adj_meta = LayerNodeMeta::new_raster("adj-1", "Adjustment");
+    adj_meta.layer_type = LayerType::Adjustment;
+    doc.add_layer(adj_meta, None, false, false);
+    doc.add_layer_mask("adj-1", 0, false).unwrap();
+    doc.layer_mut("adj-1")
+        .unwrap()
+        .grid
+        .write_mask8_rect(&vec![200u8; 12 * 12], RectI32::new(10, 20, 12, 12), None)
+        .unwrap();
+    let adj_snap =
+        select_layer_alpha_for_target(&mut doc, "adj-1", SelectionCombineMode::Replace, true, None)
+            .unwrap();
+    assert!(adj_snap.active);
+    assert_eq!(adj_snap.bounds, RectI32::new(10, 20, 12, 12));
+    assert_eq!(doc.selection.as_ref().unwrap().get_alpha(15, 25), 200);
+
+    let folder_meta = LayerNodeMeta::new_folder("folder-1", "Folder");
+    doc.add_layer(folder_meta, None, false, false);
+    doc.add_layer_mask("folder-1", 0, false).unwrap();
+    doc.layer_mut("folder-1")
+        .unwrap()
+        .grid
+        .write_mask8_rect(&vec![255u8; 8 * 8], RectI32::new(4, 6, 8, 8), None)
+        .unwrap();
+    let folder_snap = select_layer_alpha_for_target(
+        &mut doc,
+        "folder-1",
+        SelectionCombineMode::Add,
+        true,
+        None,
+    )
+    .unwrap();
+    assert!(folder_snap.active);
+    assert_eq!(doc.selection.as_ref().unwrap().get_alpha(5, 7), 255);
+    assert_eq!(doc.selection.as_ref().unwrap().get_alpha(15, 25), 200);
+
+    // 8. Off-canvas mask tiles are clipped to document bounds
+    let off_meta = LayerNodeMeta::new_raster("off-1", "OffCanvas");
+    doc.add_layer(off_meta, None, false, false);
+    doc.add_layer_mask("off-1", 0, false).unwrap();
+    doc.layer_mut("off-1")
+        .unwrap()
+        .grid
+        .write_mask8_rect(&vec![255u8; 20 * 20], RectI32::new(-50, -50, 20, 20), None)
+        .unwrap();
+    let off_snap =
+        select_layer_alpha_for_target(&mut doc, "off-1", SelectionCombineMode::Replace, true, None)
+            .unwrap();
+    assert!(!off_snap.active);
+    assert!(doc.selection.is_none());
+
+    // 9. Active floating selection is committed before selecting mask pixels
+    doc.layer_mut(&l1).unwrap().meta.locked = false;
+    fill_layer_rect(&mut doc, &l1, 10, 10, 20, 20, [50, 100, 150, 255]);
+    let _ = select_rect(&mut doc, RectI32::new(10, 10, 20, 20), SelectionCombineMode::Replace);
+    let _ = lift_floating_selection(&mut doc, &l1, None).unwrap();
+    let _ = move_floating_selection(&mut doc, 60, 60);
+    assert!(doc.selection.as_ref().is_some_and(|s| s.floating.is_some()));
+    let after_float = select_layer_alpha_for_target(
+        &mut doc,
+        "adj-1",
+        SelectionCombineMode::Replace,
+        true,
+        None,
+    )
+    .unwrap();
+    assert!(after_float.active);
+    assert_eq!(after_float.bounds, RectI32::new(10, 20, 12, 12));
+    assert_eq!(
+        doc.layer(&l1).unwrap().grid.get_pixel_rgba8(65, 65, None),
+        [50, 100, 150, 255]
+    );
+}
+
+#[test]
+fn test_select_layer_alpha_for_target_mask_preserves_sparse_default_value_255() {
+    // Multi-tile 1024x1024 canvas (16 tiles total) with a Reveal-All mask (default = 255)
+    // and a single black hole painted inside tile (1, 1) only.
+    let mut doc = make_doc("sel-mask-sparse-255", 1024, 1024);
+    let l1 = active_id(&doc);
+    doc.add_layer_mask(&l1, 255, false).unwrap();
+    doc.layer_mut(&l1)
+        .unwrap()
+        .grid
+        .write_mask8_rect(&vec![0u8; 40 * 40], RectI32::new(300, 300, 40, 40), None)
+        .unwrap();
+    // Also add an off-canvas mask tile that must be ignored
+    doc.layer_mut(&l1)
+        .unwrap()
+        .grid
+        .write_mask8_rect(&vec![0u8; 16 * 16], RectI32::new(-32, -32, 16, 16), None)
+        .unwrap();
+
+    // 1. Replace: preserves default_value = 255 and allocates ONLY the 1 modified tile (not all 16)
+    let rep =
+        select_layer_alpha_for_target(&mut doc, &l1, SelectionCombineMode::Replace, true, None)
+            .unwrap();
+    assert!(rep.active);
+    assert_eq!(rep.bounds, RectI32::new(0, 0, 1024, 1024));
+    let sel = doc.selection.as_ref().unwrap();
+    assert_eq!(sel.default_value, 255);
+    assert_eq!(
+        sel.tiles.len(),
+        1,
+        "Reveal-All mask with 1 painted tile must stay sparse (1 tile, not all 16)"
+    );
+    assert!(sel.tiles.contains_key(&TileCoord::new(1, 1)));
+    assert_eq!(sel.get_alpha(310, 310), 0);
+    assert_eq!(sel.get_alpha(10, 10), 255);
+    assert_eq!(sel.get_alpha(900, 900), 255);
+
+    // 2. Subtract from a full-canvas selection leaves ONLY the hole selected (default = 0, 1 tile)
+    let _ = select_rect(&mut doc, RectI32::new(0, 0, 1024, 1024), SelectionCombineMode::Replace);
+    let sub =
+        select_layer_alpha_for_target(&mut doc, &l1, SelectionCombineMode::Subtract, true, None)
+            .unwrap();
+    assert!(sub.active);
+    assert_eq!(sub.bounds, RectI32::new(300, 300, 40, 40));
+    let sel = doc.selection.as_ref().unwrap();
+    assert_eq!(sel.default_value, 0);
+    assert_eq!(sel.tiles.len(), 1);
+    assert_eq!(sel.get_alpha(310, 310), 255);
+    assert_eq!(sel.get_alpha(10, 10), 0);
+
+    // 3. Intersect with a rect spanning tile (1, 1) keeps the rect minus the black hole
+    let _ = select_rect(&mut doc, RectI32::new(280, 280, 100, 100), SelectionCombineMode::Replace);
+    let inter =
+        select_layer_alpha_for_target(&mut doc, &l1, SelectionCombineMode::Intersect, true, None)
+            .unwrap();
+    assert!(inter.active);
+    assert_eq!(inter.bounds, RectI32::new(280, 280, 100, 100));
+    let sel = doc.selection.as_ref().unwrap();
+    assert_eq!(sel.default_value, 0);
+    assert_eq!(sel.tiles.len(), 1);
+    assert_eq!(sel.get_alpha(285, 285), 255);
+    assert_eq!(sel.get_alpha(310, 310), 0);
+    assert_eq!(sel.get_alpha(10, 10), 0);
+
+    // 4. Add on top of a small rect inside the black hole fills the hole -> full canvas, 0 tiles
+    let _ = select_rect(&mut doc, RectI32::new(300, 300, 40, 40), SelectionCombineMode::Replace);
+    let add =
+        select_layer_alpha_for_target(&mut doc, &l1, SelectionCombineMode::Add, true, None).unwrap();
+    assert!(add.active);
+    assert_eq!(add.bounds, RectI32::new(0, 0, 1024, 1024));
+    let sel = doc.selection.as_ref().unwrap();
+    assert_eq!(sel.default_value, 255);
+    assert!(
+        sel.tiles.is_empty(),
+        "Filling the only black hole with Add should prune tile (1, 1) back to 0 tiles"
+    );
+    assert_eq!(sel.get_alpha(310, 310), 255);
+
+    // 5. Edge-tile clipping on non-multiple-of-256 dimensions (300x300)
+    let mut edge_doc = make_doc("sel-mask-edge-300", 300, 300);
+    let el = active_id(&edge_doc);
+    edge_doc.add_layer_mask(&el, 255, false).unwrap();
+    edge_doc
+        .layer_mut(&el)
+        .unwrap()
+        .grid
+        .write_mask8_rect(&vec![0u8; 20 * 20], RectI32::new(260, 260, 20, 20), None)
+        .unwrap();
+    let edge_snap =
+        select_layer_alpha_for_target(&mut edge_doc, &el, SelectionCombineMode::Replace, true, None)
+            .unwrap();
+    assert!(edge_snap.active);
+    assert_eq!(edge_snap.bounds, RectI32::new(0, 0, 300, 300));
+    let esel = edge_doc.selection.as_ref().unwrap();
+    assert_eq!(esel.default_value, 255);
+    assert_eq!(esel.tiles.len(), 1);
+    assert_eq!(esel.get_alpha(270, 270), 0);
+    assert_eq!(esel.get_alpha(290, 290), 255);
+    assert_eq!(esel.get_alpha(300, 300), 0, "out-of-document pixels remain 0");
+}
+
 /// A red square painted at (40,40)..(80,80) as a normal undoable step, selected and lifted.
 fn doc_with_lifted_square() -> (Document, String) {
     let mut doc = make_doc("float-undo", 512, 512);
@@ -1884,4 +2193,58 @@ fn layer_mask_is_built_from_selection_and_edited_through_it() {
     )
     .unwrap();
     assert_eq!((alpha(&doc, 260, 260), alpha(&doc, 300, 300)), (255, 0));
+}
+
+/// The whole mask follows a mode switch, also the part beside the pixels of the layer.
+#[test]
+fn a_mask_survives_switching_the_transform_mode() {
+    let _dx12_guard = crate::lock_dx12_test();
+    let Some(mut renderer) = make_headless_renderer(256, 256, 512, 512) else {
+        return;
+    };
+    let mut doc = make_doc("xform-mask-doc", 512, 512);
+    let lid = active_id(&doc);
+    fill_layer_rect(&mut doc, &lid, 100, 100, 80, 60, [20, 180, 240, 255]);
+    doc.add_layer_mask(&lid, 255, false).unwrap();
+    {
+        let grid = &mut doc.layer_mut(&lid).unwrap().grid;
+        grid.write_mask8_rect(&[0u8; 400], crate::tiles::RectI32::new(120, 120, 20, 20), None).unwrap();
+        grid.write_mask8_rect(&[0u8; 400], crate::tiles::RectI32::new(120, 260, 20, 20), None).unwrap();
+    }
+    let mask = |doc: &Document, x: i32, y: i32| {
+        let grid = &doc.layer(&lid).unwrap().grid;
+        grid.read_mask8_rect(crate::tiles::RectI32::new(x, y, 1, 1), None).unwrap()[0]
+    };
+    let places = [(130, 130), (130, 270), (230, 130), (230, 270)];
+    let all = |doc: &Document| places.map(|(x, y)| mask(doc, x, y));
+    let moved_by = |snap: &crate::tools::TransformSessionSnapshot, dx: f64| TransformUpdatePayload {
+        mode: TransformMode::Affine,
+        affine: Some(AffineState { x: snap.affine.x + dx, ..snap.affine }),
+        corners: None,
+        mesh: None,
+        puppet_pins: None,
+        cage: None,
+    };
+    let before = all(&doc);
+    assert_eq!(before, [0, 0, 255, 255]);
+
+    for warp in [TransformMode::Mesh, TransformMode::Cage] {
+        // Moved first, then warped.
+        let snap = renderer.transform_begin(&mut doc, TransformMode::Affine, None, None).unwrap();
+        renderer.transform_update(moved_by(&snap, 100.0)).unwrap();
+        renderer.transform_switch_mode(warp).unwrap();
+        assert!(renderer.transform_commit(&mut doc, None).unwrap().modified);
+        assert_eq!(all(&doc), [255, 255, 0, 0], "{warp:?} after a move");
+        doc.undo();
+        assert_eq!(all(&doc), before);
+
+        // Warped first, then moved.
+        renderer.transform_begin(&mut doc, warp, None, None).unwrap();
+        let snap = renderer.transform_switch_mode(TransformMode::Affine).unwrap();
+        renderer.transform_update(moved_by(&snap, 100.0)).unwrap();
+        assert!(renderer.transform_commit(&mut doc, None).unwrap().modified);
+        assert_eq!(all(&doc), [255, 255, 0, 0], "a move after {warp:?}");
+        doc.undo();
+        assert_eq!(all(&doc), before);
+    }
 }

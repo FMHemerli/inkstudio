@@ -1472,8 +1472,17 @@ pub fn set_vector_eraser_mode(mode: VectorEraserMode) {
     send(EngineCommand::SetVectorEraserMode(mode));
 }
 
-pub fn liquify_begin(multi_layer: bool, layer_ids: Option<Vec<String>>) -> Result<Vec<String>, String> {
-    request(10, "LiquifyBegin", |reply| EngineCommand::LiquifyBegin { multi_layer, layer_ids, reply })
+pub fn liquify_begin(
+    multi_layer: bool,
+    layer_ids: Option<Vec<String>>,
+    target_mask: bool,
+) -> Result<Vec<String>, String> {
+    request(10, "LiquifyBegin", |reply| EngineCommand::LiquifyBegin {
+        multi_layer,
+        layer_ids,
+        target_mask,
+        reply,
+    })
 }
 
 pub fn liquify_step(step: LiquifyStepParams) -> Result<RectI32, String> {
@@ -1492,11 +1501,13 @@ pub fn transform_begin(
     mode: TransformMode,
     layer_ids: Option<Vec<String>>,
     ignore_selection: bool,
+    target_mask: bool,
 ) -> Result<TransformSessionSnapshot, String> {
     request(15, "TransformBegin", |reply| EngineCommand::TransformBegin {
         mode,
         layer_ids,
         ignore_selection,
+        target_mask,
         reply,
     })
 }
@@ -1519,6 +1530,10 @@ pub fn transform_cancel() {
 
 pub fn set_tool_preview_rgba8(rect: RectI32, rgba: Vec<u8>, opacity: f32, replaced_layer_id: Option<String>) {
     send(EngineCommand::SetToolPreviewRgba8 { rect, rgba, opacity, replaced_layer_id });
+}
+
+pub fn set_tool_preview_mask8(rect: RectI32, mask8: Vec<u8>, layer_id: String) {
+    send(EngineCommand::SetToolPreviewMask8 { rect, mask8, layer_id });
 }
 
 pub fn clear_tool_preview() {
