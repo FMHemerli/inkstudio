@@ -70,7 +70,7 @@ pub fn dom_code_to_vks(code: &str) -> Vec<u32> {
     }
     if let Some(fn_num) = code.strip_prefix('F') {
         if let Ok(n) = fn_num.parse::<u32>() {
-            if (1..=12).contains(&n) {
+            if (1..=24).contains(&n) {
                 return vec![0x70 + (n - 1)];
             }
         }
@@ -172,6 +172,18 @@ pub fn vk_to_dom_code_and_key(vk: u32, is_extended: bool) -> Option<(&'static st
         0x79 => Some(("F10", "F10")),
         0x7A => Some(("F11", "F11")),
         0x7B => Some(("F12", "F12")),
+        0x7C => Some(("F13", "F13")),
+        0x7D => Some(("F14", "F14")),
+        0x7E => Some(("F15", "F15")),
+        0x7F => Some(("F16", "F16")),
+        0x80 => Some(("F17", "F17")),
+        0x81 => Some(("F18", "F18")),
+        0x82 => Some(("F19", "F19")),
+        0x83 => Some(("F20", "F20")),
+        0x84 => Some(("F21", "F21")),
+        0x85 => Some(("F22", "F22")),
+        0x86 => Some(("F23", "F23")),
+        0x87 => Some(("F24", "F24")),
         0xDB => Some(("BracketLeft", "[")),
         0xDD => Some(("BracketRight", "]")),
         0xBC => Some(("Comma", ",")),
@@ -714,6 +726,8 @@ mod tests {
             ("NumpadDivide", 0x6F, "/"),
             ("F1", 0x70, "F1"),
             ("F12", 0x7B, "F12"),
+            ("F13", 0x7C, "F13"),
+            ("F24", 0x87, "F24"),
             ("BracketLeft", 0xDB, "["),
             ("BracketRight", 0xDD, "]"),
             ("Comma", 0xBC, ","),

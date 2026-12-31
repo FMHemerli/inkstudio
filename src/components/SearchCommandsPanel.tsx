@@ -236,7 +236,7 @@ export const SearchCommandsPanel: React.FC<SearchCommandsPanelProps> = React.mem
           (parsedHotkey.ctrl ||
             parsedHotkey.alt ||
             parsedHotkey.meta ||
-            /^F([1-9]|1[0-2])$/.test(parsedHotkey.code))
+            /^F([1-9]|1[0-9]|2[0-4])$/.test(parsedHotkey.code))
       );
 
       const handleWindowKeyDown = (e: KeyboardEvent) => {

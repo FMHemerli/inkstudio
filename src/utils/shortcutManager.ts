@@ -1116,8 +1116,8 @@ function resolveKeyToken(rawToken: string): KeyCodeSpec | null {
     return { key: `Num${d}`, code: `Numpad${d}` };
   }
 
-  // Function keys F1-F12
-  const fMatch = /^f([1-9]|1[0-2])$/i.exec(token);
+  // Function keys F1-F24 (F13-F24 come from programmable keypads and macro keyboards)
+  const fMatch = /^f([1-9]|1[0-9]|2[0-4])$/i.exec(token);
   if (fMatch) {
     const fn = `F${fMatch[1]}`;
     return { key: fn, code: fn };
@@ -1174,7 +1174,7 @@ function resolveEventKeySpec(e: KeyboardEventLike): KeyCodeSpec | null {
     const d = code.slice(6);
     return { key: `Num${d}`, code };
   }
-  if (/^F([1-9]|1[0-2])$/.test(code)) {
+  if (/^F([1-9]|1[0-9]|2[0-4])$/.test(code)) {
     return { key: code, code };
   }
 

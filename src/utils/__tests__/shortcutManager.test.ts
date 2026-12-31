@@ -25,6 +25,22 @@ import {
 } from '../../types/settings';
 
 describe('Shortcut Parsing, Normalization & Matching', () => {
+  it('records and matches F13-F24 from programmable keypads', () => {
+    for (let n = 13; n <= 24; n++) {
+      const fn = `F${n}`;
+      const event = { key: fn, code: fn };
+      expect(formatShortcutFromEvent(event)).toBe(fn);
+      expect(matchesKeyboardEvent(event, fn)).toBe(true);
+      expect(matchesKeyboardEvent(event, 'F1')).toBe(false);
+      // Remapping software can send the key without a physical code
+      expect(matchesKeyboardEvent({ key: fn, code: '' }, fn)).toBe(true);
+    }
+    expect(formatShortcutFromEvent({ key: 'F13', code: 'F13', ctrlKey: true, shiftKey: true })).toBe(
+      'Ctrl+Shift+F13'
+    );
+    expect(parseShortcut('F25')).toBeNull();
+  });
+
   it('parses and normalizes standard, modifier, and punctuation shortcuts', () => {
     expect(normalizeShortcut('ctrl + z')).toBe('Ctrl+Z');
     expect(normalizeShortcut('CMD+SHIFT+s')).toBe('Ctrl+Shift+S');
