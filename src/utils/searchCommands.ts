@@ -3,7 +3,7 @@ import { ShortcutOverrides } from '../types/settings';
 import { ALL_DOCK_PANEL_IDS, DOCK_PANEL_META, DockPanelId } from '../types/workspace';
 import { ALL_BUILTIN_BRUSHES, ALL_BUILTIN_BRUSH_SECTIONS } from './presetBrushes';
 import { isBuiltinBrushDeleted } from './brushStorage';
-import { CustomSubToolGroup, buildBrushToCustomGroupMap } from './subToolGroups';
+import { CustomSubToolGroup, buildBrushToCustomGroupMap, getGroupPathLabel } from './subToolGroups';
 import { activateSubToolGroup, activateSubToolPreset, activateToolMode } from './subToolNavigation';
 import { safeLocalStorageGetItem, safeLocalStorageSetItem } from './safeStorage';
 import {
@@ -651,8 +651,8 @@ export function buildSearchCommandCatalog(params: BuildSearchCatalogParams): Sea
   const subToolGroups = [
     ...customSubToolGroups.map((g) => ({
       id: g.id,
-      name: g.name,
-      englishName: g.name,
+      name: getGroupPathLabel(g, customSubToolGroups),
+      englishName: getGroupPathLabel(g, customSubToolGroups),
       subtitle: t('Custom Group') as string | undefined,
     })),
     ...getBuiltinSubToolGroups(customBrushes).map((g) => ({

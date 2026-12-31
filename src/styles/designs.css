@@ -667,6 +667,11 @@
       text-align: left;
       font-size: 13px;
     }
+
+    [data-subtool-nested-tab] {
+      margin-inline-start: 20px;
+      background: none;
+    }
   }
 
   /* Layer rows */

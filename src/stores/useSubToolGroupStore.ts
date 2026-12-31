@@ -8,6 +8,7 @@ import {
   BuiltinGroupOrdersMap,
   BuiltinTargetGroupId,
   CustomSubToolGroup,
+  GroupDropPlace,
   SubToolGroupIconId,
   SubToolGroupScope,
   createSubToolGroupId,
@@ -16,6 +17,7 @@ import {
   isBuiltinTargetGroupId,
   isDecorationCustomGroup,
   loadSubToolGroupsState,
+  moveGroupInList,
   normalizeBrushIdForGroup,
   saveSubToolGroupsState,
 } from '../utils/subToolGroups';
@@ -201,7 +203,10 @@ export const subToolGroupStoreActions = {
 
   deleteGroup(groupId: string): void {
     useSubToolGroupStore.setState((prev) => {
-      const groups = prev.groups.filter((g) => g.id !== groupId);
+      // The groups inside it stay in its place
+      const groups = prev.groups
+        .filter((g) => g.id !== groupId)
+        .map((g) => (g.parentId === groupId ? { ...g, parentId: undefined } : g));
       const activeTab = prev.activeTab === groupId ? 'all' : prev.activeTab;
       const activeDecorationTab =
         prev.activeDecorationTab === groupId ? 'all' : prev.activeDecorationTab;
@@ -210,17 +215,36 @@ export const subToolGroupStoreActions = {
     persistCurrentState();
   },
 
+  /** Puts a group in the place of another one, on the same level as that one. */
   reorderGroup(draggedGroupId: string, targetGroupId: string): void {
-    if (!draggedGroupId || !targetGroupId || draggedGroupId === targetGroupId) return;
-    useSubToolGroupStore.setState((prev) => {
-      const fromIdx = prev.groups.findIndex((g) => g.id === draggedGroupId);
-      const toIdx = prev.groups.findIndex((g) => g.id === targetGroupId);
-      if (fromIdx < 0 || toIdx < 0) return prev;
-      const copy = [...prev.groups];
-      const [moved] = copy.splice(fromIdx, 1);
-      copy.splice(toIdx, 0, moved);
-      return { groups: copy };
-    });
+    const { groups } = useSubToolGroupStore.getState();
+    const fromIdx = groups.findIndex((g) => g.id === draggedGroupId);
+    const toIdx = groups.findIndex((g) => g.id === targetGroupId);
+    subToolGroupStoreActions.moveGroup(
+      draggedGroupId,
+      targetGroupId,
+      fromIdx < toIdx ? 'after' : 'before'
+    );
+  },
+
+  moveGroup(groupId: string, targetGroupId: string, place: GroupDropPlace): void {
+    const groups = moveGroupInList(
+      useSubToolGroupStore.getState().groups,
+      groupId,
+      targetGroupId,
+      place
+    );
+    if (!groups) return;
+    useSubToolGroupStore.setState({ groups });
+    persistCurrentState();
+  },
+
+  toggleGroupCollapsed(groupId: string): void {
+    useSubToolGroupStore.setState((prev) => ({
+      groups: prev.groups.map((g) =>
+        g.id === groupId ? { ...g, isCollapsed: !g.isCollapsed } : g
+      ),
+    }));
     persistCurrentState();
   },
 

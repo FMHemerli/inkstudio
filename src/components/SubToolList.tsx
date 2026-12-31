@@ -24,6 +24,7 @@ import {
   Trash2,
   Loader2,
   FolderDown,
+  ArrowUpLeft,
   FolderPlus,
   Folder,
   Gauge,
@@ -115,6 +116,7 @@ import {
 import {
   BuiltinTargetGroupId,
   CustomSubToolGroup,
+  GroupDropPlace,
   SUBTOOL_GROUP_COLOR_SWATCHES,
   SubToolGroupIconId,
   getEffectiveBrushGroupId,
@@ -128,6 +130,8 @@ import {
   SubToolListKind,
   getSectionListKind,
   getNavigableSubToolGroups,
+  getNestedGroups,
+  moveGroupInList,
   resolveShownTab,
   isEraserSubTool,
 } from '../utils/subToolGroups';
@@ -182,7 +186,12 @@ interface ActiveGroupTabPointerDrag {
   name: string;
   pointerX: number;
   pointerY: number;
-  targetGroupId: string | null;
+  target: GroupTabDropTarget | null;
+}
+
+interface GroupTabDropTarget {
+  groupId: string;
+  place: GroupDropPlace;
 }
 
 function resolveBuiltinTipThumbnailUrl(
@@ -803,7 +812,8 @@ function detectBrushDropTarget(
   // 5. Check group section containers (headers, empty zones, bottom padding)
   const secEls = rootEl.querySelectorAll?.('[data-subtool-drop-section]');
   if (secEls) {
-    for (let i = 0; i < secEls.length; i++) {
+    // From the end: a nested section comes after the one around it
+    for (let i = secEls.length - 1; i >= 0; i--) {
       const el = secEls[i] as HTMLElement;
       const gid = el.getAttribute('data-subtool-drop-section');
       if (gid && pointInRect(clientX, clientY, el.getBoundingClientRect())) {
@@ -820,7 +830,7 @@ function detectCustomGroupTabDropTarget(
   clientY: number,
   draggedGroupId: string,
   rootEl: HTMLElement | null
-): string | null {
+): GroupTabDropTarget | null {
   if (!rootEl || !isOverTabBar(clientX, clientY, rootEl)) return null;
   const tabEls = rootEl.querySelectorAll?.('[data-subtool-custom-tab]');
   if (!tabEls) return null;
@@ -828,9 +838,23 @@ function detectCustomGroupTabDropTarget(
   for (let i = 0; i < tabEls.length; i++) {
     const el = tabEls[i] as HTMLElement;
     const gid = el.getAttribute('data-subtool-custom-tab');
-    if (gid && gid !== draggedGroupId && pointInRect(x, clientY, el.getBoundingClientRect())) {
-      return gid;
+    const rect = el.getBoundingClientRect();
+    if (!gid || gid === draggedGroupId || !pointInRect(x, clientY, rect)) continue;
+    // The group menu of the simplified design is a column
+    const isColumn = Boolean(rootEl.querySelector?.('[data-subtool-group-menu]'));
+    const position = isColumn
+      ? (clientY - rect.top) / rect.height
+      : (x - rect.left) / rect.width;
+    const { groups } = useSubToolGroupStore.getState();
+    const canMove = (place: GroupDropPlace) =>
+      moveGroupInList(groups, draggedGroupId, gid, place) !== null;
+    let place: GroupDropPlace = position < 0.5 ? 'before' : 'after';
+    if (canMove('inside')) {
+      // Behind an open group come the groups inside it
+      const isOpen = el.getAttribute('aria-expanded') === 'true';
+      if (position >= 0.3 && (position <= 0.7 || isOpen)) place = 'inside';
     }
+    return canMove(place) ? { groupId: gid, place } : null;
   }
   return null;
 }
@@ -973,7 +997,6 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
 
     const [groupContextMenu, setGroupContextMenu] = useState<{
       group: CustomSubToolGroup;
-      index: number;
       x: number;
       y: number;
     } | null>(null);
@@ -1640,14 +1663,19 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
     };
 
     const handleDeleteGroupWithBrushes = async (group: CustomSubToolGroup) => {
-      const brushIds = group.brushIds.filter((id) => customById.has(id));
+      const nested = getNestedGroups(customGroups, group.id);
+      const brushIds = [group, ...nested]
+        .flatMap((g) => g.brushIds)
+        .filter((id) => customById.has(id));
       const confirmed = await uiStoreActions.confirmDialog({
         variant: 'danger',
         title: t('Delete Group and Brushes'),
-        message: t('Delete group "{name}" together with its brushes ({count})?', {
-          name: group.name,
-          count: brushIds.length,
-        }),
+        message: t(
+          nested.length > 0
+            ? 'Delete group "{name}" with all groups inside it and their brushes ({count})?'
+            : 'Delete group "{name}" together with its brushes ({count})?',
+          { name: group.name, count: brushIds.length }
+        ),
         detail: t(
           'This permanently removes the brushes from your library and cannot be undone. Default brushes return to their sections.'
         ),
@@ -1656,7 +1684,7 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
       });
       if (!confirmed) return;
       const remaining = await deleteBrushesTogether(brushIds);
-      removeGroup(group);
+      [...nested, group].forEach(removeGroup);
       cleanUpDeletedBrushes(brushIds, remaining);
       uiStoreActions.showToast(t('Deleted group "{name}"', { name: group.name }));
     };
@@ -1685,21 +1713,27 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
     };
 
     const handleDeleteCustomGroup = async (group: CustomSubToolGroup) => {
+      const hasNested = getNestedGroups(customGroups, group.id).length > 0;
+      const brushDetail = group.brushIds.some((id) => customById.has(id))
+        ? t(
+            'Its brushes are kept, and imported ones move to "Imported". To remove them too, use "Delete Group and Brushes".'
+          )
+        : group.brushIds.length === 1
+          ? t('Its 1 sub tool will safely return to their default sections.')
+          : group.brushIds.length > 1
+            ? t('Its {count} sub tools will safely return to their default sections.', {
+                count: group.brushIds.length,
+              })
+            : hasNested
+              ? ''
+              : t('This removes the empty custom Sub Tool group.');
       const confirmed = await uiStoreActions.confirmDialog({
         variant: 'danger',
         title: t('Delete Sub Tool Group'),
         message: t('Delete custom group "{name}"?', { name: group.name }),
-        detail: group.brushIds.some((id) => customById.has(id))
-          ? t(
-              'Its brushes are kept, and imported ones move to "Imported". To remove them too, use "Delete Group and Brushes".'
-            )
-          : group.brushIds.length === 1
-            ? t('Its 1 sub tool will safely return to their default sections.')
-            : group.brushIds.length > 1
-              ? t('Its {count} sub tools will safely return to their default sections.', {
-                  count: group.brushIds.length,
-                })
-              : t('This removes the empty custom Sub Tool group.'),
+        detail: [brushDetail, hasNested && t('The groups inside it are kept.')]
+          .filter(Boolean)
+          .join(' '),
         confirmLabel: t('Delete Group'),
         cancelLabel: t('Cancel'),
       });
@@ -1744,14 +1778,13 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
       });
     };
 
-    const openGroupMenu = (e: React.MouseEvent, group: CustomSubToolGroup, index: number) => {
+    const openGroupMenu = (e: React.MouseEvent, group: CustomSubToolGroup) => {
       e.preventDefault();
       e.stopPropagation();
       setBrushContextMenu(null);
       setSectionMenu(null);
       setGroupContextMenu({
         group,
-        index,
         x: besidePointer(e.clientX),
         y: e.clientY,
       });
@@ -2231,13 +2264,13 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
         const startY = e.clientY;
         let isDragging = false;
         let cleanedUp = false;
-        let latestTargetGroupId: string | null = null;
+        let latestTarget: GroupTabDropTarget | null = null;
         let pointerX = startX;
         let pointerY = startY;
 
         const updateTarget = () => {
           if (!isDragging) return;
-          latestTargetGroupId = detectCustomGroupTabDropTarget(
+          latestTarget = detectCustomGroupTabDropTarget(
             pointerX,
             pointerY,
             group.id,
@@ -2248,7 +2281,7 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
             name: group.name,
             pointerX,
             pointerY,
-            targetGroupId: latestTargetGroupId,
+            target: latestTarget,
           });
         };
         const edgeScroll = createTabEdgeScroll(updateTarget);
@@ -2313,17 +2346,17 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
         const onUp = () => {
           updateTarget();
           const wasDragging = isDragging;
-          const targetId = latestTargetGroupId;
+          const target = latestTarget;
           cleanup();
           if (!wasDragging) return;
           suppressNextClickRef.current = true;
           setTimeout(() => {
             suppressNextClickRef.current = false;
           }, 0);
-          if (targetId && targetId !== group.id) {
+          if (target) {
             stayingTabRef.current =
               tabStripRef.current?.querySelector?.('[data-active-tab="true"]') ?? null;
-            subToolGroupStoreActions.reorderGroup(group.id, targetId);
+            subToolGroupStoreActions.moveGroup(group.id, target.groupId, target.place);
           }
         };
 
@@ -2983,11 +3016,13 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
 
     const renderCustomGroupSection = (
       group: CustomSubToolGroup,
-      groupIndex: number,
       isFocusedSingleView: boolean
-    ) => {
+    ): React.ReactElement => {
       const sectionKey = `custom-group:${group.id}`;
-      const isCollapsed = !isFocusedSingleView && Boolean(collapsedSections[sectionKey]);
+      const nestedGroups = getNestedGroups(shownCustomGroups, group.id);
+      const isCollapsed =
+        !isFocusedSingleView &&
+        Boolean(nestedGroups.length > 0 ? group.isCollapsed : collapsedSections[sectionKey]);
       const groupShortcut = shortcuts[getSubToolGroupCommandId(group.id)] || '';
       const isRenaming = renamingGroupId === group.id;
       const isAddingBrushes = addBrushesGroupId === group.id;
@@ -2995,9 +3030,15 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
         activeBrushDrag?.target?.kind === 'group-section' &&
         activeBrushDrag.target.groupId === group.id;
 
-      const resolvedMembers = (shownEntries?.get(group.id) ?? group.brushIds)
-        .map((bid) => resolveMemberEntry(bid))
-        .filter((x): x is NonNullable<typeof x> => x !== null);
+      const resolveMembers = (g: CustomSubToolGroup) =>
+        (shownEntries?.get(g.id) ?? g.brushIds)
+          .map((bid) => resolveMemberEntry(bid))
+          .filter((x): x is NonNullable<typeof x> => x !== null);
+      const resolvedMembers = resolveMembers(group);
+      const memberCount = nestedGroups.reduce(
+        (sum, g) => sum + resolveMembers(g).length,
+        resolvedMembers.length
+      );
 
       return (
         <div
@@ -3038,14 +3079,19 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
             ) : (
               <button
                 type="button"
-                onClick={() =>
-                  isFocusedSingleView ? undefined : toggleSection(sectionKey)
-                }
+                onClick={() => {
+                  if (isFocusedSingleView) return;
+                  if (nestedGroups.length > 0) {
+                    subToolGroupStoreActions.toggleGroupCollapsed(group.id);
+                  } else {
+                    toggleSection(sectionKey);
+                  }
+                }}
                 onDoubleClick={() => {
                   setRenamingGroupId(group.id);
                   setRenameDraft(group.name);
                 }}
-                onContextMenu={(e) => openGroupMenu(e, group, groupIndex)}
+                onContextMenu={(e) => openGroupMenu(e, group)}
                 className={`flex items-center gap-1 min-w-0 flex-1 text-left select-none cursor-pointer ${
                   brushListStyle === 'tips'
                     ? 'pointer-coarse:py-0.5 text-[11px] leading-[15px] text-ui-secondary hover:text-ui-primary'
@@ -3079,7 +3125,7 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
                     brushListStyle === 'tips' ? 'text-[10px] ml-auto pr-1' : 'text-[9px]'
                   } text-ui-muted font-ui-mono tabular-nums shrink-0`}
                 >
-                  {resolvedMembers.length}
+                  {memberCount}
                 </span>
               </button>
             )}
@@ -3114,7 +3160,7 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
               <button
                 type="button"
                 data-testid={`subtool-group-menu-btn-${group.id}`}
-                onClick={(e) => openGroupMenu(e, group, groupIndex)}
+                onClick={(e) => openGroupMenu(e, group)}
                 title={t('Options for "{name}"', { name: group.name })}
                 className="p-0.5 rounded-ui-xs text-ui-muted hover:text-ui-primary hover:bg-ui-control-hover cursor-pointer"
               >
@@ -3206,6 +3252,7 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
           )}
 
           {!isCollapsed &&
+            (resolvedMembers.length > 0 || nestedGroups.length === 0) &&
             (resolvedMembers.length === 0 ? (
               <div className="mx-0.5 px-2 py-2 rounded-ui-sm border border-dashed border-ui-default bg-ui-input text-center space-y-1">
                 <div className="text-[10px] text-ui-muted">
@@ -3222,6 +3269,12 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
             ) : (
               renderBrushCollection(resolvedMembers, group.id)
             ))}
+
+          {!isCollapsed && nestedGroups.length > 0 && (
+            <div className="ml-1.5 pl-1.5 border-l border-ui-default space-y-1">
+              {nestedGroups.map((g) => renderCustomGroupSection(g, false))}
+            </div>
+          )}
         </div>
       );
     };
@@ -3304,6 +3357,117 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
       className:
         'flex-1 min-w-0 pl-2 pr-4 scroll-px-4 flex items-center gap-0.5 overflow-x-auto overflow-y-hidden no-scrollbar [mask-image:linear-gradient(to_right,transparent,black_8px,black_calc(100%-16px),transparent)]',
     };
+
+    const renderCustomGroupTabs = (
+      groups: readonly CustomSubToolGroup[],
+      activeId: string,
+      openTab: (groupId: string) => void
+    ) => {
+      const collapsedIds = new Set(groups.filter((g) => g.isCollapsed).map((g) => g.id));
+      const activeParentId = groups.find((g) => g.id === activeId)?.parentId;
+      return groups.map((group) => {
+        if (group.parentId && collapsedIds.has(group.parentId)) return null;
+        const isParent = groups.some((g) => g.parentId === group.id);
+        const isOpen = isParent && !group.isCollapsed;
+        // A collapsed group stands in for the open one inside it
+        const isTabActive =
+          activeId === group.id || (isParent && !isOpen && activeParentId === group.id);
+        const grpShortcut = shortcuts[getSubToolGroupCommandId(group.id)];
+        const isBrushDropOver =
+          activeBrushDrag?.target?.kind === 'group-tab' &&
+          activeBrushDrag.target.groupId === group.id;
+        const groupDropPlace =
+          activeGroupDrag?.target?.groupId === group.id ? activeGroupDrag.target.place : null;
+        const isDropOver = isBrushDropOver || groupDropPlace === 'inside';
+        const dropEdgeClass =
+          groupDropPlace === 'before'
+            ? isGroupMenu
+              ? 'shadow-[inset_0_2px_0_var(--ui-accent)]'
+              : 'shadow-[inset_2px_0_0_var(--ui-accent)]'
+            : groupDropPlace === 'after'
+              ? isGroupMenu
+                ? 'shadow-[inset_0_-2px_0_var(--ui-accent)]'
+                : 'shadow-[inset_-2px_0_0_var(--ui-accent)]'
+              : '';
+
+        return (
+          <button
+            key={group.id}
+            type="button"
+            data-testid={`subtool-group-tab-${group.id}`}
+            data-active-tab={isTabActive}
+            data-subtool-drop-tab={group.id}
+            data-subtool-custom-tab={group.id}
+            data-subtool-nested-tab={group.parentId ? 'true' : undefined}
+            aria-expanded={isParent ? isOpen : undefined}
+            onPointerDown={(e) => startCustomGroupTabDrag(e, group)}
+            onClick={(e) => {
+              if (suppressNextClickRef.current) return;
+              // The second click of a double-click renames. The group menu closes on a click
+              const togglesOpen =
+                isParent && !isGroupMenu && !(e?.detail > 1) && (activeId === group.id || !isOpen);
+              if (togglesOpen) subToolGroupStoreActions.toggleGroupCollapsed(group.id);
+              openTab(group.id);
+            }}
+            onDoubleClick={() => {
+              openTab(group.id);
+              setRenamingGroupId(group.id);
+              setRenameDraft(group.name);
+            }}
+            onContextMenu={(e) => openGroupMenu(e, group)}
+            title={t('{name}{shortcut} — Ctrl+drag brushes here or right-click for options', {
+              name: group.name,
+              shortcut: grpShortcut ? ` (${formatShortcutLabel(grpShortcut)})` : '',
+            })}
+            className={`relative h-5 px-1.5 rounded-ui-xs flex items-center gap-1 text-[10px] shrink-0 max-w-[100px] touch-pan-x transition-colors cursor-pointer border ${
+              isDropOver
+                ? 'bg-ui-accent-subtle text-ui-accent border-ui-accent ring-1 ring-ui-accent'
+                : isTabActive
+                  ? 'bg-ui-accent-subtle text-ui-primary font-medium border-ui-accent-border/45'
+                  : `text-ui-secondary hover:text-ui-primary hover:bg-ui-control-hover border-transparent ${
+                      group.parentId ? 'bg-ui-control' : ''
+                    }`
+            } ${dropEdgeClass}`}
+          >
+            {isParent && (
+              <span
+                data-testid={`subtool-group-tab-toggle-${group.id}`}
+                // The tab must not capture the pointer, or the click would go to it
+                onPointerDown={(e) => e.stopPropagation()}
+                onDoubleClick={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  subToolGroupStoreActions.toggleGroupCollapsed(group.id);
+                }}
+                className="-ml-1 h-full flex items-center shrink-0 text-ui-icon-muted hover:text-ui-primary"
+              >
+                {isOpen ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+              </span>
+            )}
+            {group.color ? (
+              <span
+                className="w-1.5 h-1.5 rounded-full shrink-0"
+                style={{ backgroundColor: group.color }}
+              />
+            ) : (
+              renderGroupIcon(group.icon, group.color)
+            )}
+            <span className="truncate">{group.name}</span>
+            {isTabActive && !isDropOver && (
+              <span className="absolute bottom-0 left-1 right-1 h-[2px] bg-ui-accent rounded-full" />
+            )}
+          </button>
+        );
+      });
+    };
+
+    // Neighbours of the group whose menu is open, on its own level
+    const menuGroup = groupContextMenu?.group;
+    const menuSiblings = menuGroup
+      ? shownCustomGroups.filter((g) => g.parentId === menuGroup.parentId)
+      : [];
+    const menuGroupIndex = menuSiblings.findIndex((g) => g.id === menuGroup?.id);
+    const menuGroupParent = customGroups.find((g) => g.id === menuGroup?.parentId);
 
     // Quiet panels keep the brush buttons below the list; the group menu has its own place for them
     const isActionBarBelow = quietPanels && !isGroupMenu;
@@ -3477,60 +3641,11 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
               </button>
 
               {/* User Custom Decoration SubTool Group Tabs */}
-              {decorationCustomGroups.map((group, idx) => {
-                const isTabActive = effectiveActiveDecorationTab === group.id;
-                const grpShortcut = shortcuts[getSubToolGroupCommandId(group.id)];
-                const isBrushDropOver =
-                  activeBrushDrag?.target?.kind === 'group-tab' &&
-                  activeBrushDrag.target.groupId === group.id;
-                const isGroupReorderOver = activeGroupDrag?.targetGroupId === group.id;
-
-                return (
-                  <button
-                    key={group.id}
-                    type="button"
-                    data-testid={`subtool-group-tab-${group.id}`}
-                    data-active-tab={isTabActive}
-                    data-subtool-drop-tab={group.id}
-                    data-subtool-custom-tab={group.id}
-                    onPointerDown={(e) => startCustomGroupTabDrag(e, group)}
-                    onClick={() => {
-                      if (suppressNextClickRef.current) return;
-                      subToolGroupStoreActions.setActiveDecorationTab(group.id);
-                    }}
-                    onDoubleClick={() => {
-                      subToolGroupStoreActions.setActiveDecorationTab(group.id);
-                      setRenamingGroupId(group.id);
-                      setRenameDraft(group.name);
-                    }}
-                    onContextMenu={(e) => openGroupMenu(e, group, idx)}
-                    title={t('{name}{shortcut} — Ctrl+drag brushes here or right-click for options', {
-                      name: group.name,
-                      shortcut: grpShortcut ? ` (${formatShortcutLabel(grpShortcut)})` : '',
-                    })}
-                    className={`relative h-5 px-1.5 rounded-ui-xs flex items-center gap-1 text-[10px] shrink-0 max-w-[100px] touch-pan-x transition-colors cursor-pointer border ${
-                      isBrushDropOver || isGroupReorderOver
-                        ? 'bg-ui-accent-subtle text-ui-accent border-ui-accent ring-1 ring-ui-accent'
-                        : isTabActive
-                          ? 'bg-ui-accent-subtle text-ui-primary font-medium border-ui-accent-border/45'
-                          : 'text-ui-secondary hover:text-ui-primary hover:bg-ui-control-hover border-transparent'
-                    }`}
-                  >
-                    {group.color ? (
-                      <span
-                        className="w-1.5 h-1.5 rounded-full shrink-0"
-                        style={{ backgroundColor: group.color }}
-                      />
-                    ) : (
-                      renderGroupIcon(group.icon, group.color)
-                    )}
-                    <span className="truncate">{group.name}</span>
-                    {isTabActive && !isBrushDropOver && !isGroupReorderOver && (
-                      <span className="absolute bottom-0 left-1 right-1 h-[2px] bg-ui-accent rounded-full" />
-                    )}
-                  </button>
-                );
-              })}
+              {renderCustomGroupTabs(
+                decorationCustomGroups,
+                effectiveActiveDecorationTab,
+                subToolGroupStoreActions.setActiveDecorationTab
+              )}
 
               {DECORATION_BRUSH_SECTIONS.map((sec) => {
                 const isTabActive = effectiveActiveDecorationTab === sec.id;
@@ -3597,60 +3712,11 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
             </button>
 
             {/* User Custom SubTool Group Tabs */}
-            {tabCustomGroups.map((group, idx) => {
-              const isTabActive = effectiveActiveTab === group.id;
-              const grpShortcut = shortcuts[getSubToolGroupCommandId(group.id)];
-              const isBrushDropOver =
-                activeBrushDrag?.target?.kind === 'group-tab' &&
-                activeBrushDrag.target.groupId === group.id;
-              const isGroupReorderOver = activeGroupDrag?.targetGroupId === group.id;
-
-              return (
-                <button
-                  key={group.id}
-                  type="button"
-                  data-testid={`subtool-group-tab-${group.id}`}
-                  data-active-tab={isTabActive}
-                  data-subtool-drop-tab={group.id}
-                  data-subtool-custom-tab={group.id}
-                  onPointerDown={(e) => startCustomGroupTabDrag(e, group)}
-                  onClick={() => {
-                    if (suppressNextClickRef.current) return;
-                    subToolGroupStoreActions.setActiveTab(group.id);
-                  }}
-                  onDoubleClick={() => {
-                    subToolGroupStoreActions.setActiveTab(group.id);
-                    setRenamingGroupId(group.id);
-                    setRenameDraft(group.name);
-                  }}
-                  onContextMenu={(e) => openGroupMenu(e, group, idx)}
-                  title={t('{name}{shortcut} — Ctrl+drag brushes here or right-click for options', {
-                    name: group.name,
-                    shortcut: grpShortcut ? ` (${formatShortcutLabel(grpShortcut)})` : '',
-                  })}
-                  className={`relative h-5 px-1.5 rounded-ui-xs flex items-center gap-1 text-[10px] shrink-0 max-w-[100px] touch-pan-x transition-colors cursor-pointer border ${
-                    isBrushDropOver || isGroupReorderOver
-                      ? 'bg-ui-accent-subtle text-ui-accent border-ui-accent ring-1 ring-ui-accent'
-                      : isTabActive
-                        ? 'bg-ui-accent-subtle text-ui-primary font-medium border-ui-accent-border/45'
-                        : 'text-ui-secondary hover:text-ui-primary hover:bg-ui-control-hover border-transparent'
-                  }`}
-                >
-                  {group.color ? (
-                    <span
-                      className="w-1.5 h-1.5 rounded-full shrink-0"
-                      style={{ backgroundColor: group.color }}
-                    />
-                  ) : (
-                    renderGroupIcon(group.icon, group.color)
-                  )}
-                  <span className="truncate">{group.name}</span>
-                  {isTabActive && !isBrushDropOver && !isGroupReorderOver && (
-                    <span className="absolute bottom-0 left-1 right-1 h-[2px] bg-ui-accent rounded-full" />
-                  )}
-                </button>
-              );
-            })}
+            {renderCustomGroupTabs(
+              tabCustomGroups,
+              effectiveActiveTab,
+              subToolGroupStoreActions.setActiveTab
+            )}
 
             {/* Built-in Category Tabs (now full drop targets so you can move ANY brush into ANY group!) */}
             {tabSections.map((sec) => {
@@ -3866,16 +3932,14 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
 
           {/* Focused Single Custom Group View (works in both Brush and Decoration modes) */}
           {activeCustomGroup &&
-            renderCustomGroupSection(
-              activeCustomGroup,
-              shownCustomGroups.findIndex((g) => g.id === activeCustomGroup.id),
-              true
-            )}
+            renderCustomGroupSection(activeCustomGroup, true)}
 
           {/* 'All' View: User Custom Groups at top (scoped to active tool mode) */}
           {((isDecorationMode && effectiveActiveDecorationTab === 'all') ||
             (!isDecorationMode && effectiveActiveTab === 'all')) &&
-            shownCustomGroups.map((group, idx) => renderCustomGroupSection(group, idx, false))}
+            shownCustomGroups
+              .filter((group) => !group.parentId)
+              .map((group) => renderCustomGroupSection(group, false))}
 
           {/* Decoration Tool Group Sections (Background, Clothing, Effect — CSP-style) */}
           {isDecorationMode &&
@@ -4230,6 +4294,13 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
             >
               <Folder className="w-3 h-3 text-ui-accent" />
               <span>{activeGroupDrag.name}</span>
+              {activeGroupDrag.target?.place === 'inside' && (
+                <span className="text-ui-accent">
+                  {t('Move to {group}', {
+                    group: getGroupDisplayLabel(activeGroupDrag.target.groupId, customGroups),
+                  })}
+                </span>
+              )}
             </div>,
             document.body
           )}
@@ -4698,11 +4769,11 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
 
               <button
                 type="button"
-                disabled={groupContextMenu.index <= 0}
+                disabled={menuGroupIndex <= 0}
                 onClick={() => {
                   subToolGroupStoreActions.reorderGroup(
                     groupContextMenu.group.id,
-                    shownCustomGroups[groupContextMenu.index - 1].id
+                    menuSiblings[menuGroupIndex - 1].id
                   );
                   setGroupContextMenu(null);
                 }}
@@ -4714,11 +4785,11 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
 
               <button
                 type="button"
-                disabled={groupContextMenu.index >= shownCustomGroups.length - 1}
+                disabled={menuGroupIndex >= menuSiblings.length - 1}
                 onClick={() => {
                   subToolGroupStoreActions.reorderGroup(
                     groupContextMenu.group.id,
-                    shownCustomGroups[groupContextMenu.index + 1].id
+                    menuSiblings[menuGroupIndex + 1].id
                   );
                   setGroupContextMenu(null);
                 }}
@@ -4727,6 +4798,27 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
                 <ArrowRight className="w-3 h-3 text-ui-muted" />
                 <span>{t('Move Group Right')}</span>
               </button>
+
+              {menuGroupParent && (
+                <button
+                  type="button"
+                  data-testid="subtool-grp-ctx-take-out"
+                  onClick={() => {
+                    subToolGroupStoreActions.moveGroup(
+                      groupContextMenu.group.id,
+                      menuGroupParent.id,
+                      'after'
+                    );
+                    setGroupContextMenu(null);
+                  }}
+                  className="w-full flex items-center gap-1.5 px-2 py-1 rounded-ui-sm hover:bg-ui-control-hover cursor-pointer text-left"
+                >
+                  <ArrowUpLeft className="w-3 h-3 text-ui-muted shrink-0" />
+                  <span className="truncate">
+                    {t('Take Out of "{group}"', { group: menuGroupParent.name })}
+                  </span>
+                </button>
+              )}
 
               <div className="my-0.5 border-t border-ui-subtle" />
 
@@ -4744,7 +4836,10 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
                 <span>{t('Delete Group')}</span>
               </button>
 
-              {groupContextMenu.group.brushIds.some((id) => customById.has(id)) && (
+              {[
+                groupContextMenu.group,
+                ...getNestedGroups(customGroups, groupContextMenu.group.id),
+              ].some((g) => g.brushIds.some((id) => customById.has(id))) && (
                 <button
                   type="button"
                   data-testid="subtool-grp-ctx-delete-with-brushes"

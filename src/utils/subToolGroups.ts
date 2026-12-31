@@ -71,11 +71,71 @@ export interface CustomSubToolGroup {
   brushIds: BrushPresetId[];
   /** Last selected brush inside this group so opening the group restores it (CSP-style) */
   lastActiveBrushId?: BrushPresetId;
+  /** Group this one lies in. Only one level deep: a group with a parent holds no groups itself */
+  parentId?: string;
+  /** Hides the groups inside this one, in the tab row and in the 'all' view */
+  isCollapsed?: boolean;
   createdAt: number;
 }
 
 export function isDecorationCustomGroup(group: CustomSubToolGroup): boolean {
   return group.toolScope === 'decoration';
+}
+
+export type GroupDropPlace = 'before' | 'inside' | 'after';
+
+export function getNestedGroups(
+  groups: readonly CustomSubToolGroup[],
+  parentId: string
+): CustomSubToolGroup[] {
+  return groups.filter((g) => g.parentId === parentId);
+}
+
+/** "PFE / Creatures" for a nested group, else its name. */
+export function getGroupPathLabel(
+  group: CustomSubToolGroup,
+  groups: readonly CustomSubToolGroup[]
+): string {
+  const parent = group.parentId && groups.find((g) => g.id === group.parentId);
+  return parent ? `${parent.name} / ${group.name}` : group.name;
+}
+
+/** Drops parents that cannot hold the group, and puts nested groups right behind their parent. */
+export function normalizeGroupNesting(groups: readonly CustomSubToolGroup[]): CustomSubToolGroup[] {
+  const byId = new Map(groups.map((g) => [g.id, g]));
+  const checked = groups.map((g) => {
+    if (!g.parentId) return g;
+    const parent = byId.get(g.parentId);
+    if (parent && !parent.parentId && isDecorationCustomGroup(parent) === isDecorationCustomGroup(g)) {
+      return g;
+    }
+    return { ...g, parentId: undefined };
+  });
+  return checked
+    .filter((g) => !g.parentId)
+    .flatMap((g) => [g, ...getNestedGroups(checked, g.id)]);
+}
+
+/** The groups after moving one next to or into another, or null when it cannot go there. */
+export function moveGroupInList(
+  groups: readonly CustomSubToolGroup[],
+  groupId: string,
+  targetId: string,
+  place: GroupDropPlace
+): CustomSubToolGroup[] | null {
+  const moved = groups.find((g) => g.id === groupId);
+  const target = groups.find((g) => g.id === targetId);
+  if (!moved || !target || moved === target) return null;
+  if (isDecorationCustomGroup(moved) !== isDecorationCustomGroup(target)) return null;
+  if (place === 'inside' && target.parentId) return null;
+  const parentId = place === 'inside' ? target.id : target.parentId;
+  if (parentId && getNestedGroups(groups, groupId).length > 0) return null;
+
+  const next = groups.filter((g) => g !== moved);
+  const index =
+    place === 'inside' ? next.length : next.indexOf(target) + (place === 'after' ? 1 : 0);
+  next.splice(index, 0, { ...moved, parentId });
+  return normalizeGroupNesting(next);
 }
 
 /**
@@ -233,6 +293,8 @@ export function sanitizeSubToolGroupsState(raw: unknown): PersistedSubToolGroups
       ...(toolScope ? { toolScope } : {}),
       brushIds,
       lastActiveBrushId,
+      ...(typeof g.parentId === 'string' ? { parentId: g.parentId } : {}),
+      ...(g.isCollapsed === true ? { isCollapsed: true } : {}),
       createdAt,
     });
   }
@@ -313,7 +375,7 @@ export function sanitizeSubToolGroupsState(raw: unknown): PersistedSubToolGroups
 
   return {
     version: 1,
-    groups,
+    groups: normalizeGroupNesting(groups),
     activeTab,
     activeDecorationTab,
     brushGroupOverrides,
@@ -534,7 +596,9 @@ export function getOrderedSubToolIdsForTab(
 ): BrushPresetId[] {
   const customGroup = customGroups.find((g) => g.id === activeTab);
   if (customGroup) {
-    return getCustomGroupBrushIds(customGroup, customBrushes, listKind);
+    return [customGroup, ...getNestedGroups(customGroups, customGroup.id)].flatMap((g) =>
+      getCustomGroupBrushIds(g, customBrushes, listKind)
+    );
   }
 
   if (isBuiltinTargetGroupId(activeTab)) {
@@ -590,7 +654,7 @@ export interface NavigableSubToolGroupEntry {
  * Returns the ordered list of Sub Tool Groups for Next/Previous SubTool Group navigation
  * (custom groups first, then non-empty built-in sections, then Imported if non-empty).
  * With `listKind`, a custom group is listed when it holds brushes of that list, or when it is
- * empty and belongs to it.
+ * empty and belongs to it, or when a group inside it is listed.
  */
 export function getNavigableSubToolGroups(
   customGroups: readonly CustomSubToolGroup[],
@@ -601,18 +665,23 @@ export function getNavigableSubToolGroups(
 ): NavigableSubToolGroupEntry[] {
   const entries: NavigableSubToolGroupEntry[] = [];
 
-  for (const g of customGroups) {
-    if (isDecorationCustomGroup(g)) continue;
-    const brushIds = getCustomGroupBrushIds(g, customBrushes, listKind);
-    if (
-      listKind &&
-      brushIds.length === 0 &&
-      ((g.toolScope ?? 'brush') !== listKind ||
-        getValidBrushIdsInCustomGroup(g, customBrushes).length > 0)
-    ) {
-      continue;
-    }
-    entries.push({ id: g.id, label: g.name, isCustom: true, brushIds });
+  const customEntries = customGroups
+    .filter((g) => !isDecorationCustomGroup(g))
+    .map((group) => {
+      const brushIds = getCustomGroupBrushIds(group, customBrushes, listKind);
+      const isListed =
+        !listKind ||
+        brushIds.length > 0 ||
+        ((group.toolScope ?? 'brush') === listKind &&
+          getValidBrushIdsInCustomGroup(group, customBrushes).length === 0);
+      return { group, brushIds, isListed };
+    });
+  const listedParentIds = new Set(
+    customEntries.filter((e) => e.isListed).map((e) => e.group.parentId)
+  );
+  for (const { group, brushIds, isListed } of customEntries) {
+    if (!isListed && !listedParentIds.has(group.id)) continue;
+    entries.push({ id: group.id, label: group.name, isCustom: true, brushIds });
   }
 
   for (const sec of BUILTIN_BRUSH_SECTIONS) {
@@ -685,7 +754,9 @@ export function getOrderedDecorationSubToolIdsForTab(
     (g) => g.id === activeDecorationTab && isDecorationCustomGroup(g)
   );
   if (decoCustomGroup) {
-    return getValidBrushIdsInCustomGroup(decoCustomGroup, customBrushes);
+    return [decoCustomGroup, ...getNestedGroups(customGroups, decoCustomGroup.id)].flatMap((g) =>
+      getValidBrushIdsInCustomGroup(g, customBrushes)
+    );
   }
   if (isDecorationCategory(activeDecorationTab)) {
     return getOrderedBrushIdsInBuiltinGroup(

@@ -968,6 +968,10 @@ export const JA_BRUSHES: TranslationDictionary = {
   'Color {label}': 'カラー: {label}',
   'Move Group Left': 'グループを左へ移動',
   'Move Group Right': 'グループを右へ移動',
+  'Take Out of "{group}"': '「{group}」から出す',
+  'The groups inside it are kept.': '中のグループは残ります。',
+  'Delete group "{name}" with all groups inside it and their brushes ({count})?':
+    'グループ「{name}」を、中のすべてのグループとブラシ（{count}個）ごと削除しますか？',
   'Move to Sub Tool Group': 'サブツールグループへ移動',
   'Move to {group}': '「{group}」へ移動',
   'Moved "{name}" to "{group}"': '「{name}」を「{group}」に移動しました',

@@ -1644,6 +1644,126 @@ describe('UI & GlobalShortcutListener Integration for Custom Groups, SubTool Sho
     }
   });
 
+  describe('groups inside a group', () => {
+    const make = (name: string, initialBrushIds: string[] = []) =>
+      subToolGroupStoreActions.createGroup({ name, initialBrushIds, selectTab: false }).id;
+    const names = () => useSubToolGroupStore.getState().groups.map((g) => g.name);
+    const parentOf = (id: string) =>
+      useSubToolGroupStore.getState().groups.find((g) => g.id === id)?.parentId;
+    const byId = (id: string) => dom.container.findByAttr('data-testid', id);
+    const render = () =>
+      act(() => {
+        root = createRoot(dom.container as unknown as Element);
+        root.render(<SubToolList customBrushes={[customBrush]} setCustomBrushes={() => {}} />);
+      });
+
+    it('keeps nested groups behind their parent, one level deep, also after a reload', () => {
+      const [plants, other, pfe, fire] = ['Plants', 'Other', 'PFE', 'Fire'].map((n) => make(n));
+      subToolGroupStoreActions.moveGroup(plants, pfe, 'inside');
+      subToolGroupStoreActions.moveGroup(fire, plants, 'before');
+      expect(names()).toEqual(['Other', 'PFE', 'Fire', 'Plants']);
+      expect([parentOf(plants), parentOf(fire)]).toEqual([pfe, pfe]);
+
+      // Neither a parent nor a nested group takes part in a second level
+      subToolGroupStoreActions.moveGroup(pfe, other, 'inside');
+      subToolGroupStoreActions.moveGroup(other, plants, 'inside');
+      expect([parentOf(pfe), parentOf(other)]).toEqual([undefined, undefined]);
+
+      // The whole group moves
+      subToolGroupStoreActions.moveGroup(pfe, other, 'before');
+      subToolGroupStoreActions.toggleGroupCollapsed(pfe);
+      expect(names()).toEqual(['PFE', 'Fire', 'Plants', 'Other']);
+      const saved = useSubToolGroupStore.getState().groups;
+      subToolGroupStoreActions.reloadFromStorage();
+      expect(useSubToolGroupStore.getState().groups).toEqual(saved);
+
+      subToolGroupStoreActions.deleteGroup(pfe);
+      expect(names()).toEqual(['Fire', 'Plants', 'Other']);
+      expect([parentOf(plants), parentOf(fire)]).toEqual([undefined, undefined]);
+    });
+
+    it('repairs broken parents in saved data', () => {
+      const group = (id: string, parentId?: string, toolScope?: string) => ({
+        id, name: id, brushIds: [], createdAt: 1, parentId, toolScope,
+      });
+      const { groups } = sanitizeSubToolGroupsState({
+        groups: [
+          group('a', 'b'), group('b', 'a'), group('c', 'gone'), group('d', 'd'),
+          group('deco', undefined, 'decoration'), group('e', 'deco'),
+        ],
+      });
+      expect(groups.map((g) => g.id)).toEqual(['a', 'b', 'c', 'd', 'deco', 'e']);
+      expect(groups.every((g) => g.parentId === undefined)).toBe(true);
+    });
+
+    it('lists the brushes of nested groups in the parent, and the parent of a listed eraser group', () => {
+      const pfe = make('PFE', ['g-pen']);
+      const plants = make('Plants', ['hard-round']);
+      const erasers = subToolGroupStoreActions.createGroup({
+        name: 'Erasers', toolScope: 'eraser', selectTab: false,
+      }).id;
+      subToolGroupStoreActions.moveGroup(plants, pfe, 'inside');
+      subToolGroupStoreActions.moveGroup(erasers, pfe, 'inside');
+      const { groups } = useSubToolGroupStore.getState();
+      expect(getOrderedSubToolIdsForTab(pfe, groups, [])).toEqual(['g-pen', 'hard-round']);
+      act(() => toolStoreActions.selectTool('eraser'));
+      render();
+      expect(byId(`subtool-group-tab-${pfe}`)).toBeTruthy();
+      expect(byId(`subtool-group-tab-${erasers}`)).toBeTruthy();
+      expect(byId(`subtool-group-tab-${plants}`)).toBeFalsy();
+    });
+
+    it('nests a group dropped on the middle of a tab, folds it and takes it out again', () => {
+      const [pfe, plants] = [make('PFE'), make('Plants', ['hard-round'])];
+      act(() => subToolGroupStoreActions.setActiveTab('all'));
+      render();
+      const place = (el: unknown, left: number, width: number) =>
+        Object.assign(el as object, {
+          getBoundingClientRect: () => ({ left, top: 0, width, height: 20, right: left + width, bottom: 20 }),
+        });
+      place(byId('subtool-group-tab-bar'), 0, 200);
+      place(byId(`subtool-group-tab-${pfe}`), 100, 40);
+      act(() => {
+        invokeReactProp(byId(`subtool-group-tab-${plants}`)!, 'onPointerDown', {
+          button: 0, clientX: 160, clientY: 10,
+        });
+      });
+      act(() => {
+        dom.window.dispatchEvent({ type: 'pointermove', clientX: 120, clientY: 10 } as never);
+      });
+      expect(dom.body.textContent).toContain('Move to PFE');
+      act(() => {
+        dom.window.dispatchEvent({ type: 'pointerup', clientX: 120, clientY: 10 } as never);
+      });
+      expect(parentOf(plants)).toBe(pfe);
+      expect(byId(`subtool-custom-group-section-${plants}`)).toBeTruthy();
+
+      const toggle = () =>
+        act(() => {
+          invokeReactProp(byId(`subtool-group-tab-toggle-${pfe}`)!, 'onClick', { stopPropagation: () => {} });
+        });
+      act(() => subToolGroupStoreActions.setActiveTab(plants));
+      toggle();
+      expect(byId(`subtool-group-tab-${plants}`)).toBeFalsy();
+      // The folded group stands in for the open one
+      expect(byId(`subtool-group-tab-${pfe}`)!.getAttribute('data-active-tab')).toBe('true');
+      act(() => subToolGroupStoreActions.setActiveTab('all'));
+      expect(byId(`subtool-custom-group-section-${plants}`)).toBeFalsy();
+      toggle();
+
+      act(() => {
+        invokeReactProp(byId(`subtool-group-tab-${plants}`)!, 'onContextMenu', {
+          clientX: 0, clientY: 0, preventDefault: () => {}, stopPropagation: () => {},
+        });
+      });
+      act(() => {
+        invokeReactProp(dom.body.findByAttr('data-testid', 'subtool-grp-ctx-take-out')!, 'onClick', {});
+      });
+      expect(parentOf(plants)).toBeUndefined();
+      expect(names()).toEqual(['PFE', 'Plants']);
+    });
+  });
+
   it('leaves the row where it is when a dragged group is dropped', () => {
     const { shown } = watchTabs();
     const ids = ['One', 'Two'].map(
@@ -1668,7 +1788,7 @@ describe('UI & GlobalShortcutListener Integration for Custom Groups, SubTool Sho
     });
     for (const type of ['pointermove', 'pointerup']) {
       act(() => {
-        dom.window.dispatchEvent({ type, clientX: 120, clientY: 10 } as never);
+        dom.window.dispatchEvent({ type, clientX: 138, clientY: 10 } as never);
       });
     }
     expect(useSubToolGroupStore.getState().groups.map((g) => g.id)).toEqual([ids[1], ids[0]]);

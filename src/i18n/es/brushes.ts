@@ -968,6 +968,10 @@ export const ES_BRUSHES: TranslationDictionary = {
   'Color {label}': 'Color: {label}',
   'Move Group Left': 'Mover grupo a la izquierda',
   'Move Group Right': 'Mover grupo a la derecha',
+  'Take Out of "{group}"': 'Sacar de “{group}”',
+  'The groups inside it are kept.': 'Los grupos que contiene se conservan.',
+  'Delete group "{name}" with all groups inside it and their brushes ({count})?':
+    '¿Eliminar el grupo “{name}” con todos los grupos que contiene y sus pinceles ({count})?',
   'Move to Sub Tool Group': 'Mover a grupo de subherramientas',
   'Move to {group}': 'Mover a “{group}”',
   'Moved "{name}" to "{group}"': 'Se movió “{name}” a “{group}”',

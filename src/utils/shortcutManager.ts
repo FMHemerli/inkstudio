@@ -16,7 +16,7 @@ import { isBuiltinBrushDeleted } from './brushStorage';
 import { HeldCanvasAction, getHeldCanvasAction } from './heldCanvasAction';
 import { isWebKitGtkRuntime } from './interfaceScale';
 import { isPenNearby } from './penActivity';
-import { CustomSubToolGroup, buildBrushToCustomGroupMap } from './subToolGroups';
+import { CustomSubToolGroup, buildBrushToCustomGroupMap, getGroupPathLabel } from './subToolGroups';
 import { TOOL_MODE_COMMANDS, TOOL_MODE_DESCRIPTIONS } from './toolModes';
 import { t, td } from '../i18n';
 import { ALL_DOCK_PANEL_IDS, DOCK_PANEL_META, DockPanelId } from '../types/workspace';
@@ -1680,7 +1680,7 @@ export function buildSubToolShortcutCommands(
     const count = group.brushIds.length;
     result.push({
       id: getSubToolGroupCommandId(group.id),
-      label: t('Group: {name}', { name: group.name }),
+      label: t('Group: {name}', { name: getGroupPathLabel(group, customGroups) }),
       description:
         count === 1
           ? t('Open custom sub tool group "{name}" ({count} sub tool)', {
