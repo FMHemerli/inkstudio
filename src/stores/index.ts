@@ -105,6 +105,8 @@ export {
   use3DStore,
   store3DActions,
   scene3DBridge,
+  isPaintingOnModels,
+  uses3DHistory,
   INITIAL_MODEL_3D_TRANSFORM,
 } from './use3DStore';
 export type {
@@ -112,6 +114,7 @@ export type {
   Load3DModelOptions,
   Model3DTransformState,
   Scene3DCommandBridge,
+  Paint3DSettings,
 } from './use3DStore';
 
 export {

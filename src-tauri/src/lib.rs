@@ -1562,6 +1562,16 @@ async fn tablet_start_input(
 }
 
 #[tauri::command]
+fn tablet_listen(on_samples: tauri::ipc::Channel<tauri::ipc::InvokeResponseBody>) -> bool {
+    tablet_input::listen_to_pen(Some(on_samples))
+}
+
+#[tauri::command]
+fn tablet_stop_listening() {
+    tablet_input::listen_to_pen(None);
+}
+
+#[tauri::command]
 async fn tablet_stop_input() -> Result<(), String> {
     tokio::task::spawn_blocking(tablet_input::stop_tablet_input)
         .await
@@ -3973,6 +3983,8 @@ pub fn run() {
             native_flate_compress,
             native_flate_decompress,
             tablet_start_input,
+            tablet_listen,
+            tablet_stop_listening,
             tablet_stop_input,
             tablet_get_status,
             native_engine_push_pen_samples,

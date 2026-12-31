@@ -1759,7 +1759,9 @@ export async function renderNativeScratchpadPreview(
   secondaryColor: string,
   strokes: NativeScratchpadStrokeInput[],
   width: number,
-  height: number
+  height: number,
+  /** Models are painted at a higher resolution than the Brush Studio shows */
+  maxSide = 1024
 ): Promise<NativeFlattenedImage | null> {
   if (!cachedNativeActive || !isTauriDesktopRuntime()) return null;
   try {
@@ -1769,8 +1771,8 @@ export async function renderNativeScratchpadPreview(
       {
         brush: config,
         strokes,
-        width: Math.max(32, Math.min(1024, Math.round(width))),
-        height: Math.max(32, Math.min(1024, Math.round(height))),
+        width: Math.max(32, Math.min(maxSide, Math.round(width))),
+        height: Math.max(32, Math.min(maxSide, Math.round(height))),
       }
     );
     return decodePackedRgbaResponse(raw);

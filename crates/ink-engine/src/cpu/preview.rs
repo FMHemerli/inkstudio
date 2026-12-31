@@ -176,8 +176,8 @@ pub fn render_scratchpad_preview_rgba8(
     global_pressure_curve: &GlobalPressureCurve,
     global_pressure_lut: Option<&CompiledCurveLut>,
 ) -> (u32, u32, Vec<u8>) {
-    let w = width.clamp(32, 1024);
-    let h = height.clamp(32, 1024);
+    let w = width.clamp(32, crate::types::SCRATCHPAD_MAX_SIDE);
+    let h = height.clamp(32, crate::types::SCRATCHPAD_MAX_SIDE);
     let brush_lut = brush.effective_pressure_curve().map(CompiledCurveLut::compile);
     let mut jobs = Vec::with_capacity(strokes.len());
     for (idx, s) in strokes.iter().enumerate() {
@@ -185,7 +185,7 @@ pub fn render_scratchpad_preview_rgba8(
             continue;
         }
         let mut b = brush.clone();
-        b.size = b.size.clamp(0.5, 220.0);
+        b.size = b.size.clamp(0.5, crate::types::SCRATCHPAD_MAX_BRUSH);
         if b.is_effective_eraser() {
             b.is_eraser = false;
             b.is_transparent_ink = false;

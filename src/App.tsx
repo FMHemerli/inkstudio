@@ -114,6 +114,7 @@ import {
   selectHasOpenDocument,
   uiStoreActions,
   use3DStore,
+  uses3DHistory,
   useDocumentStore,
   useToolStore,
   useUiStore,
@@ -1232,7 +1233,7 @@ export function App() {
     }
     if (
       useUiStore.getState().is3DLayerOpen &&
-      useToolStore.getState().tool === '3d' &&
+      uses3DHistory(useToolStore.getState().tool) &&
       scene3DBridge.canUndo?.()
     ) {
       if (scene3DBridge.undo?.()) {
@@ -1270,7 +1271,7 @@ export function App() {
     }
     if (
       useUiStore.getState().is3DLayerOpen &&
-      useToolStore.getState().tool === '3d' &&
+      uses3DHistory(useToolStore.getState().tool) &&
       scene3DBridge.canRedo?.()
     ) {
       if (scene3DBridge.redo?.()) {

@@ -3691,8 +3691,8 @@ impl GpuRenderer {
         global_pressure_curve: &crate::stroke::GlobalPressureCurve,
         global_pressure_lut: Option<&crate::stroke::CompiledCurveLut>,
     ) -> Result<(u32, u32, Vec<u8>), String> {
-        let w = width.clamp(32, 1024);
-        let h = height.clamp(32, 1024);
+        let w = width.clamp(32, crate::types::SCRATCHPAD_MAX_SIDE);
+        let h = height.clamp(32, crate::types::SCRATCHPAD_MAX_SIDE);
 
         if strokes.is_empty() {
             return Ok((w, h, vec![0u8; (w as usize) * (h as usize) * 4]));
@@ -3743,7 +3743,7 @@ impl GpuRenderer {
                     .effective_pressure_curve()
                     .map(crate::stroke::CompiledCurveLut::compile);
                 let mut preview_brush = brush.clone();
-                preview_brush.size = preview_brush.size.clamp(0.5, 220.0);
+                preview_brush.size = preview_brush.size.clamp(0.5, crate::types::SCRATCHPAD_MAX_BRUSH);
                 if preview_brush.is_effective_eraser() {
                     preview_brush.is_eraser = false;
                     preview_brush.is_transparent_ink = false;

@@ -1,4 +1,4 @@
-import React, { useRef, useState, useCallback, useEffect } from 'react';
+import React, { useRef, useState, useCallback, useEffect, useMemo } from 'react';
 import { Eraser, Droplets, Sun, Moon, Square, Radio, Spline } from '../../icons';
 import type { BrushSettings } from '../../types/editor';
 import { useUiStore } from '../../stores';
@@ -51,6 +51,9 @@ export interface BrushStudioScratchpadProps {
   onLivePressureChange?: (rawPressure: number | null) => void;
 }
 
+/** Largest brush that still shows something on the small sheet */
+const MAX_SHOWN_SIZE = 220;
+
 export const BrushStudioScratchpad: React.FC<BrushStudioScratchpadProps> = ({
   brushSettings,
   onPatchSettings,
@@ -69,6 +72,10 @@ export const BrushStudioScratchpad: React.FC<BrushStudioScratchpadProps> = ({
   const [strokeCount, setStrokeCount] = useState<number>(0);
   const [renderRevision, setRenderRevision] = useState<number>(0);
 
+  const shownBrush = useMemo(
+    () => (brushSettings.size > MAX_SHOWN_SIZE ? { ...brushSettings, size: MAX_SHOWN_SIZE } : brushSettings),
+    [brushSettings]
+  );
   const activeColor = useActiveColor ? brushSettings.color || '#1d4ed8' : testColor;
 
   const strokesRef = useRef<RecordedScratchpadStroke[]>([]);
@@ -254,7 +261,7 @@ export const BrushStudioScratchpad: React.FC<BrushStudioScratchpadProps> = ({
     const token = ++renderTokenRef.current;
     const clearGen = clearGenRef.current;
     if (isNativeCanvasActive()) {
-      dispatchGpuRender(token, clearGen, brushSettings, activeColor, strokesToRender);
+      dispatchGpuRender(token, clearGen, shownBrush, activeColor, strokesToRender);
     } else {
       lastPaintedTokenRef.current = token;
       renderScratchpadStrokes2D(
@@ -262,14 +269,14 @@ export const BrushStudioScratchpad: React.FC<BrushStudioScratchpadProps> = ({
         base.width,
         base.height,
         strokesToRender,
-        brushSettings,
+        shownBrush,
         activeColor,
         globalPressureCurve
       );
       clearDraftIfIdle();
     }
   }, [
-    brushSettings,
+    shownBrush,
     activeColor,
     globalPressureCurve,
     livePreview,
@@ -334,7 +341,7 @@ export const BrushStudioScratchpad: React.FC<BrushStudioScratchpadProps> = ({
     const dCtx = draft?.getContext('2d');
     if (!draft || !dCtx) return;
     dCtx.clearRect(0, 0, draft.width, draft.height);
-    renderSingleScratchpadStroke2D(dCtx, stroke, brushSettings, activeColor, globalPressureCurve);
+    renderSingleScratchpadStroke2D(dCtx, stroke, shownBrush, activeColor, globalPressureCurve);
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {

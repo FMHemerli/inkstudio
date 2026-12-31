@@ -642,6 +642,11 @@ pub struct ScratchpadStrokePoint {
     pub timestamp_ms: f64,
 }
 
+/// Largest picture scratchpad strokes are rendered to. Strokes on 3D models use all of it.
+pub const SCRATCHPAD_MAX_SIDE: u32 = 2048;
+/// Largest brush in such a picture
+pub const SCRATCHPAD_MAX_BRUSH: f32 = 1000.0;
+
 /// Recorded Brush Studio scratchpad stroke re-rendered live when brush parameters change.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
