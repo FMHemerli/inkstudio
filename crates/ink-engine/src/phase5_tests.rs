@@ -1549,50 +1549,132 @@ fn test_p5_native_mask_mode_text_vector_and_adjustment_layers() {
             .collect()
     };
 
-    // 1. IPC race safeguard: with SetMaskMode(false), native strokes must NEVER paint onto Text or Vector tiles.
-    for (idx, (lid, expected_rgba)) in [
-        (&text_id, [20u8, 120, 220, 255]),
-        (&vec_id, [40u8, 200, 90, 255]),
-    ]
-    .iter()
-    .enumerate()
+    // 1. With SetMaskMode(false): Text layers must ignore native strokes completely, while
+    // stroke-backed Vector layers route through the native vector line pipeline
+    // (`VectorLinesChanged`, never raw raster `StrokeCommitted`) and leave the mask untouched.
     {
         {
             let mut mgr = docs_lock.write();
             let doc = mgr.get_document_mut(&doc_id).unwrap();
-            assert!(doc.set_active_layer(Some((*lid).clone())));
+            assert!(doc.set_active_layer(Some(text_id.clone())));
         }
         handle.send_command(EngineCommand::SyncActiveDocument);
         handle.send_command(EngineCommand::SetMaskMode(false));
-        let samples = make_stroke(128.0, clock::now_ms() + idx as f64 * 100.0);
+        let samples = make_stroke(128.0, clock::now_ms());
+        // Flush `SyncActiveDocument` and `SetMaskMode(false)` before pushing tablet samples, then
+        // give the engine loop time to run `drain_tablet_rings()` (which runs after
+        // `drain_commands()` on each iteration) before switching `active_layer_id` to `vec_id`.
+        let barrier = || {
+            let (tx, rx) = crossbeam_channel::bounded(1);
+            handle.send_command(EngineCommand::RenderBrushPreview {
+                brush: Box::new(NativeBrushConfig::default()),
+                width: 32,
+                height: 16,
+                reply: tx,
+            });
+            let _ = rx.recv_timeout(crate::COLD_SHADER_TIMEOUT);
+        };
+        barrier();
         producers.wintab.push_batch(&samples);
-        // Barrier: wait for a round-trip command on the engine thread so the ring batch has been drained.
-        let (tx, rx) = crossbeam_channel::bounded(1);
-        handle.send_command(EngineCommand::RenderBrushPreview {
-            brush: Box::new(NativeBrushConfig::default()),
-            width: 32,
-            height: 16,
-            reply: tx,
-        });
-        let _ = rx.recv_timeout(crate::COLD_SHADER_TIMEOUT);
+        std::thread::sleep(Duration::from_millis(60));
+        barrier();
         for ev in handle.events().try_iter() {
             assert!(
-                !matches!(ev, EngineEvent::StrokeCommitted { .. }),
-                "Non-mask stroke must NOT commit on non-raster layer {lid}"
+                !matches!(
+                    ev,
+                    EngineEvent::StrokeCommitted { .. } | EngineEvent::VectorLinesChanged { .. }
+                ),
+                "Non-mask stroke must NOT commit on non-tile layer {text_id}"
             );
         }
         let mgr = docs_lock.read();
-        let layer = mgr.get_document(&doc_id).unwrap().layer(lid).unwrap();
+        let layer = mgr.get_document(&doc_id).unwrap().layer(&text_id).unwrap();
         assert_eq!(
             layer.grid.get_pixel_rgba8(128, 128, None),
-            *expected_rgba,
-            "Non-mask stroke must not corrupt artwork tiles on {lid}"
+            [20u8, 120, 220, 255],
+            "Non-mask stroke must not corrupt artwork tiles on {text_id}"
         );
         assert_eq!(
             layer.grid.get_mask_alpha(128, 128, None),
             255,
-            "Mask must stay untouched when SetMaskMode(false) on {lid}"
+            "Mask must stay untouched when SetMaskMode(false) on {text_id}"
         );
+    }
+
+    {
+        {
+            let mut mgr = docs_lock.write();
+            let doc = mgr.get_document_mut(&doc_id).unwrap();
+            assert!(doc.set_active_layer(Some(vec_id.clone())));
+        }
+        handle.send_command(EngineCommand::SyncActiveDocument);
+        handle.send_command(EngineCommand::SetMaskMode(false));
+        let samples = make_stroke(128.0, clock::now_ms() + 100.0);
+        producers.wintab.push_batch(&samples);
+
+        let mut committed_vector = false;
+        let deadline = Instant::now() + crate::COLD_SHADER_TIMEOUT;
+        while Instant::now() < deadline && !committed_vector {
+            for ev in handle.events().try_iter() {
+                assert!(
+                    !matches!(ev, EngineEvent::StrokeCommitted { .. }),
+                    "Non-mask stroke on stroke-backed vector layer {vec_id} must NOT emit raw StrokeCommitted"
+                );
+                if let EngineEvent::VectorLinesChanged { layer_id, .. } = ev {
+                    if layer_id == vec_id {
+                        committed_vector = true;
+                        break;
+                    }
+                }
+            }
+            if !committed_vector {
+                std::thread::sleep(Duration::from_millis(8));
+            }
+        }
+        assert!(
+            committed_vector,
+            "Non-mask stroke on stroke-backed vector layer {vec_id} must emit VectorLinesChanged"
+        );
+        {
+            let mut mgr = docs_lock.write();
+            let doc = mgr.get_document_mut(&doc_id).unwrap();
+            let layer = doc.layer(&vec_id).unwrap();
+            assert_eq!(
+                layer
+                    .meta
+                    .vector_strokes
+                    .as_ref()
+                    .and_then(|v| v.as_array())
+                    .map(Vec::len),
+                Some(1),
+                "Non-mask stroke must add a vector line on {vec_id}"
+            );
+            assert_eq!(
+                layer.grid.get_mask_alpha(128, 128, None),
+                255,
+                "Mask must stay untouched when SetMaskMode(false) on {vec_id}"
+            );
+
+            let _ = doc.undo();
+            let layer = doc.layer(&vec_id).unwrap();
+            assert_eq!(
+                layer.grid.get_pixel_rgba8(128, 128, None),
+                [40u8, 200, 90, 255],
+                "Undo after vector stroke must restore initial pixels on {vec_id}"
+            );
+            assert_eq!(
+                layer
+                    .meta
+                    .vector_strokes
+                    .as_ref()
+                    .and_then(|v| v.as_array())
+                    .map(Vec::len),
+                Some(0),
+                "Undo after vector stroke must restore empty vector_strokes on {vec_id}"
+            );
+        }
+        handle.send_command(EngineCommand::SyncActiveDocument);
+        for _ in handle.events().try_iter() {}
     }
 
     // 2. Mask-mode strokes (SetMaskMode(true)) must commit cleanly on Text, Vector, and Adjustment layers.

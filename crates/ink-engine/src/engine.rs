@@ -913,10 +913,10 @@ pub(crate) fn stroke_touched_raster_coords(
     out
 }
 
-/// Returns true when a non-mask native brush stroke is allowed to paint directly onto `layer`'s
-/// pixel tiles. Text layers and stroke-backed Vector layers (`vector_strokes.is_some()`) are
-/// excluded so IPC races with `SetMaskMode` cannot corrupt vector/text artwork, while legacy
-/// pixel-only Vector layers (`vector_strokes.is_none()`) remain paintable at the engine layer.
+/// Returns true when a non-mask native brush stroke is allowed to commit raw raster pixels onto
+/// `layer`'s tiles in `finish_and_commit_gpu_stroke_inner`. Stroke-backed Vector layers
+/// (`vector_strokes.is_some()`) are committed by `finish_vector_stroke` before that path runs,
+/// while legacy pixel-only Vector layers (`vector_strokes.is_none()`) still commit here.
 #[inline]
 fn can_paint_layer_pixels(layer: &crate::document::LayerNode) -> bool {
     matches!(
@@ -2239,7 +2239,7 @@ impl EngineThreadState {
                     return;
                 };
                 let poses = &self.display_config.layer_poses;
-                let can_paint_layer = is_mask_stroke || can_paint_layer_pixels(layer);
+                let can_paint_layer = is_mask_stroke || layer.meta.layer_type.has_tiles();
                 let blocked_by_pose = LayerPlacements::is_moved(&doc.layers, poses, &layer_id)
                     && !(is_mask_stroke && !layer.meta.mask_linked.unwrap_or(true));
                 if !is_selection_stroke
