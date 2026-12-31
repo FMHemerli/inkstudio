@@ -603,6 +603,7 @@ export const CanvasViewportHud: React.FC<CanvasViewportHudProps> = ({
     onSymbolAction,
     onCollectCels,
     onAddCelTrack,
+    onMoveCelToTrack,
     onMakeCelFromLayers,
     onDeleteAnimationCel,
     onSelectCelLayer,
@@ -1035,6 +1036,7 @@ export const CanvasViewportHud: React.FC<CanvasViewportHudProps> = ({
             onSymbolAction={onSymbolAction}
             onCollectCels={onCollectCels}
             onAddCelTrack={onAddCelTrack}
+            onMoveCelToTrack={onMoveCelToTrack}
             onMakeCelFromLayers={onMakeCelFromLayers}
             onDeleteCel={onDeleteAnimationCel || (() => {})}
             onSelectCelLayer={onSelectCelLayer}

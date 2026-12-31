@@ -983,6 +983,12 @@ export interface AnimationCelTrack {
   cels: Record<number, string>;
 }
 
+/** A frame to come back to, marked on the ruler. The name can be empty. */
+export interface AnimationBookmark {
+  frame: number;
+  name: string;
+}
+
 export interface AnimationTimeline {
   fps: number;
   totalFrames: number;
@@ -992,6 +998,8 @@ export interface AnimationTimeline {
   trackId?: string;
   /** The rows of cels that aren't selected */
   otherTracks?: AnimationCelTrack[];
+  /** Sorted, one per frame at most */
+  bookmarks?: AnimationBookmark[];
   audioClips?: AnimationAudioClip[];
   camera?: AnimationCamera;
   /** One per layer at most */

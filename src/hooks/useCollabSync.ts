@@ -978,8 +978,8 @@ export function useCollabSync({
 
   const handleRemoteAnimationSync = useCallback((timeline: AnimationTimeline | null) => {
     let normalized = normalizeAnimForSync(timeline, null);
-    // Older app versions don't send sound, camera, motions or symbols at all; that must not
-    // delete them here
+    // Older app versions don't send sound, camera, motions, symbols or bookmarks at all; that must
+    // not delete them here
     const { animationTimeline: local, activeDocumentId: localDocId } = useDocumentStore.getState();
     if (normalized && local) {
       const {
@@ -987,6 +987,7 @@ export function useCollabSync({
         camera = local.camera,
         motions = local.motions,
         symbols = local.symbols,
+        bookmarks = local.bookmarks,
         trackId = local.trackId,
       } = normalized;
       // A sender that knows rows of cels sends `trackId` whenever it has any
@@ -997,6 +998,7 @@ export function useCollabSync({
         ...(camera ? { camera } : {}),
         ...(motions ? { motions } : {}),
         ...(symbols ? { symbols } : {}),
+        ...(bookmarks ? { bookmarks } : {}),
         ...(trackId ? { trackId } : {}),
         ...(otherTracks ? { otherTracks } : {}),
       };

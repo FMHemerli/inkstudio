@@ -7,6 +7,7 @@ import {
   duplicateFolderCel,
   expandOnionSkinFolders,
   getLayerToDrawOnCel,
+  moveCelToTrack,
 } from '../folderCels';
 
 const layer = (id: string, parentId: string | null = null, patch: Partial<LayerItem> = {}) =>
@@ -117,5 +118,58 @@ describe('getLayerToDrawOnCel', () => {
     const made = duplicateFolderCel(layers, 'folder-2', (n) => `${n} copy`)!;
     expect(made.layers).toHaveLength(10);
     expect(made.layers.find((l) => l.id === made.celId)!.name).toBe('folder-2 copy');
+  });
+});
+
+describe('moveCelToTrack', () => {
+  const layers = [
+    layer('track-2'),
+    layer('c', 'track-2'),
+    layer('track-1'),
+    layer('shade', 'track-1', { clipped: true }),
+    layer('a', 'track-1'),
+    layer('b', 'track-1'),
+  ];
+  const tracks = timeline({
+    trackId: 'track-1',
+    cels: { 0: 'a', 1: 'b' },
+    otherTracks: [{ id: 'track-2', cels: { 0: 'c', 1: 'c' } }],
+  });
+
+  it('moves the layer with what is clipped to it and selects the other row', () => {
+    const made = moveCelToTrack(layers, tracks, 0, 'track-2', 3, 'a')!;
+    expect(made.timeline).toMatchObject({
+      trackId: 'track-2',
+      currentFrame: 3,
+      cels: { 0: 'c', 1: 'c', 3: 'a' },
+      otherTracks: [{ id: 'track-1', cels: { 1: 'b' } }],
+    });
+    expect(made.layers.map((l) => l.id)).toEqual(['track-2', 'shade', 'a', 'c', 'track-1', 'b']);
+    expect(made.layers.find((l) => l.id === 'shade')!.parentId).toBe('track-2');
+    expect(made.activeLayerId).toBe('a');
+    expect(made.duplicates).toBeUndefined();
+  });
+
+  it('pushes the cels in the way and never splits one', () => {
+    const at = (frame: number) => moveCelToTrack(layers, tracks, 0, 'track-2', frame, 'a')!.timeline.cels;
+    expect(at(0)).toEqual({ 0: 'a', 1: 'c', 2: 'c' });
+    expect(at(1)).toEqual({ 0: 'c', 1: 'c', 2: 'a' });
+  });
+
+  it('copies a drawing that is still used in its old row', () => {
+    const held = { ...tracks, cels: { 0: 'a', 1: 'b', 2: 'a' } };
+    const made = moveCelToTrack(layers, held, 0, 'track-2', 3, 'a')!;
+    const copy = made.duplicates!.find(([source]) => source === 'a')![1];
+    expect(made.timeline.cels[3]).toBe(copy);
+    expect(made.timeline.otherTracks![0].cels).toEqual({ 1: 'b', 2: 'a' });
+    expect(made.layers.find((l) => l.id === copy)!.parentId).toBe('track-2');
+    expect(made.layers.find((l) => l.id === 'a')!.parentId).toBe('track-1');
+  });
+
+  it('leaves locked layers and rows alone', () => {
+    for (const locked of ['a', 'track-2']) {
+      const some = layers.map((l) => (l.id === locked ? { ...l, locked: true } : l));
+      expect(moveCelToTrack(some, tracks, 0, 'track-2', 3, 'a')).toBeNull();
+    }
   });
 });

@@ -25,6 +25,7 @@ import {
 } from './videoEncoder';
 import { PcmAudio, writeWav } from './audioEncoder';
 import { GifWriter } from './gifEncoder';
+import { sanitizeBookmarks } from './animationBookmarks';
 import { sanitizeAudioClips } from './animationAudioClips';
 import { getActiveCamera, getCameraFlattenView, sanitizeAnimationCamera } from './animationCamera';
 import { getLayerPoses, sanitizeLayerMotions } from './layerMotion';
@@ -281,6 +282,7 @@ export function sanitizeLoadedAnimationTimeline(
   const camera = sanitizeAnimationCamera(raw.camera);
   const motions = sanitizeLayerMotions(raw.motions);
   const symbols = sanitizeLayerSymbols(raw.symbols);
+  const bookmarks = sanitizeBookmarks(raw.bookmarks, MAX_ANIMATION_FRAMES);
   return {
     fps,
     totalFrames,
@@ -291,6 +293,7 @@ export function sanitizeLoadedAnimationTimeline(
     ...(camera ? { camera } : {}),
     ...(motions ? { motions } : {}),
     ...(symbols ? { symbols } : {}),
+    ...(bookmarks ? { bookmarks } : {}),
     onionSkin,
     isPlaying: false,
     loop: raw.loop !== false,
@@ -773,6 +776,43 @@ function rippleInsertSpanAt(
       ...pushedAfter,
     ],
     maxEnd: cursor,
+  };
+}
+
+/**
+ * Moves a cel of the selected row into another row, without overwriting the cels there: those in
+ * the way are pushed right. The selected row stays selected. `null` when that isn't possible.
+ */
+export function moveCelSpanToTrack(
+  timeline: AnimationTimeline,
+  sourceFrame: number,
+  trackId: string,
+  targetStartFrame: number,
+  validLayerIds?: ReadonlySet<string>
+): AnimationTimeline | null {
+  const target = timeline.otherTracks?.find((track) => track.id === trackId);
+  const moving = getCelSpanAtFrame(timeline, sourceFrame, validLayerIds);
+  if (!target || !moving) return null;
+
+  const spans = getCelSpans({ ...timeline, cels: target.cels }, validLayerIds);
+  const dest = Math.max(0, Math.floor(targetStartFrame));
+  // Never split a cel: go to its nearer edge
+  const hit = spans.find((s) => dest > s.startFrame && dest < s.startFrame + s.duration);
+  const start = !hit
+    ? dest
+    : dest - hit.startFrame < hit.duration / 2
+      ? hit.startFrame
+      : hit.startFrame + hit.duration;
+  const inserted = rippleInsertSpanAt(spans, start, moving.duration, moving.layerId);
+  if (!inserted) return null;
+  const cels = buildCelsRecordFromSpans(inserted.spans);
+  return {
+    ...removeCelSpanAtFrame(timeline, sourceFrame, validLayerIds),
+    totalFrames: Math.max(timeline.totalFrames, inserted.maxEnd),
+    currentFrame: start,
+    otherTracks: timeline.otherTracks!.map((track) =>
+      track === target ? { ...track, cels } : track
+    ),
   };
 }
 

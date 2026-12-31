@@ -393,6 +393,7 @@ describe('AnimationTimeline UI — Cel Rearrangement & Individual Frame Counts',
       onSymbolAction?: (action: SymbolAction) => string | null;
       onSelectLayer?: (layerId: string) => void;
       onCollectCels?: () => void;
+      onMoveCelToTrack?: (sourceFrame: number, trackId: string, targetStartFrame: number) => void;
       onMakeCelFromLayers?: () => void;
       activeLayerId?: string;
       layers?: LayerItem[];
@@ -418,6 +419,7 @@ describe('AnimationTimeline UI — Cel Rearrangement & Individual Frame Counts',
           onCelAction={handlers?.onCelAction}
           onSymbolAction={handlers?.onSymbolAction}
           onCollectCels={handlers?.onCollectCels}
+          onMoveCelToTrack={handlers?.onMoveCelToTrack}
           onMakeCelFromLayers={handlers?.onMakeCelFromLayers}
           onSelectCelLayer={(id) => {
             handlers?.onSelectLayer?.(id);
@@ -1331,6 +1333,91 @@ describe('AnimationTimeline UI — Cel Rearrangement & Individual Frame Counts',
     } finally {
       act(() => uiStoreActions.updateAppSettings(before));
     }
+  });
+
+  it('drags a cel into another row, and back or Escape changes nothing', async () => {
+    const onMoveCelToTrack = vi.fn();
+    const onCommit = vi.fn();
+    const initial: TimelineData = {
+      ...createDefaultAnimationTimeline(),
+      totalFrames: 24,
+      trackId: 'pose-2',
+      cels: { 0: 'pose-3' },
+      otherTracks: [{ id: 'pose-1', cels: {} }],
+    };
+    const { Harness } = createHarness(initial, onCommit, { onMoveCelToTrack });
+    await mount(<Harness />);
+    onCommit.mockClear();
+    const send = (type: string, clientX: number, clientY: number, key?: string) =>
+      act(() => {
+        dom.window.dispatchEvent({
+          type,
+          clientX,
+          clientY,
+          key,
+          preventDefault: vi.fn(),
+          stopPropagation: vi.fn(),
+        });
+      });
+    // The ruler is 20px high, the row above comes next
+    const grab = () =>
+      act(() => {
+        invokeReactProp(dom.container.findByTestId('animation-cel-span-0'), 'onPointerDown', {
+          button: 0,
+          clientX: 20,
+          clientY: 55,
+          preventDefault: vi.fn(),
+          stopPropagation: vi.fn(),
+        });
+      });
+
+    grab();
+    send('pointermove', 180, 25);
+    expect(dom.container.findByTestId('animation-cel-span-0')).toBeNull();
+    send('pointerup', 180, 25);
+    expect(onMoveCelToTrack.mock.calls).toEqual([[0, 'pose-1', 4]]);
+
+    grab();
+    send('pointermove', 180, 25);
+    send('pointermove', 20, 55);
+    send('pointerup', 20, 55);
+    grab();
+    send('pointermove', 180, 25);
+    send('keydown', 0, 0, 'Escape');
+    expect(onMoveCelToTrack).toHaveBeenCalledTimes(1);
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(dom.container.findByTestId('animation-cel-span-0')).not.toBeNull();
+  });
+
+  it('bookmarks frames, names them on the ruler and jumps between them', async () => {
+    const initial = { ...createDefaultAnimationTimeline(), totalFrames: 24, currentFrame: 2 };
+    const { Harness, getLatest } = createHarness(initial);
+    await mount(<Harness />);
+    const click = (id: string) =>
+      act(() => {
+        invokeReactProp(dom.container.findByTestId(id), 'onClick');
+      });
+    click('animation-bookmark-toggle');
+    expect(getLatest().bookmarks).toEqual([{ frame: 2, name: '' }]);
+
+    act(() => {
+      invokeReactProp(dom.container.findByTestId('animation-frame-ruler'), 'onDoubleClick', {
+        clientX: 420,
+        preventDefault: vi.fn(),
+        stopPropagation: vi.fn(),
+      });
+    });
+    const input = dom.container.findByTestId('animation-bookmark-name')!;
+    input.value = 'Jump';
+    act(() => {
+      invokeReactProp(input, 'onKeyDown', { key: 'Enter', stopPropagation: vi.fn() });
+    });
+    expect(dom.container.findByTestId('animation-bookmark-10')?.textContent).toBe('11 Jump');
+    click('animation-bookmark-next');
+    expect(getLatest().currentFrame).toBe(10);
+    click('animation-bookmark-previous');
+    click('animation-bookmark-toggle');
+    expect(getLatest().bookmarks).toEqual([{ frame: 10, name: 'Jump' }]);
   });
 
   it('makes a cel of the selected layers from the Add Cel menu', async () => {

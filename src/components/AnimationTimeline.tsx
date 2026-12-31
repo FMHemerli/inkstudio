@@ -44,6 +44,7 @@ import {
   BatchCelDurationResult,
   MAX_ANIMATION_FRAMES,
   adjustCelSpansDuration,
+  moveCelSpanToTrack,
   getCelInsertAvailability,
   getCelSpans,
   getCelSpanAtFrame,
@@ -95,7 +96,19 @@ import {
   scrubAudio,
   useAudioSources,
 } from '../services/animationAudio';
-import { MAX_CEL_TRACKS, getCelTrackRows, selectCelTrack } from '../utils/animationTracks';
+import {
+  MAX_CEL_TRACKS,
+  getAllCelTracks,
+  getCelTrackRows,
+  selectCelTrack,
+} from '../utils/animationTracks';
+import {
+  getBookmark,
+  removeBookmark,
+  setBookmark,
+  toggleBookmark,
+} from '../utils/animationBookmarks';
+import { BookmarkButtons, BookmarkEditor, BookmarkFlags } from './AnimationBookmarks';
 import { CelTrackHeader, CelTrackRow } from './AnimationCelTracks';
 import { CelPicture, useCelPictures } from './CelPicture';
 import { useCelPictureResolution } from '../hooks/useLayerThumbResolution';
@@ -134,6 +147,8 @@ interface TimelineDragPreview {
   activeStartFrame: number;
   previewTimeline: TimelineData;
   previewSelectedStarts?: number[];
+  /** The row that the cel is dragged into, when it isn't its own */
+  trackId?: string;
   batchDelta?: number;
 }
 
@@ -217,6 +232,8 @@ export interface AnimationTimelineProps {
   onCollectCels?: () => void;
   /** Adds a row of cels above the others */
   onAddCelTrack?: () => void;
+  /** Moves a cel of the selected row into another one, which gets selected */
+  onMoveCelToTrack?: (sourceFrame: number, trackId: string, targetStartFrame: number) => void;
   /** Makes one cel of the layers that are selected in the Layers panel */
   onMakeCelFromLayers?: () => void;
   onDeleteCel: (frameIndex: number) => void;
@@ -238,6 +255,7 @@ export const AnimationTimeline: React.FC<AnimationTimelineProps> = ({
   onSymbolAction,
   onCollectCels,
   onAddCelTrack,
+  onMoveCelToTrack,
   onMakeCelFromLayers,
   onDeleteCel,
   onSelectCelLayer,
@@ -270,6 +288,7 @@ export const AnimationTimeline: React.FC<AnimationTimelineProps> = ({
   const groupCels = useUiStore((s) => s.appSettings.groupAnimationCels);
   const showCelPictures = useUiStore((s) => s.appSettings.showCelPictures);
   const [celRename, setCelRename] = useState<CelRenameState | null>(null);
+  const [bookmarkEdit, setBookmarkEdit] = useState<{ frame: number; left: number } | null>(null);
   const celRenameInputRef = useRef<HTMLInputElement | null>(null);
   const finishedCelRenameRef = useRef<CelRenameState | null>(null);
   const [totalFramesDraft, setTotalFramesDraft] = useState<string | null>(null);
@@ -288,6 +307,7 @@ export const AnimationTimeline: React.FC<AnimationTimelineProps> = ({
   const celActionsWrapRef = useRef<HTMLDivElement | null>(null);
   const celContextMenuRef = useRef<HTMLDivElement | null>(null);
   const scrubberRef = useRef<HTMLDivElement | null>(null);
+  const celAreaRef = useRef<HTMLDivElement | null>(null);
   const audioInputRef = useRef<HTMLInputElement | null>(null);
   const audioHeadersRef = useRef<HTMLDivElement | null>(null);
   const selectionAnchorStartRef = useRef<number | null>(null);
@@ -476,6 +496,7 @@ export const AnimationTimeline: React.FC<AnimationTimelineProps> = ({
     celActionsMenu?.anchor,
     celActionsMenu?.left,
     celRename,
+    bookmarkEdit,
     visibleRows,
   ]);
 
@@ -717,6 +738,7 @@ export const AnimationTimeline: React.FC<AnimationTimelineProps> = ({
     setSelectedCelStarts([]);
     setCelActionsMenu(null);
     setCelRename(null);
+    setBookmarkEdit(null);
     setSelectedAudioId(null);
     setSelectedSymbolId(null);
   }, [activeDocumentId]);
@@ -766,11 +788,26 @@ export const AnimationTimeline: React.FC<AnimationTimelineProps> = ({
     if (isSelectedRowGone) selectCelRow(celRows[0].id);
   }, [isSelectedRowGone]);
 
+  /** The row at a height on the screen, the selected one outside of the rows */
+  const getRowIdAt = (clientY: number): string => {
+    const area = celAreaRef.current?.getBoundingClientRect();
+    if (!area || !hasCelRows) return selectedRowId;
+    let bottom = area.top + FRAME_RULER_HEIGHT;
+    if (clientY < bottom) return selectedRowId;
+    for (const { id } of celRows) {
+      bottom += id === selectedRowId ? celTrackHeight : AUDIO_ROW_HEIGHT;
+      if (clientY < bottom) return id;
+    }
+    return selectedRowId;
+  };
+
+  const displayTracks = getAllCelTracks(displayTimeline);
   const renderCelRows = (rows: typeof celRows) =>
     rows.map((row) => (
       <CelTrackRow
         key={row.id}
-        track={row}
+        track={displayTracks.find((track) => track.id === row.id) ?? row}
+        draggedStart={dragPreview?.trackId === row.id ? dragPreview.activeStartFrame : null}
         timeline={displayTimeline}
         layerNames={layerNameById}
         validLayerIds={validLayerIds}
@@ -1151,7 +1188,7 @@ export const AnimationTimeline: React.FC<AnimationTimelineProps> = ({
     });
   };
 
-  // Drag a cel block body horizontally to rearrange drawings, or Shift/Select-mode drag to marquee-select
+  // Drag a cel block body to rearrange drawings or move them to another row, or Shift/Select-mode drag to marquee-select
   const handleCelBodyPointerDown = (
     e: React.PointerEvent<HTMLDivElement>,
     span: AnimationCelSpan
@@ -1226,11 +1263,14 @@ export const AnimationTimeline: React.FC<AnimationTimelineProps> = ({
     dragCleanupRef.current?.();
 
     const startX = e.clientX;
+    const startY = e.clientY;
     const grabOffset = Math.max(0, Math.min(span.duration - 1, downFrame - span.startFrame));
 
     let hasDragged = false;
     let cancelled = false;
     let latestPreview: TimelineData | null = null;
+    /** Where the cel goes when it is over another row */
+    let otherRow: { trackId: string; start: number } | null = null;
 
     const cleanup = () => {
       window.removeEventListener('pointermove', onPointerMove);
@@ -1243,8 +1283,10 @@ export const AnimationTimeline: React.FC<AnimationTimelineProps> = ({
     };
 
     const onPointerMove = (ev: PointerEvent) => {
+      const rowId = onMoveCelToTrack ? getRowIdAt(ev.clientY) : selectedRowId;
       if (!hasDragged) {
-        if (Math.abs(ev.clientX - startX) < 4) return;
+        const isInRow = rowId === selectedRowId || Math.abs(ev.clientY - startY) < 4;
+        if (Math.abs(ev.clientX - startX) < 4 && isInRow) return;
         hasDragged = true;
         setIsPlaying(false);
         setSelectedCelStarts([]);
@@ -1257,6 +1299,23 @@ export const AnimationTimeline: React.FC<AnimationTimelineProps> = ({
       const rawFrame = Math.floor(((ev.clientX - rect.left) / rect.width) * activeTotal);
       const maxStart = Math.max(0, startTl.totalFrames - span.duration);
       const desiredStart = Math.max(0, Math.min(maxStart, rawFrame - grabOffset));
+
+      const inOtherRow =
+        rowId !== selectedRowId &&
+        moveCelSpanToTrack(startTl, span.startFrame, rowId, desiredStart, validLayerIdsRef.current);
+      if (inOtherRow) {
+        otherRow = { trackId: rowId, start: desiredStart };
+        latestPreview = inOtherRow;
+        setDragPreview({
+          mode: 'move',
+          layerId: span.layerId,
+          activeStartFrame: inOtherRow.currentFrame,
+          previewTimeline: inOtherRow,
+          trackId: rowId,
+        });
+        return;
+      }
+      otherRow = null;
 
       const nextPreview = moveCelSpan(
         startTl,
@@ -1301,7 +1360,9 @@ export const AnimationTimeline: React.FC<AnimationTimelineProps> = ({
         });
         return;
       }
-      if (latestPreview && latestPreview !== startTl) {
+      if (otherRow) {
+        onMoveCelToTrack?.(span.startFrame, otherRow.trackId, otherRow.start);
+      } else if (latestPreview && latestPreview !== startTl) {
         onChangeTimelineRef.current(latestPreview);
       }
     };
@@ -1436,6 +1497,13 @@ export const AnimationTimeline: React.FC<AnimationTimelineProps> = ({
     if (!rootRect) return 12;
     const maxLeft = Math.max(8, rootRect.width - CEL_MENU_WIDTH - 8);
     return Math.max(8, Math.min(maxLeft, Math.round(clientX - rootRect.left)));
+  };
+
+  const editBookmark = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setCelActionsMenu(null);
+    setBookmarkEdit({ frame: clientXToFrame(e.clientX), left: popupLeft(e.clientX) });
   };
 
   const startCelRename = (layerId: string, left: number) => {
@@ -1878,6 +1946,12 @@ export const AnimationTimeline: React.FC<AnimationTimelineProps> = ({
           >
             <ChevronRight className="w-4 h-4" />
           </button>
+
+          <BookmarkButtons
+            timeline={timeline}
+            onToggle={() => onChangeTimeline(toggleBookmark(timeline))}
+            onSeek={seekToFrame}
+          />
 
           {/* Loop Toggle */}
           <button
@@ -2454,6 +2528,7 @@ export const AnimationTimeline: React.FC<AnimationTimelineProps> = ({
             >
               {/* The ruler and the cels stay in place while many rows are scrolled */}
               <div
+                ref={celAreaRef}
                 style={{ height: celAreaHeight }}
                 className="sticky top-0 z-20 bg-ui-input flex flex-col justify-between"
               >
@@ -2461,7 +2536,9 @@ export const AnimationTimeline: React.FC<AnimationTimelineProps> = ({
                 <div
                   data-testid="animation-frame-ruler"
                   onPointerDown={handleRulerPointerDown}
-                  title={t('Drag or use the wheel to move between frames')}
+                  onDoubleClick={editBookmark}
+                  onContextMenu={editBookmark}
+                  title={t('Drag or use the wheel to move between frames. Double-click to add or rename a bookmark')}
                   className="relative h-5 border-b border-ui-subtle bg-ui-header shrink-0 cursor-pointer"
                 >
                   {rulerFrames.map((f) => (
@@ -2482,6 +2559,12 @@ export const AnimationTimeline: React.FC<AnimationTimelineProps> = ({
                       {f + 1}
                     </div>
                   ))}
+                  <BookmarkFlags
+                    timeline={displayTimeline}
+                    frameWidth={frameWidth}
+                    firstVisibleFrame={zoom.firstVisibleFrame}
+                    lastVisibleFrame={zoom.lastVisibleFrame}
+                  />
                 </div>
 
                 {renderCelRows(rowsAbove)}
@@ -2537,7 +2620,8 @@ export const AnimationTimeline: React.FC<AnimationTimelineProps> = ({
                     const isBeingDragged =
                       dragPreview !== null &&
                       ((dragPreview.mode === 'batch-resize' && isSelectedSpan) ||
-                        (dragPreview.layerId === span.layerId &&
+                        (!dragPreview.trackId &&
+                          dragPreview.layerId === span.layerId &&
                           span.startFrame === dragPreview.activeStartFrame));
                     const layerName =
                       layerNameById.get(span.layerId) ||
@@ -2772,6 +2856,22 @@ export const AnimationTimeline: React.FC<AnimationTimelineProps> = ({
           >
             {renderCelActionsMenuItems()}
           </div>
+        )}
+
+        {bookmarkEdit && (
+          <BookmarkEditor
+            key={bookmarkEdit.frame}
+            name={getBookmark(timeline, bookmarkEdit.frame)?.name ?? null}
+            style={{ left: bookmarkEdit.left, bottom: getPopupBottom() + FRAME_RULER_HEIGHT }}
+            onSave={(name) =>
+              onChangeTimelineRef.current(setBookmark(timelineRef.current, bookmarkEdit.frame, name))
+            }
+            onDelete={() => {
+              onChangeTimelineRef.current(removeBookmark(timelineRef.current, bookmarkEdit.frame));
+              setBookmarkEdit(null);
+            }}
+            onClose={() => setBookmarkEdit(null)}
+          />
         )}
 
         {celRename && (

@@ -21,6 +21,7 @@ import {
   createDefaultAnimationTimeline,
   getCelInsertAvailability,
 } from '../utils/animationEngine';
+import { findBookmarkFrame, getBookmark, toggleBookmark } from '../utils/animationBookmarks';
 import { createDefaultPerspectiveRuler, applyWormsEyePreset } from '../utils/perspectiveMath';
 import { layerRulerMenuItems, layerSymmetryMenuItems } from '../utils/layerRulerMenu';
 import { SYMMETRY_MODE_OPTIONS, useSymmetryRulerState } from '../utils/symmetryRuler';
@@ -2147,6 +2148,34 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
             disabled: !hasOpenDocument || !activeLayer,
             onClick: () => handleMakeCelFromLayers?.(),
           },
+          {
+            id: 'anim-toggle-bookmark',
+            label:
+              activeAnimationTimeline &&
+              getBookmark(activeAnimationTimeline, activeAnimationTimeline.currentFrame)
+                ? t('Remove Bookmark')
+                : t('Add Bookmark'),
+            disabled: !hasOpenDocument || !activeAnimationTimeline,
+            onClick: () => {
+              if (activeAnimationTimeline) {
+                handleUpdateAnimationTimeline(toggleBookmark(activeAnimationTimeline));
+              }
+            },
+          },
+          ...([-1, 1] as const).map((direction) => {
+            const frame =
+              activeAnimationTimeline && findBookmarkFrame(activeAnimationTimeline, direction);
+            return {
+              id: direction < 0 ? 'anim-previous-bookmark' : 'anim-next-bookmark',
+              label: direction < 0 ? t('Previous Bookmark') : t('Next Bookmark'),
+              disabled: !hasOpenDocument || frame === null,
+              onClick: () => {
+                if (activeAnimationTimeline && frame !== null) {
+                  handleUpdateAnimationTimeline({ ...activeAnimationTimeline, currentFrame: frame });
+                }
+              },
+            };
+          }),
           {
             id: 'anim-split-duplicate-submenu',
             label: t('Split / Duplicate Cel'),

@@ -11,10 +11,11 @@ import {
   resolveUnlockedAncestorEscape,
 } from '../hooks/layerManager/layerTreeOps';
 import { isFolderLikeLayer, type AnimationTimeline, type LayerItem } from '../types/editor';
-import { insertCelAtPlayhead, type OnionSkinFrameInfo } from './animationEngine';
-import { getAllCelTracks } from './animationTracks';
+import { insertCelAtPlayhead, moveCelSpanToTrack, type OnionSkinFrameInfo } from './animationEngine';
+import { getAllCelIds, getAllCelTracks, selectCelTrack } from './animationTracks';
 import { copiedRulers } from './layerRulers';
-import { getPath, isInSymbol } from './layerSymbols';
+import { getMembers, getPath, isInSymbol } from './layerSymbols';
+import { groupLayersForCompositing } from './layerTree';
 
 export interface FolderCelChange {
   layers: LayerItem[];
@@ -114,6 +115,71 @@ function moveIntoTrack(
   const rest = layers.filter((l) => !moving.has(l.id));
   const index = rest.findIndex((l) => l.id === trackId) + 1;
   return [...rest.slice(0, index), ...moved, ...rest.slice(index)];
+}
+
+/** A cel with the layers that are clipped to it, unless those are cels themselves */
+function getCelMembers(layers: LayerItem[], timeline: AnimationTimeline, celId: string): string[] {
+  const parentId = layers.find((l) => l.id === celId)?.parentId ?? null;
+  const siblings = layers.filter((l) => (l.parentId ?? null) === parentId).reverse();
+  const group = groupLayersForCompositing(siblings).find((g) => g.baseLayer.id === celId);
+  if (!group) return [celId];
+  const cels = getAllCelIds(timeline);
+  return getMembers(group)
+    .map((l) => l.id)
+    .filter((id) => id === celId || !cels.has(id));
+}
+
+/**
+ * Moves a cel of the selected row to another row, which gets selected, and its layer into the folder
+ * of that row. A drawing that stays on other frames of the old row is copied instead. `null` when
+ * that isn't possible.
+ */
+export function moveCelToTrack(
+  layers: LayerItem[],
+  timeline: AnimationTimeline,
+  sourceFrame: number,
+  trackId: string,
+  targetStartFrame: number,
+  activeLayerId: string
+): (FolderCelChange & Partial<Pick<LayerCopies, 'duplicates'>>) | null {
+  const celId = timeline.cels[sourceFrame];
+  if (!layers.some((l) => l.id === celId) || !layers.some((l) => l.id === trackId)) return null;
+  if (isBackgroundLayerId(celId) || getPath(layers, trackId).includes(celId)) return null;
+  if ([celId, trackId].some((id) => isLayerEffectivelyLocked(layers, id))) return null;
+
+  const validIds = new Set(layers.map((l) => l.id));
+  const moved = moveCelSpanToTrack(timeline, sourceFrame, trackId, targetStartFrame, validIds);
+  if (!moved) return null;
+  let next = { ...selectCelTrack(moved, trackId), currentFrame: moved.currentFrame };
+
+  const members = getCelMembers(layers, timeline, celId);
+  let newCelId = celId;
+  let rest = layers;
+  let added: LayerItem[];
+  let duplicates: LayerCopies['duplicates'] | undefined;
+  if (next.otherTracks?.some((track) => Object.values(track.cels).includes(celId))) {
+    const result = copyLayerTrees(layers, members, trackId, (name) => name);
+    added = result.copies;
+    duplicates = result.duplicates;
+    newCelId = duplicates.find(([source]) => source === celId)![1];
+    const cels = Object.entries(next.cels).map(([frame, id]) => [frame, id === celId ? newCelId : id]);
+    next = { ...next, cels: Object.fromEntries(cels) };
+  } else {
+    const roots = new Set(members);
+    const moving = new Set(members.flatMap((id) => [id, ...getFolderDescendantIds(layers, id)]));
+    added = layers
+      .filter((l) => moving.has(l.id))
+      .map((l) => (roots.has(l.id) ? { ...l, parentId: trackId } : l));
+    rest = layers.filter((l) => !moving.has(l.id));
+  }
+  const index = rest.findIndex((l) => l.id === trackId) + 1;
+  const nextLayers = [...rest.slice(0, index), ...added, ...rest.slice(index)];
+  return {
+    layers: nextLayers,
+    timeline: next,
+    activeLayerId: getLayerToDrawOnCel(nextLayers, newCelId, activeLayerId),
+    ...(duplicates ? { duplicates } : {}),
+  };
 }
 
 /**

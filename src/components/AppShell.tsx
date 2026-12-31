@@ -233,6 +233,7 @@ interface CanvasAreaContainerProps {
   onSymbolAction: (action: SymbolAction) => string | null;
   onCollectCels: () => void;
   onAddCelTrack: () => void;
+  onMoveCelToTrack: (sourceFrame: number, trackId: string, targetStartFrame: number) => void;
   onMakeCelFromLayers: () => void;
   onDeleteAnimationCel: (frameIndex: number) => void;
   onSelectCelLayer: (layerId: string) => void;
@@ -453,6 +454,7 @@ const CanvasAreaContainer: React.FC<CanvasAreaContainerProps> = React.memo((prop
       onSymbolAction={props.onSymbolAction}
       onCollectCels={props.onCollectCels}
       onAddCelTrack={props.onAddCelTrack}
+      onMoveCelToTrack={props.onMoveCelToTrack}
       onMakeCelFromLayers={props.onMakeCelFromLayers}
       onDeleteAnimationCel={props.onDeleteAnimationCel}
       onSelectCelLayer={props.onSelectCelLayer}

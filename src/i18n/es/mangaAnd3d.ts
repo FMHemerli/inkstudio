@@ -938,6 +938,14 @@ export const ES_MANGA_AND_3D: TranslationDictionary = {
   '+ Track': '+ Pista',
   'Add a track with its own cels above the others. Each track is a folder in the Layers panel': 'Añade una pista con sus propios cels encima de las demás. Cada pista es una carpeta en el panel Capas',
   'Click to edit this track': 'Haz clic para editar esta pista',
+  'Drag or use the wheel to move between frames. Double-click to add or rename a bookmark': 'Arrastra o usa la rueda para moverte entre fotogramas. Haz doble clic para añadir o renombrar un marcador',
+  'Add Bookmark': 'Añadir marcador',
+  'Remove Bookmark': 'Quitar marcador',
+  'Previous Bookmark': 'Marcador anterior',
+  'Next Bookmark': 'Marcador siguiente',
+  'Bookmark name': 'Nombre del marcador',
+  'Update Bookmarks': 'Actualizar marcadores',
+  'Move Cel to Another Track': 'Mover celda a otra pista',
   'Symmetry Ruler of Layer': 'Regla de simetría de la capa',
   'Remove Symmetry Ruler of Layer': 'Quitar la regla de simetría de la capa',
   'Mirror at the Lines': 'Reflejar en las líneas',
@@ -990,8 +998,6 @@ export const ES_MANGA_AND_3D: TranslationDictionary = {
     'Este fotograma está vacío. Añade un cel o selecciona otra capa para dibujar aquí',
   'Cel name':
     'Nombre del cel',
-  'Drag or use the wheel to move between frames':
-    'Arrastra o usa la rueda para moverte entre fotogramas',
   'Timeline zoom (Ctrl+wheel)':
     'Zoom de la línea de tiempo (Ctrl+rueda)',
 

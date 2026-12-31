@@ -938,6 +938,14 @@ export const JA_MANGA_AND_3D: TranslationDictionary = {
   '+ Track': '+ トラック',
   'Add a track with its own cels above the others. Each track is a folder in the Layers panel': '専用のセルを持つトラックを一番上に追加します。各トラックはレイヤーパネルのフォルダーです',
   'Click to edit this track': 'クリックしてこのトラックを編集',
+  'Drag or use the wheel to move between frames. Double-click to add or rename a bookmark': 'ドラッグまたはホイールでフレームを移動。ダブルクリックでブックマークを追加・名前変更',
+  'Add Bookmark': 'ブックマークを追加',
+  'Remove Bookmark': 'ブックマークを削除',
+  'Previous Bookmark': '前のブックマーク',
+  'Next Bookmark': '次のブックマーク',
+  'Bookmark name': 'ブックマーク名',
+  'Update Bookmarks': 'ブックマークを更新',
+  'Move Cel to Another Track': 'セルを別のトラックへ移動',
   'Symmetry Ruler of Layer': 'レイヤーの対称定規',
   'Remove Symmetry Ruler of Layer': 'レイヤーの対称定規を削除',
   'Mirror at the Lines': '線で反転',
@@ -990,8 +998,6 @@ export const JA_MANGA_AND_3D: TranslationDictionary = {
     'このフレームは空です。セルを追加するか、別のレイヤーを選んで描いてください',
   'Cel name':
     'セル名',
-  'Drag or use the wheel to move between frames':
-    'ドラッグまたはホイールでフレームを移動',
   'Timeline zoom (Ctrl+wheel)':
     'タイムラインのズーム（Ctrl+ホイール）',
 

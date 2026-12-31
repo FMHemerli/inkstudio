@@ -25,6 +25,7 @@ import { AnchorPosition, ResizeCanvasOptions } from '../types/settings';
 import { sanitizeAudioClips } from './animationAudioClips';
 import { sanitizeAnimationCamera } from './animationCamera';
 import { sanitizeLayerMotions } from './layerMotion';
+import { sanitizeBookmarks } from './animationBookmarks';
 import { sanitizeLayerSymbols } from './layerSymbols';
 import { normalizeLayerColorLabel } from './layerOrganization';
 import {
@@ -575,6 +576,7 @@ export function sanitizeAnimationTimeline(raw: unknown): AnimationTimeline | nul
   const camera = sanitizeAnimationCamera(t.camera);
   const motions = sanitizeLayerMotions(t.motions);
   const symbols = sanitizeLayerSymbols(t.symbols);
+  const bookmarks = sanitizeBookmarks(t.bookmarks, MAX_SYNC_ANIM_FRAMES);
 
   return {
     fps: Math.round(clampFinite(t.fps, 1, 120, 12)),
@@ -586,6 +588,7 @@ export function sanitizeAnimationTimeline(raw: unknown): AnimationTimeline | nul
     ...(camera ? { camera } : {}),
     ...(motions ? { motions } : {}),
     ...(symbols ? { symbols } : {}),
+    ...(bookmarks ? { bookmarks } : {}),
     onionSkin: {
       enabled: Boolean(os.enabled),
       prevFrames: Math.round(clampFinite(os.prevFrames, 0, 10, 1)),

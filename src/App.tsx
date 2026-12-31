@@ -34,7 +34,12 @@ import {
   setFrameCel,
 } from './utils/animationEngine';
 import { addCelLayer, createCelFolder, planCelFolder } from './utils/celFolder';
-import { createCelFromLayers, duplicateFolderCel, getLayerToDrawOnCel } from './utils/folderCels';
+import {
+  createCelFromLayers,
+  duplicateFolderCel,
+  getLayerToDrawOnCel,
+  moveCelToTrack,
+} from './utils/folderCels';
 import { addCelTrack, getAllCelIds, getCelTracksSignature } from './utils/animationTracks';
 import {
   addSymbolDrawing,
@@ -171,6 +176,9 @@ function analyzeAnimationTimelineDiff(
   }
   if (before.symbols !== after.symbols) {
     return { changed: true, label: t('Update Symbol') };
+  }
+  if (before.bookmarks !== after.bookmarks) {
+    return { changed: true, label: t('Update Bookmarks') };
   }
   if (
     before.fps !== after.fps ||
@@ -309,6 +317,7 @@ export function App() {
           synced.timeline.camera === timeline.camera &&
           synced.timeline.motions === timeline.motions &&
           synced.timeline.symbols === timeline.symbols &&
+          synced.timeline.bookmarks === timeline.bookmarks &&
           synced.timeline.onionSkin === timeline.onionSkin &&
           synced.timeline.fps === timeline.fps &&
           synced.timeline.totalFrames === timeline.totalFrames &&
@@ -329,6 +338,7 @@ export function App() {
                 camera: persistable.camera,
                 motions: persistable.motions,
                 symbols: persistable.symbols,
+                bookmarks: persistable.bookmarks,
                 onionSkin: persistable.onionSkin,
               })
             : 'disabled';
@@ -449,6 +459,30 @@ export function App() {
     const change = addCelTrack(layerMgr.layersRef.current, activeAnimationTimeline);
     if (change) applyAnimationLayerChange(change, t('Add Animation Track'));
   }, [activeAnimationTimeline, applyAnimationLayerChange, layerMgr]);
+
+  const handleMoveCelToTrack = useCallback(
+    (sourceFrame: number, trackId: string, targetStartFrame: number) => {
+      if (!activeAnimationTimeline) return;
+      const layers = layerMgr.layersRef.current;
+      const lockReason =
+        getEffectiveLockReason(layers, activeAnimationTimeline.cels[sourceFrame]) ??
+        getEffectiveLockReason(layers, trackId);
+      if (lockReason) {
+        showToast(lockReason === 'group' ? t('Group is locked') : t('Layer is locked'));
+        return;
+      }
+      const change = moveCelToTrack(
+        layers,
+        activeAnimationTimeline,
+        sourceFrame,
+        trackId,
+        targetStartFrame,
+        layerMgr.activeLayerId
+      );
+      if (change) applyAnimationLayerChange(change, t('Move Cel to Another Track'));
+    },
+    [activeAnimationTimeline, applyAnimationLayerChange, layerMgr, showToast]
+  );
 
   /** Makes one cel of the selected layers on the current frame */
   const handleMakeCelFromLayers = useCallback(() => {
@@ -3339,6 +3373,7 @@ export function App() {
       onSymbolAction: handleSymbolAction,
       onCollectCels: handleCollectCels,
       onAddCelTrack: handleAddCelTrack,
+      onMoveCelToTrack: handleMoveCelToTrack,
       onDeleteAnimationCel: handleDeleteAnimationCel,
       onMakeCelFromLayers: handleMakeCelFromLayers,
       onSelectCelLayer: handleSelectCelLayer,

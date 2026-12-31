@@ -30,6 +30,8 @@ interface CelTrackRowProps {
   validLayerIds: ReadonlySet<string>;
   frameWidth: number;
   pictures: CelPictures | null;
+  /** Start of the cel that is being dragged into this row */
+  draggedStart: number | null;
   /** Selects the row and moves the playhead to the frame under the pointer */
   onSelect: (trackId: string, clientX: number) => void;
 }
@@ -42,6 +44,7 @@ export const CelTrackRow: React.FC<CelTrackRowProps> = ({
   validLayerIds,
   frameWidth,
   pictures,
+  draggedStart,
   onSelect,
 }) => {
   const { t } = useI18n();
@@ -68,7 +71,13 @@ export const CelTrackRow: React.FC<CelTrackRowProps> = ({
           }}
           className="absolute top-0.5 bottom-0.5 px-0.5"
         >
-          <div className="w-full h-full rounded-ui-xs border border-ui-default bg-ui-control text-ui-secondary text-[9px] leading-none flex items-center overflow-hidden">
+          <div
+            className={`w-full h-full rounded-ui-xs border text-[9px] leading-none flex items-center overflow-hidden ${
+              span.startFrame === draggedStart
+                ? 'border-ui-accent bg-ui-accent-subtle text-ui-accent ring-1 ring-ui-accent'
+                : 'border-ui-default bg-ui-control text-ui-secondary'
+            }`}
+          >
             {pictures && span.duration * frameWidth >= 16 && (
               <CelPicture
                 picture={pictures.get(span.layerId, span.startFrame)}
