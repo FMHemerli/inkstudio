@@ -1108,6 +1108,9 @@ export const JA_SETTINGS: TranslationDictionary = {
   // =========================================================================
   // Global Shortcut Listener & Tool Display Labels
   // =========================================================================
+  'Open Floating Panels at the Cursor': 'フローティングパネルをカーソル位置に開く',
+  'A floating panel or the Quick Brush panel shown with a shortcut opens at the cursor instead of its last place. Docked panels stay in their dock.':
+    'ショートカットで表示したフローティングパネルやクイックブラシパネルを、前回の位置ではなくカーソルの位置に開きます。ドッキング中のパネルは移動しません。',
   'Quick Brush Panel: Shown': 'クイックブラシパネル: 表示',
   'Quick Brush Panel: Hidden': 'クイックブラシパネル: 非表示',
   'Value Check (Live B/W): ON': '明度チェック（白黒表示）: ON',

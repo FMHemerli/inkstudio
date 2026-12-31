@@ -29,6 +29,7 @@ import {
 } from '../utils/inkbBrushFormat';
 import { TonalCorrectionType } from '../utils/toolConfigs';
 import { toggleCanvasGrid } from '../utils/canvasGrid';
+import { getCursorPosition, trackCursorPosition } from '../utils/cursorPosition';
 import { projectManager } from '../services/projectManager';
 import {
   SPRING_LOADED_HOLD_MS,
@@ -83,11 +84,16 @@ import {
   selectActiveSubToolPresetId,
   useToolStore,
   useUiStore,
+  useWorkspaceStore,
   workspaceStoreActions,
 } from '../stores';
 import { TextPlacementSession } from '../hooks/drawing/useShapeAndFillTools';
 import { isLayerEffectivelyLocked } from '../hooks/layerManager/layerTreeOps';
 import { isImeComposing, t, td, useI18n } from '../i18n';
+
+/** Where a panel shown with a shortcut opens; `null` for its last place. */
+const getPanelCursor = () =>
+  useUiStore.getState().appSettings.openPanelsAtCursor ? getCursorPosition() : null;
 
 export interface GlobalShortcutListenerProps {
   hasOpenDocument: boolean;
@@ -341,6 +347,8 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
       };
     }, [shortcuts, customSubToolGroups, extraCommands]);
 
+    useEffect(() => trackCursorPosition(), []);
+
     // Flush debounced brush settings on window close/unmount
     useEffect(() => {
       const handleBeforeUnload = () => flushPendingBrushSettingsSave();
@@ -419,7 +427,12 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
         },
         'view.toggleQuickBrushPanel': () => {
           if (!propsRef.current.textSession) {
+            const cursor = getPanelCursor();
             const visible = workspaceStoreActions.toggleQuickBrushPanelVisible();
+            // Its size is known only once drawn: the panel itself then moves inside the window
+            if (visible && cursor && !useWorkspaceStore.getState().quickBrushPanel.locked) {
+              workspaceStoreActions.setQuickBrushPanelPosition({ x: cursor.x - 16, y: cursor.y - 12 });
+            }
             propsRef.current.showToast(
               visible ? t('Quick Brush Panel: Shown') : t('Quick Brush Panel: Hidden')
             );
@@ -681,6 +694,10 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
               const panelId = parseDockPanelCommandId(cmd.id);
               if (!panelId) return;
               const outcome = workspaceStoreActions.toggleDockPanelFromShortcut(panelId);
+              const cursor = getPanelCursor();
+              if (outcome === 'shown' && cursor) {
+                workspaceStoreActions.moveFloatingPanelToCursor(panelId, cursor);
+              }
               const title = td(DOCK_PANEL_META[panelId].title);
               propsRef.current.showToast(
                 outcome === 'hidden'

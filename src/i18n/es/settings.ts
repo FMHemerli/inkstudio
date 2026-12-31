@@ -1110,6 +1110,9 @@ export const ES_SETTINGS: TranslationDictionary = {
   // =========================================================================
   // Global Shortcut Listener & Tool Display Labels
   // =========================================================================
+  'Open Floating Panels at the Cursor': 'Abrir los paneles flotantes junto al cursor',
+  'A floating panel or the Quick Brush panel shown with a shortcut opens at the cursor instead of its last place. Docked panels stay in their dock.':
+    'Un panel flotante o el panel de pinceles rápido que se muestra con un atajo se abre en el cursor y no en su último lugar. Los paneles acoplados siguen en su sitio.',
   'Quick Brush Panel: Shown': 'Panel de pinceles rápido: visible',
   'Quick Brush Panel: Hidden': 'Panel de pinceles rápido: oculto',
   'Value Check (Live B/W): ON': 'Comprobación de valores (B/N en vivo): ON',

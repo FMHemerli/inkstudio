@@ -65,6 +65,7 @@ import {
   loadWorkspaceState,
   mergePanelIntoFloatingInLayout,
   clampFloatingRect,
+  FLOATING_MIN_Y,
   mirrorWorkspaceLayout,
   moveFloatingPanelInLayout,
   movePanelInLayout,
@@ -102,6 +103,7 @@ import {
   isDockPanelOnScreen,
   resolveDockedRestoreTarget,
 } from '../utils/dockPanelToggle';
+import { centerOnCursor, type CursorPoint } from '../utils/cursorPosition';
 import { useProjectStore } from './useProjectStore';
 import { createStore } from './createStore';
 import { t } from '../i18n';
@@ -832,6 +834,17 @@ export const workspaceStoreActions = {
       };
     });
     if (persist) persistCurrentWorkspace();
+  },
+
+  /** Centers the floating window of a panel on the cursor; docked panels and locked layouts stay. */
+  moveFloatingPanelToCursor(panelId: DockPanelId, cursor: CursorPoint): void {
+    const { layout, workspaceLocks } = useWorkspaceStore.getState();
+    const loc = findFloatingPanelLocation(layout, panelId);
+    const fp = layout.floatingPanels?.find((f) => f.id === loc?.floatingId);
+    if (!fp || workspaceLocks.lockMove) return;
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    const { x, y } = centerOnCursor(cursor, fp, viewport, FLOATING_MIN_Y);
+    workspaceStoreActions.moveFloatingPanel(fp.id, x, y);
   },
 
   resizeFloatingPanel(

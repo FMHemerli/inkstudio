@@ -8,9 +8,11 @@ import {
   toolStoreActions,
   uiStoreActions,
   useToolStore,
+  useUiStore,
   useWorkspaceStore,
   workspaceStoreActions,
 } from '../../stores';
+import { getDockPanelCommandId, shortcutManager } from '../../utils/shortcutManager';
 import { loadWorkspaceState } from '../../utils/workspacePresets';
 import { useTouchPaletteController } from '../../hooks/useTouchPaletteController';
 import { isWorkspaceInteractionActive } from '../../utils/workspacePointerGuard';
@@ -557,6 +559,61 @@ describe('Pass 6: Focus Mode & Customizable Floating Micro-HUDs', () => {
     uiStoreActions.setIsDrawing(false);
     uiStoreActions.setAppearanceStudioOpen(false);
     dom.cleanup();
+  });
+
+  it('opens floating panels shown with a shortcut at the cursor when that is turned on', () => {
+    const props = { showToast: () => {} } as unknown as React.ComponentProps<typeof GlobalShortcutListener>;
+    act(() => {
+      root = createRoot(dom.container as unknown as Element);
+      root.render(<GlobalShortcutListener {...props} />);
+    });
+    const press = (id: string) => act(() => void shortcutManager.executeCommand(id));
+    const pointAt = (x: number, y: number, pointerType = 'pen') =>
+      window.dispatchEvent(
+        Object.assign(new Event('pointermove'), { clientX: x, clientY: y, pointerType })
+      );
+    const setAtCursor = (openPanelsAtCursor: boolean) =>
+      useUiStore.setState((s) => ({ appSettings: { ...s.appSettings, openPanelsAtCursor } }));
+    const navigator = () =>
+      useWorkspaceStore.getState().layout.floatingPanels!.find((f) => f.panelIds.includes('navigator'));
+    const toggle = getDockPanelCommandId('navigator');
+
+    workspaceStoreActions.detachPanel('navigator', { x: 420, y: 120, width: 240, height: 220 });
+    const home = { x: navigator()!.x, y: navigator()!.y };
+    pointAt(800, 500);
+    press(toggle);
+    expect(navigator()).toBeUndefined();
+    press(toggle);
+    expect(navigator()).toMatchObject(home);
+
+    setAtCursor(true);
+    try {
+      press(toggle);
+      press(toggle);
+      const { width, height } = navigator()!;
+      expect(navigator()).toMatchObject({ x: 800 - width / 2, y: 500 - height / 2 });
+
+      // Whole inside the window at its corner; a finger is no cursor
+      pointAt(1439, 899);
+      pointAt(10, 10, 'touch');
+      press(toggle);
+      press(toggle);
+      expect(navigator()).toMatchObject({ x: 1440 - width - 8, y: 900 - height - 8 });
+
+      pointAt(300, 300);
+      press('view.toggleQuickBrushPanel');
+      if (!useWorkspaceStore.getState().quickBrushPanel.visible) press('view.toggleQuickBrushPanel');
+      expect(useWorkspaceStore.getState().quickBrushPanel.position).toEqual({ x: 284, y: 288 });
+
+      // A locked layout stays where it is
+      const locked = { x: navigator()!.x, y: navigator()!.y };
+      useWorkspaceStore.setState((s) => ({ workspaceLocks: { ...s.workspaceLocks, lockMove: true } }));
+      press(toggle);
+      press(toggle);
+      expect(navigator()).toMatchObject(locked);
+    } finally {
+      setAtCursor(false);
+    }
   });
 
   it('toggling Tab enters and cleanly exits Focus Mode, restoring exact prior dock state', async () => {

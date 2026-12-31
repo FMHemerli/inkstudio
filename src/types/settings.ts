@@ -322,6 +322,8 @@ export interface AppSettings {
   usePressureByDefault: boolean;
   smoothingEnabled: boolean;
   quickShapeEnabled: boolean;
+  /** Floating panels shown with a shortcut open at the cursor instead of their last place. */
+  openPanelsAtCursor: boolean;
   /** Drawing on an empty animation frame adds a cel (a new layer) for it. */
   autoCreateAnimationCels: boolean;
   /** New cels go into a folder with the others instead of on top of the layer list. */
@@ -405,6 +407,7 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   usePressureByDefault: true,
   smoothingEnabled: true,
   quickShapeEnabled: false,
+  openPanelsAtCursor: false,
   autoCreateAnimationCels: true,
   groupAnimationCels: false,
   showCelPictures: true,
@@ -893,6 +896,7 @@ export function loadAppSettings(): AppSettings {
         defaultColorMode: validDefaultColorMode,
         defaultBgColor: validDefaultBgColor,
         quickShapeEnabled: validQuickShapeEnabled,
+        openPanelsAtCursor: parsed.openPanelsAtCursor === true,
         autoCreateAnimationCels: parsed.autoCreateAnimationCels !== false,
         groupAnimationCels: parsed.groupAnimationCels === true,
         showCelPictures: parsed.showCelPictures !== false,

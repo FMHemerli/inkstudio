@@ -1783,6 +1783,22 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
 
+                <label className="flex items-start justify-between gap-3 px-3 py-2 rounded-ui-md bg-ui-header border border-ui-subtle cursor-pointer">
+                  <div className="min-w-0">
+                    <div className="text-xs text-ui-primary">{t('Open Floating Panels at the Cursor')}</div>
+                    <p className="text-[10px] text-ui-muted leading-relaxed mt-0.5">
+                      {t('A floating panel or the Quick Brush panel shown with a shortcut opens at the cursor instead of its last place. Docked panels stay in their dock.')}
+                    </p>
+                  </div>
+                  <input
+                    type="checkbox"
+                    data-testid="settings-panels-at-cursor-toggle"
+                    className="mt-0.5 shrink-0"
+                    checked={localSettings.openPanelsAtCursor}
+                    onChange={(e) => handleChange('openPanelsAtCursor', e.target.checked)}
+                  />
+                </label>
+
                 {/* Presets: other apps' keys, plus saved and imported ones */}
                 <div className="space-y-1.5 px-3 py-2 rounded-ui-md bg-ui-header border border-ui-subtle">
                   <div className="flex flex-wrap items-center gap-2">
