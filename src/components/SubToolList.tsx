@@ -673,6 +673,33 @@ function isShortWindow(): boolean {
   return typeof window !== 'undefined' && window.innerHeight > 0 && window.innerHeight < SHORT_WINDOW_PX;
 }
 
+/** Style, row sizes and preview colors that the appearance settings give to the Sub Tool list. */
+export function useBrushListLook() {
+  const appearance = useUiStore((s) => s.appSettings.appearance);
+  const brushListStyle: BrushListStyle = appearance.brushListStyle ?? 'stroke';
+  const density: DensityPreset = appearance.density ?? 'balanced';
+  // An explicit Compact or Comfortable choice always wins over the window size.
+  const shortWindow = useSyncExternalStore(subscribeWindowResize, isShortWindow, () => false);
+  const rowSize: DensityPreset = density === 'balanced' && shortWindow ? 'compact' : density;
+  const isSimplified = appearance.design === 'simplified';
+  const metricsTable = isSimplified ? SIMPLIFIED_STROKE_METRICS : STROKE_PREVIEW_METRICS;
+  const listMetrics = metricsTable[rowSize] ?? metricsTable.balanced;
+  const resolvedTheme = useMemo(() => resolveAppearanceTokens(appearance), [appearance]);
+  const isLightScheme = resolvedTheme.colorScheme === 'light';
+  const previewInkColor = resolvedTheme.tokens['--ui-text-primary'];
+  const previewSecondaryColor = resolvedTheme.tokens['--ui-text-muted'];
+  return {
+    brushListStyle,
+    density,
+    rowSize,
+    isSimplified,
+    listMetrics,
+    isLightScheme,
+    previewInkColor,
+    previewSecondaryColor,
+  };
+}
+
 function renderGroupIcon(icon: SubToolGroupIconId | undefined, color?: string | null) {
   const style = color ? { color } : undefined;
   const cls = 'w-2.5 h-2.5 shrink-0';
@@ -877,15 +904,16 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
     const builtinGroupOrders = useSubToolGroupStore((s) => s.builtinGroupOrders);
     const appSettings = useUiStore((s) => s.appSettings);
     const shortcuts = appSettings.shortcuts;
-    const appearance = appSettings.appearance;
-    const brushListStyle: BrushListStyle = appearance.brushListStyle ?? 'stroke';
-    const density: DensityPreset = appearance.density ?? 'balanced';
-    // An explicit Compact or Comfortable choice always wins over the window size.
-    const shortWindow = useSyncExternalStore(subscribeWindowResize, isShortWindow, () => false);
-    const rowSize: DensityPreset = density === 'balanced' && shortWindow ? 'compact' : density;
-    const isSimplified = appearance.design === 'simplified';
-    const metricsTable = isSimplified ? SIMPLIFIED_STROKE_METRICS : STROKE_PREVIEW_METRICS;
-    const listMetrics = metricsTable[rowSize] ?? metricsTable.balanced;
+    const {
+      brushListStyle,
+      density,
+      rowSize,
+      isSimplified,
+      listMetrics,
+      isLightScheme,
+      previewInkColor,
+      previewSecondaryColor,
+    } = useBrushListLook();
     const headerSlot = useContext(PanelHeaderSlot);
     const [isGroupMenuOpen, setIsGroupMenuOpen] = useState(false);
     const groupMenuRef = useRef<HTMLDivElement>(null);
@@ -910,10 +938,6 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
         window.removeEventListener('keydown', onKeyDown);
       };
     }, [isGroupMenuOpen]);
-    const resolvedTheme = useMemo(() => resolveAppearanceTokens(appearance), [appearance]);
-    const isLightScheme = resolvedTheme.colorScheme === 'light';
-    const previewInkColor = resolvedTheme.tokens['--ui-text-primary'];
-    const previewSecondaryColor = resolvedTheme.tokens['--ui-text-muted'];
     const isDecorationMode = paletteTool === 'decoration';
 
     const quickBrushSet = useMemo(
@@ -2421,11 +2445,10 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
       const name = custom ? custom.name : builtin ? builtin.name : presetId;
       const displayName = custom ? custom.name : builtin ? td(builtin.name, 'brushName') : td(presetId, 'brushName');
       const isSelected =
-        isBrushLikeTool(paletteTool) &&
-        (activePreset === presetId ||
-          (!activePreset &&
-            presetId ===
-              (isDecorationMode ? DEFAULT_DECORATION_PRESET_ID : DEFAULT_BRUSH_PRESET_ID)));
+        activePreset === presetId ||
+        (!activePreset &&
+          presetId ===
+            (isDecorationMode ? DEFAULT_DECORATION_PRESET_ID : DEFAULT_BRUSH_PRESET_ID));
       const isPicked = Boolean(pickedIds?.has(presetId));
       const pickedClass = isPicked ? ' ring-1 ring-inset ring-ui-accent' : '';
       const pickedMark = isPicked && (
@@ -4992,18 +5015,17 @@ const SubToolListOfTool: React.FC<SubToolListProps & { tool: ToolType }> = React
 
 SubToolListOfTool.displayName = 'SubToolListOfTool';
 
+/** The list of the Brush, Eraser or Decoration; nothing with another tool. */
 export const SubToolList: React.FC<SubToolListProps> = (props) => {
   // A tool held with a modifier key must not change the list under the pointer
   // Deferred out here: a long list takes a while to draw, and must not hold up the keys
   const tool = useDeferredValue(useToolStore(selectPaletteTool));
-  // The tools without brushes share the list of the Brush, which then also shows the erasers
-  const shownList = isBrushLikeTool(tool) ? tool : 'brush';
   // Lists that were open stay, hidden: drawing hundreds of brushes again on each change is slow
   const [openedLists, setOpenedLists] = useState<ToolType[]>([]);
-  if (!openedLists.includes(shownList)) setOpenedLists([...openedLists, shownList]);
+  if (isBrushLikeTool(tool) && !openedLists.includes(tool)) setOpenedLists([...openedLists, tool]);
   return openedLists.map((list) => (
-    <Activity key={list} mode={list === shownList ? 'visible' : 'hidden'}>
-      <SubToolListOfTool {...props} tool={list === shownList ? tool : list} />
+    <Activity key={list} mode={list === tool ? 'visible' : 'hidden'}>
+      <SubToolListOfTool {...props} tool={list} />
     </Activity>
   ));
 };

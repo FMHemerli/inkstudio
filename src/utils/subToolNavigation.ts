@@ -15,7 +15,12 @@ import {
   saveActiveDecorationPresetId,
   saveActivePresetId,
 } from './brushPresetManager';
-import type { ToolModeTarget } from './toolModes';
+import {
+  readEyedropperOptionsState,
+  type EyedropperOptionsState,
+  writeEyedropperOptionsState,
+} from '../hooks/useEyedropperOptions';
+import { getToolSubTools, type ToolSubToolTarget } from './toolModes';
 import { getCachedCustomBrushes, prepareBrushSettingsForCsp } from './brushStorage';
 import {
   ActiveSubToolGroupTab,
@@ -203,7 +208,7 @@ export function activateSubToolPreset(
   return { presetId: targetId, name: displayName };
 }
 
-/** List, groups and tab the palette shows. Tools without a list of their own show every brush. */
+/** List, groups and tab to step through. Tools without brushes step through every brush. */
 function getShownList(customBrushes: readonly CspBrush[]) {
   const toolState = useToolStore.getState();
   const { activeTab, groups, brushGroupOverrides, builtinGroupOrders } =
@@ -430,7 +435,7 @@ export function activateSubToolGroup(
 }
 
 /** Switches to a tool with one of its shapes or modes already chosen. */
-export function activateToolMode(target: ToolModeTarget): void {
+export function activateToolMode(target: ToolSubToolTarget): void {
   toolStoreActions.selectTool(target.tool);
   switch (target.tool) {
     case 'shape':
@@ -451,7 +456,43 @@ export function activateToolMode(target: ToolModeTarget): void {
     case 'edit-lines':
       toolStoreActions.updateLineToolSettings(target.settings);
       break;
+    case 'pen':
+      toolStoreActions.updatePenSettings(target.settings);
+      break;
+    case 'frame':
+      toolStoreActions.updateFrameSettings(target.settings);
+      break;
+    case 'pipette':
+      writeEyedropperOptionsState({ ...readEyedropperOptionsState(), ...target.settings });
+      break;
   }
+}
+
+/** Whether the tool in use is the one of this mode, with the mode chosen. */
+export function isToolModeActive(
+  target: ToolSubToolTarget,
+  tool: ToolType = useToolStore.getState().tool,
+  eyedropperOptions?: EyedropperOptionsState
+): boolean {
+  if (tool !== target.tool) return false;
+  if (!('settings' in target)) return true;
+  const state = useToolStore.getState();
+  const current: object =
+    target.tool === 'pipette'
+      ? (eyedropperOptions ?? readEyedropperOptionsState())
+      : target.tool === 'edit-lines'
+        ? state.lineToolSettings
+        : state[`${target.tool}Settings`];
+  return Object.entries(target.settings).every(
+    ([key, value]) => current[key as keyof typeof current] === value
+  );
+}
+
+/** The mode a tool is set to; none for a tool without modes. */
+export function getActiveToolSubTool(tool: ToolType, eyedropperOptions?: EyedropperOptionsState) {
+  return getToolSubTools(tool)
+    .flatMap((group) => group.items)
+    .find((mode) => isToolModeActive(mode.target, tool, eyedropperOptions));
 }
 
 /**
