@@ -86,7 +86,7 @@ import { ToolStrip, openToolStripMenu } from './ToolStrip';
 import { MenuAnchor } from './customize/CustomizeMenu';
 import { PanelLookMenu, usePanelName } from './customize/PanelLookMenu';
 import { renderLookIcon } from './customize/iconRegistry';
-import { SubToolList } from './SubToolList';
+import { SubToolPanel } from './ToolModeList';
 import { ToolPropertyInspector } from './ToolPropertyInspector';
 import { BrushSizePalette } from './BrushSizePalette';
 import { RightSidebar, RightSidebarColorSection, RightSidebarProps } from './RightSidebar';
@@ -3441,7 +3441,7 @@ export const DockWorkspace: React.FC<DockWorkspaceProps> = React.memo(({
         case 'subtool':
           return (
             <div className="@container flex flex-col h-full min-h-0 overflow-hidden bg-ui-panel">
-              <SubToolList
+              <SubToolPanel
                 customBrushes={customBrushes}
                 setCustomBrushes={setCustomBrushes}
               />

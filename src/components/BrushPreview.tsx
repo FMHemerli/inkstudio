@@ -26,7 +26,7 @@ interface BrushPreviewProps {
   customTipAngle?: number;
 }
 
-function resolveCanvasStrokeColor(
+export function resolveCanvasStrokeColor(
   rawColor: string | undefined,
   el: HTMLElement | null
 ): string {
@@ -119,7 +119,7 @@ let sharedResizeObserver: ResizeObserver | null = null;
 let sharedResizeCtor: typeof ResizeObserver | null = null;
 const resizeCallbacks = new WeakMap<Element, (width: number) => void>();
 
-function observeBrushPreviewWidth(el: Element, onWidth: (width: number) => void): () => void {
+export function observeBrushPreviewWidth(el: Element, onWidth: (width: number) => void): () => void {
   if (typeof ResizeObserver === 'undefined') {
     return () => {};
   }

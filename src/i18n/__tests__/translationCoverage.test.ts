@@ -11,6 +11,9 @@ import { displayLayerName } from '../../hooks/layerManager/layerTreeOps';
 import { canDeleteLayer, canEditLayer, localizeCollabMessage } from '../../utils/collabPermissions';
 import { localizeColorSetError } from '../../utils/colorSetImport';
 import { localizeSplashStatus, resolveSplashLanguage } from '../../utils/splashStatus';
+import { getToolSubTools, TOOL_MODE_COMMANDS, TOOL_MODE_DESCRIPTIONS } from '../../utils/toolModes';
+import { TOOL_DISPLAY_LABELS } from '../../utils/subToolNavigation';
+import type { ToolType } from '../../types/editor';
 
 const SRC_DIR = path.resolve('src');
 
@@ -78,6 +81,17 @@ describe('translation coverage', () => {
 
   it('finds the translation calls it is meant to check', () => {
     expect(keys.size).toBeGreaterThan(2000);
+  });
+
+  it('has both translations for every sub tool and tool mode command', () => {
+    const labels = [
+      ...(Object.keys(TOOL_DISPLAY_LABELS) as ToolType[]).flatMap((tool) =>
+        getToolSubTools(tool).flatMap((g) => [g.label ?? '', ...g.items.map((m) => m.label)])
+      ),
+      ...TOOL_MODE_COMMANDS.map((c) => c.label),
+      ...Object.values(TOOL_MODE_DESCRIPTIONS),
+    ].filter(Boolean);
+    expect(labels.filter((key) => !JA_DICTIONARY[key] || !ES_DICTIONARY[key])).toEqual([]);
   });
 
   it('has a Japanese translation for every string passed to t(), td() and tc()', () => {

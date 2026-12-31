@@ -39,6 +39,8 @@ import {
   EYEDROPPER_OPTIONS_STORAGE_KEY,
   ToolOptionsBar,
 } from '../components/ToolOptionsBar';
+import { LIQUIFY_MODE_OPTIONS } from '../utils/toolParams';
+import { SubToolPanel } from '../components/ToolModeList';
 import { ToolPropertyInspector } from '../components/ToolPropertyInspector';
 
 class MiniText {
@@ -1374,6 +1376,45 @@ describe('Wave 3 Studio UI Pro Controls', () => {
       get('tool-options-eyedropper-radius-5').dispatchEvent(new Event('click', { bubbles: true }));
     });
     expect(get('tool-property-eyedropper-radius-5').getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('lists the modes in both the Sub Tool palette and Tool Property, in sync with each other', () => {
+    toolStoreActions.selectTool('liquify');
+    toolStoreActions.updateLiquifySettings({ mode: 'push' });
+    act(() => {
+      root = createRoot(dom.container as unknown as Element);
+      root.render(
+        <>
+          <SubToolPanel customBrushes={[]} setCustomBrushes={vi.fn()} />
+          <div data-testid="tool-property">
+            <ToolPropertyInspector width={220} customBrushes={[]} setCustomBrushes={vi.fn()} />
+          </div>
+          <ToolOptionsBar forceVisible />
+        </>
+      );
+    });
+    const get = (id: string) => dom.container.findByAttr('data-testid', id)!;
+    const click = (id: string) =>
+      act(() => void get(id).dispatchEvent(new Event('click', { bubbles: true })));
+    const isPressed = (id: string) => get(id).getAttribute('aria-pressed') === 'true';
+
+    for (const { label } of LIQUIFY_MODE_OPTIONS) {
+      expect(get('tool-property').textContent).toContain(label);
+    }
+    click('tool-mode-tool.liquify.twirl-cw');
+    expect(useToolStore.getState().liquifySettings.mode).toBe('twirl-cw');
+    act(() => toolStoreActions.updateLiquifySettings({ mode: 'pinch' }));
+    expect(isPressed('tool-mode-tool.liquify.pinch')).toBe(true);
+    expect(isPressed('tool-mode-tool.liquify.twirl-cw')).toBe(false);
+
+    // The source of the Eyedropper is not in the tool store
+    act(() => toolStoreActions.selectTool('pipette'));
+    click('tool-property-eyedropper-current-layer');
+    expect(isPressed('tool-mode-tool.pipette.current')).toBe(true);
+    click('tool-mode-tool.pipette.all');
+    expect(isPressed('tool-mode-tool.pipette.current')).toBe(false);
+    expect(isPressed('tool-options-eyedropper-all-layers')).toBe(true);
+    expect(get('tool-property-eyedropper-current-layer').getAttribute('aria-checked')).toBe('false');
   });
 
   it('Opt-in NativeGpuPerfHud surfaces Wave 2B diagnostics counters while remaining hidden by default, pointer-events-none, zero occluder, and zero buttons', () => {
