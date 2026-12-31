@@ -185,6 +185,65 @@ impl SurfaceRgba8 {
     }
 }
 
+/// Single `R8Unorm` offscreen GPU render target for live non-tile layer mask compositing
+/// (Folders, Frame Folders, Adjustment layers). Sized to exact logical viewport dimensions
+/// (`width × height`) to match `DocMaskCache` UV coordinates.
+pub struct SurfaceR8 {
+    pub texture: wgpu::Texture,
+    pub view: wgpu::TextureView,
+    pub view_id: u64,
+    pub width: u32,
+    pub height: u32,
+}
+
+impl SurfaceR8 {
+    pub fn new(device: &wgpu::Device, label: &str, width: u32, height: u32) -> Self {
+        let w = width.max(1);
+        let h = height.max(1);
+        let texture = device.create_engine_texture(&wgpu::TextureDescriptor {
+            label: Some(label),
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R8Unorm,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::TEXTURE_BINDING
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+        Self {
+            texture,
+            view,
+            view_id: NEXT_VIEW_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            width: w,
+            height: h,
+        }
+    }
+
+    pub fn ensure_size(
+        &mut self,
+        device: &wgpu::Device,
+        label: &str,
+        width: u32,
+        height: u32,
+    ) -> bool {
+        let w = width.max(1);
+        let h = height.max(1);
+        if self.width == w && self.height == h {
+            return false;
+        }
+        *self = Self::new(device, label, w, h);
+        true
+    }
+}
+
 /// Single `R16Float` offscreen GPU render target for live impasto 3D heightfield projection.
 pub struct SurfaceR16F {
     pub texture: wgpu::Texture,
@@ -830,6 +889,9 @@ pub struct CompositorTargets {
     // Lazily-allocated Live WYSIWYG Stroke targets
     pub active_layer_base_surface: Option<SurfaceRgba16F>,
     pub live_stroke_surface: Option<SurfaceRgba16F>,
+    /// Lazily-allocated `R8Unorm` live mask target for stroking non-tile layers (Folders,
+    /// Frame Folders, Adjustment layers) without mutating `DocMaskCache`.
+    pub live_mask_surface: Option<SurfaceR8>,
 
     // Nested stack targets (start empty, grown on demand by folder/clipping/frame nesting depth)
     pub folder_stack: Vec<SurfaceRgba16F>,
@@ -924,6 +986,7 @@ impl CompositorTargets {
             remote_draft_layer_surface: None,
             active_layer_base_surface: None,
             live_stroke_surface: None,
+            live_mask_surface: None,
             folder_stack: Vec::new(),
             clip_mask_stack: Vec::new(),
             frame_mask_stack: Vec::new(),
@@ -962,6 +1025,11 @@ impl CompositorTargets {
         let logical_changed = self.width != w || self.height != h;
         self.width = w;
         self.height = h;
+        if logical_changed {
+            if let Some(ref mut surf) = self.live_mask_surface {
+                surf.ensure_size(device, "ink-comp-live-mask", w, h);
+            }
+        }
 
         let (need_realloc, next_aw, next_ah) = if self.use_slack {
             if w > self.alloc_width || h > self.alloc_height {
@@ -1137,6 +1205,15 @@ impl CompositorTargets {
             .get_or_insert_with(|| SurfaceRgba16F::new_fmt(self.format, device, "ink-comp-live-stroke", w, h))
     }
 
+    pub fn ensure_live_mask(&mut self, device: &wgpu::Device) -> &SurfaceR8 {
+        let (w, h) = (self.width, self.height);
+        let surf = self
+            .live_mask_surface
+            .get_or_insert_with(|| SurfaceR8::new(device, "ink-comp-live-mask", w, h));
+        surf.ensure_size(device, "ink-comp-live-mask", w, h);
+        surf
+    }
+
     pub fn ensure_style_src(&mut self, device: &wgpu::Device) -> &SurfaceRgba16F {
         let (w, h) = (self.alloc_width, self.alloc_height);
         self.style_src
@@ -1265,6 +1342,9 @@ impl CompositorTargets {
             if self.live_stroke_surface.take().is_some() {
                 dropped = true;
             }
+            if self.live_mask_surface.take().is_some() {
+                dropped = true;
+            }
             if self.active_unit_surface.take().is_some() {
                 dropped = true;
             }
@@ -1343,6 +1423,9 @@ impl CompositorTargets {
         if self.impasto_height.is_some() {
             n += 1;
         }
+        if self.live_mask_surface.is_some() {
+            n += 1;
+        }
         n + self.folder_stack.len() + self.clip_mask_stack.len() + self.frame_mask_stack.len()
     }
 
@@ -1386,6 +1469,9 @@ impl CompositorTargets {
         }
         if let Some(ref s) = self.impasto_height {
             bytes += (s.width as u64) * (s.height as u64) * 2;
+        }
+        if let Some(ref s) = self.live_mask_surface {
+            bytes += (s.width as u64) * (s.height as u64);
         }
         bytes
     }

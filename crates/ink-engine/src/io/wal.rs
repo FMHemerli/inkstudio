@@ -490,6 +490,9 @@ pub fn replay_recovery_into_document(
                 .unwrap_or_else(|| SparseLayerGrid::new(TileFormat::Color32Bit));
             if meta.has_mask && !grid.has_mask {
                 grid.init_mask(255);
+            } else if !meta.has_mask && grid.has_mask {
+                grid.has_mask = false;
+                grid.mask_tiles.clear();
             }
             let mut node = LayerNode { meta, grid };
             node.restore_stroke_list();

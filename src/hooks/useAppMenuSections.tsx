@@ -701,7 +701,9 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
             disabled:
               !hasOpenDocument ||
               !activeLayer ||
-              activeLayer.type !== 'raster' ||
+              (isMaskTargetActive
+                ? isLayerMaskDisabled(activeLayer)
+                : activeLayer.type !== 'raster') ||
               activeLayerEffectivelyLocked,
             onClick: handleFillSelectionColor,
           },
@@ -988,7 +990,7 @@ export function useAppMenuSections(params: UseAppMenuSectionsParams): MenuSectio
           {
             id: 'layer-mask-submenu',
             label: t('Layer Mask'),
-            disabled: !hasOpenDocument || !activeLayer || isFolderLikeLayer(activeLayer),
+            disabled: !hasOpenDocument || !activeLayer,
             submenu: [
               {
                 id: 'layer-mask-add',

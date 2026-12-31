@@ -332,7 +332,7 @@ export const CanvasArea: React.FC<CanvasAreaProps> = React.memo((props) => {
         return;
       }
       if (!animationTimeline) return;
-      if (animationTimeline.symbols?.some((s) => s.layerId === activeLayerId)) {
+      if (!isMaskMode && animationTimeline.symbols?.some((s) => s.layerId === activeLayerId)) {
         uiStoreActions.showToast(t('Choose or add a drawing of the symbol to draw here'));
       } else if (
         !useUiStore.getState().appSettings.autoCreateAnimationCels &&

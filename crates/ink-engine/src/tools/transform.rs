@@ -1165,6 +1165,8 @@ fn collect_folder_transform_descendants(
                 } else if child.meta.layer_type.has_tiles() {
                     let do_mask = child.grid.has_mask && child.meta.mask_linked.unwrap_or(true);
                     push_or_merge_target(specs, child.meta.id.clone(), true, do_mask);
+                } else if child.grid.has_mask && child.meta.mask_linked.unwrap_or(true) {
+                    push_or_merge_target(specs, child.meta.id.clone(), false, true);
                 }
             }
         }
@@ -3610,5 +3612,46 @@ impl GpuTransformEngine {
             cage: self.cage.clone(),
             show_mesh: true,
         }
+    }
+}
+
+#[cfg(test)]
+mod folder_adjustment_transform_tests {
+    use super::*;
+    use crate::document::{CanvasColorMode, CanvasDimensions, LayerNode, LayerNodeMeta, LayerType};
+    use crate::tiles::{SparseLayerGrid, TileFormat};
+
+    #[test]
+    fn transforming_folder_includes_nested_adjustment_linked_mask_only() {
+        let dims = CanvasDimensions { width: 128, height: 128, dpi: 72 };
+        let mut doc = Document::new_blank("doc-tf", "TF", dims, CanvasColorMode::Color, "#ffffff", 60.0, 10);
+
+        let folder = LayerNode {
+            meta: LayerNodeMeta::new_folder("folder-1", "Group"),
+            grid: SparseLayerGrid::new(TileFormat::Color32Bit),
+        };
+        let mut adj_linked_meta = LayerNodeMeta::new_raster("adj-linked", "Adj Linked");
+        adj_linked_meta.layer_type = LayerType::Adjustment;
+        adj_linked_meta.parent_id = Some("folder-1".to_string());
+        adj_linked_meta.has_mask = true;
+        adj_linked_meta.mask_linked = Some(true);
+        let mut adj_linked_grid = SparseLayerGrid::new(TileFormat::Color32Bit);
+        adj_linked_grid.init_mask(255);
+
+        let mut adj_unlinked_meta = LayerNodeMeta::new_raster("adj-unlinked", "Adj Unlinked");
+        adj_unlinked_meta.layer_type = LayerType::Adjustment;
+        adj_unlinked_meta.parent_id = Some("folder-1".to_string());
+        adj_unlinked_meta.has_mask = true;
+        adj_unlinked_meta.mask_linked = Some(false);
+        let mut adj_unlinked_grid = SparseLayerGrid::new(TileFormat::Color32Bit);
+        adj_unlinked_grid.init_mask(255);
+
+        doc.layers.insert(0, LayerNode { meta: adj_unlinked_meta, grid: adj_unlinked_grid });
+        doc.layers.insert(0, LayerNode { meta: adj_linked_meta, grid: adj_linked_grid });
+        doc.layers.insert(0, folder);
+
+        let specs = resolve_transform_targets(&doc, Some(&["folder-1".to_string()]), false, false).unwrap();
+        assert!(specs.iter().any(|s| s.layer_id == "adj-linked" && !s.transform_raster && s.transform_mask));
+        assert!(!specs.iter().any(|s| s.layer_id == "adj-unlinked"));
     }
 }

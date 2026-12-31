@@ -2256,6 +2256,10 @@ impl Document {
         new_meta.has_mask = folder_meta.has_mask;
         new_meta.mask_enabled = folder_meta.mask_enabled;
         new_meta.mask_linked = folder_meta.mask_linked;
+        if self.layers[folder_idx].grid.has_mask {
+            new_meta.mask_version = Some(new_grid.mask_version);
+            new_meta.mask_thumbnail_url = folder_meta.mask_thumbnail_url.clone();
+        }
         if !new_grid.impasto_tiles.is_empty() {
             new_meta.impasto_light = merged_impasto_light;
         }
@@ -3658,5 +3662,38 @@ mod settle_for_saving_tests {
         }
         // Reading the tile and writing it back can both fail
         assert!((2..100).contains(&failed), "{failed}");
+    }
+
+    #[test]
+    fn merge_folder_preserves_mask_version_and_thumbnail_url() {
+        let dims = CanvasDimensions { width: 64, height: 64, dpi: 72 };
+        let mut doc = Document::new_blank("d-merge", "Merge", dims, CanvasColorMode::Color, "#ffffff", 60.0, 10);
+        let mut folder_meta = LayerNodeMeta::new_folder("folder-1", "Group");
+        folder_meta.has_mask = true;
+        folder_meta.mask_enabled = Some(true);
+        folder_meta.mask_linked = Some(false);
+        folder_meta.mask_thumbnail_url = Some("data:image/png;base64,AAAA".to_string());
+        let mut folder_grid = SparseLayerGrid::new(TileFormat::Color32Bit);
+        folder_grid.init_mask(255);
+        folder_grid
+            .write_mask8_rect(&vec![0u8; 16], RectI32::new(0, 0, 4, 4), None)
+            .unwrap();
+        let expected_ver = folder_grid.mask_version;
+
+        let mut child_meta = LayerNodeMeta::new_raster("child-1", "Child");
+        child_meta.parent_id = Some("folder-1".to_string());
+        let mut child_grid = SparseLayerGrid::new(TileFormat::Color32Bit);
+        child_grid
+            .write_rgba8_rect(&[255, 0, 0, 255].repeat(16), RectI32::new(0, 0, 4, 4), 128, None)
+            .unwrap();
+
+        doc.layers.insert(0, LayerNode { meta: child_meta, grid: child_grid });
+        doc.layers.insert(0, LayerNode { meta: folder_meta, grid: folder_grid });
+
+        let merged = doc.merge_folder("folder-1", "merged-1", None).unwrap();
+        assert!(merged.has_mask);
+        assert_eq!(merged.mask_linked, Some(false));
+        assert_eq!(merged.mask_version, Some(expected_ver));
+        assert_eq!(merged.mask_thumbnail_url.as_deref(), Some("data:image/png;base64,AAAA"));
     }
 }

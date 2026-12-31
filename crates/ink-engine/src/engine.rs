@@ -2218,12 +2218,14 @@ impl EngineThreadState {
                 };
                 let poses = &self.display_config.layer_poses;
                 let can_paint_layer = is_mask_stroke || can_paint_layer_pixels(layer);
+                let blocked_by_pose = LayerPlacements::is_moved(&doc.layers, poses, &layer_id)
+                    && !(is_mask_stroke && !layer.meta.mask_linked.unwrap_or(true));
                 if !is_selection_stroke
                     && (!can_paint_layer
                         || doc.is_layer_effectively_locked(&layer_id)
                         || hidden_by_cel_override
                         || !doc.is_layer_effectively_visible(&layer_id)
-                        || LayerPlacements::is_moved(&doc.layers, poses, &layer_id))
+                        || blocked_by_pose)
                 {
                     return;
                 }

@@ -14,11 +14,13 @@ import {
   TileDelta,
   ToolType,
   hasTileBackedLayer,
+  isFolderLikeLayer,
   resolveLiquifyTarget,
   usesFillBrush,
 } from '../../types/editor';
 import {
   getEffectiveLockReason,
+  getFolderDescendantIds,
   getLockToastMessage,
   isBackgroundLayerId,
   isLayerEffectivelyLocked,
@@ -1299,9 +1301,11 @@ export function useShapeAndFillTools({
 
       if (tool === 'liquify') {
         e.preventDefault();
-        const targetMask =
-          useDocumentStore.getState().activeEditTarget === 'mask' &&
-          Boolean(activeLayer?.hasMask || activeLayer?.maskCanvas);
+        const targetMask = isMaskEditTargetActive(
+          useDocumentStore.getState().activeEditTarget,
+          activeLayer,
+          selectedLayerIds
+        );
         let isMulti = false;
         let targetIds: string[] | null = null;
 
@@ -1356,14 +1360,28 @@ export function useShapeAndFillTools({
         // Collab: every layer Liquify will rewrite must be editable by this peer.
         const liquifyGuardIds =
           targetIds && targetIds.length > 0
-            ? targetIds
+            ? targetMask && activeLayer && isFolderLikeLayer(activeLayer) && activeLayer.maskLinked !== false
+              ? [
+                  ...targetIds,
+                  ...getFolderDescendantIds(layers, activeLayer.id).filter((id) => {
+                    const child = layers.find((l) => l.id === id);
+                    return Boolean(
+                      child &&
+                        !isLayerEffectivelyLocked(layers, child.id) &&
+                        isLayerEffectivelyVisible(child) &&
+                        (hasTileBackedLayer(child) ||
+                          (layerHasMask(child) && child.maskLinked !== false))
+                    );
+                  }),
+                ]
+              : targetIds
             : layers
                 .filter(
                   (l) =>
-                    hasTileBackedLayer(l) &&
                     !isLayerEffectivelyLocked(layers, l.id) &&
                     !isBackgroundLayerId(l.id) &&
-                    isLayerEffectivelyVisible(l)
+                    isLayerEffectivelyVisible(l) &&
+                    (hasTileBackedLayer(l) || (layerHasMask(l) && l.maskLinked !== false))
                 )
                 .map((l) => l.id);
         if (!guardCollabEdit(liquifyGuardIds.length > 0 ? liquifyGuardIds : activeLayerId)) {

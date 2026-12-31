@@ -1585,7 +1585,7 @@ impl GpuLiquifyEngine {
         self.begin_session_with_target(device, doc, multi_layer, explicit_layer_ids, false)
     }
 
-    /// Starts a new GPU Liquify session, supporting linked masks and direct mask editing (`target_mask`).
+    /// Starts a new GPU Liquify session, supporting linked masks, folder inheritance, and direct mask editing (`target_mask`).
     pub fn begin_session_with_target(
         &mut self,
         device: &wgpu::Device,
@@ -1594,89 +1594,7 @@ impl GpuLiquifyEngine {
         explicit_layer_ids: Option<&[String]>,
         target_mask: bool,
     ) -> Result<Vec<LayerId>, String> {
-        let mut specs: Vec<(LayerId, bool, bool, u8)> = Vec::new();
-        if target_mask {
-            let seed_ids: Vec<String> = match explicit_layer_ids {
-                Some(ids) if !ids.is_empty() => ids.to_vec(),
-                _ => doc.active_layer_id.iter().cloned().collect(),
-            };
-            for id in seed_ids {
-                if let Some(l) = doc.layer(&id) {
-                    if l.grid.has_mask
-                        && !l.is_mask_disabled()
-                        && !doc.is_layer_effectively_locked(&l.meta.id)
-                    {
-                        let linked = l.meta.mask_linked.unwrap_or(true);
-                        let warp_raster = linked && l.meta.layer_type.has_tiles();
-                        let warp_mask = !l.grid.mask_tiles.is_empty();
-                        specs.push((
-                            l.meta.id.clone(),
-                            warp_raster,
-                            warp_mask,
-                            l.grid.mask_default_value,
-                        ));
-                    }
-                }
-            }
-        } else if let Some(ids) = explicit_layer_ids {
-            for id in ids {
-                if let Some(l) = doc.layer(id) {
-                    if l.meta.layer_type.has_tiles()
-                        && !doc.is_layer_effectively_locked(&l.meta.id)
-                    {
-                        let warp_mask = l.grid.has_mask
-                            && l.meta.mask_linked.unwrap_or(true)
-                            && !l.grid.mask_tiles.is_empty();
-                        specs.push((
-                            l.meta.id.clone(),
-                            true,
-                            warp_mask,
-                            l.grid.mask_default_value,
-                        ));
-                    }
-                }
-            }
-        } else if multi_layer {
-            for l in &doc.layers {
-                if l.meta.layer_type.has_tiles()
-                    && !doc.is_layer_effectively_locked(&l.meta.id)
-                    && doc.is_layer_effectively_visible(&l.meta.id)
-                    && !Document::is_background_layer_id(&l.meta.id)
-                {
-                    let warp_mask = l.grid.has_mask
-                        && l.meta.mask_linked.unwrap_or(true)
-                        && !l.grid.mask_tiles.is_empty();
-                    specs.push((
-                        l.meta.id.clone(),
-                        true,
-                        warp_mask,
-                        l.grid.mask_default_value,
-                    ));
-                }
-            }
-        } else if let Some(active_id) = doc.active_layer_id.as_deref() {
-            if let Some(l) = doc.layer(active_id) {
-                if l.meta.layer_type.has_tiles() && !doc.is_layer_effectively_locked(&l.meta.id) {
-                    let warp_mask = l.grid.has_mask
-                        && l.meta.mask_linked.unwrap_or(true)
-                        && !l.grid.mask_tiles.is_empty();
-                    specs.push((
-                        l.meta.id.clone(),
-                        true,
-                        warp_mask,
-                        l.grid.mask_default_value,
-                    ));
-                }
-            }
-        }
-
-        if specs.is_empty() {
-            return Err(if target_mask {
-                "No editable layer mask available for Liquify".to_string()
-            } else {
-                "No editable raster layer available for Liquify".to_string()
-            });
-        }
+        let specs = resolve_liquify_targets(doc, multi_layer, explicit_layer_ids, target_mask)?;
 
         let target_ids: Vec<LayerId> = specs.iter().map(|s| s.0.clone()).collect();
         self.disp_coord_to_slot.clear();
@@ -2844,5 +2762,326 @@ impl GpuLiquifyEngine {
             .filter(|l| !l.coord_to_slot.is_empty() || !l.mask_coord_to_slot.is_empty())
             .map(|l| l.layer_id.as_str())
             .collect()
+    }
+}
+
+fn push_or_merge_liquify_spec(
+    specs: &mut Vec<(LayerId, bool, bool, u8)>,
+    layer_id: LayerId,
+    warp_raster: bool,
+    warp_mask: bool,
+    mask_default: u8,
+) {
+    if let Some(existing) = specs.iter_mut().find(|s| s.0 == layer_id) {
+        existing.1 |= warp_raster;
+        existing.2 |= warp_mask;
+    } else {
+        specs.push((layer_id, warp_raster, warp_mask, mask_default));
+    }
+}
+
+fn collect_folder_liquify_descendants(
+    doc: &Document,
+    folder_id: &str,
+    require_visible: bool,
+    specs: &mut Vec<(LayerId, bool, bool, u8)>,
+) {
+    let mut stack = vec![folder_id.to_string()];
+    while let Some(pid) = stack.pop() {
+        for child in &doc.layers {
+            if child.meta.parent_id.as_deref() != Some(pid.as_str()) {
+                continue;
+            }
+            if doc.is_layer_effectively_locked(&child.meta.id)
+                || (require_visible && !doc.is_layer_effectively_visible(&child.meta.id))
+            {
+                continue;
+            }
+            if child.meta.layer_type.is_folder_like() {
+                if child.grid.has_mask
+                    && child.meta.mask_linked.unwrap_or(true)
+                    && !child.grid.mask_tiles.is_empty()
+                {
+                    push_or_merge_liquify_spec(
+                        specs,
+                        child.meta.id.clone(),
+                        false,
+                        true,
+                        child.grid.mask_default_value,
+                    );
+                }
+                stack.push(child.meta.id.clone());
+            } else if child.meta.layer_type.has_tiles() {
+                let warp_mask = child.grid.has_mask
+                    && child.meta.mask_linked.unwrap_or(true)
+                    && !child.grid.mask_tiles.is_empty();
+                push_or_merge_liquify_spec(
+                    specs,
+                    child.meta.id.clone(),
+                    true,
+                    warp_mask,
+                    child.grid.mask_default_value,
+                );
+            } else if child.grid.has_mask
+                && child.meta.mask_linked.unwrap_or(true)
+                && !child.grid.mask_tiles.is_empty()
+            {
+                push_or_merge_liquify_spec(
+                    specs,
+                    child.meta.id.clone(),
+                    false,
+                    true,
+                    child.grid.mask_default_value,
+                );
+            }
+        }
+    }
+}
+
+/// Resolves `(layer_id, warp_raster, warp_mask, mask_default)` specs for a Liquify session,
+/// honoring folder-group descendant & linked-mask inheritance.
+pub(crate) fn resolve_liquify_targets(
+    doc: &Document,
+    multi_layer: bool,
+    explicit_layer_ids: Option<&[String]>,
+    target_mask: bool,
+) -> Result<Vec<(LayerId, bool, bool, u8)>, String> {
+    let mut specs: Vec<(LayerId, bool, bool, u8)> = Vec::new();
+    if target_mask {
+        let seed_ids: Vec<String> = match explicit_layer_ids {
+            Some(ids) if !ids.is_empty() => ids.to_vec(),
+            _ => doc.active_layer_id.iter().cloned().collect(),
+        };
+        for id in seed_ids {
+            let Some(l) = doc.layer(&id) else {
+                continue;
+            };
+            if !l.grid.has_mask
+                || l.is_mask_disabled()
+                || doc.is_layer_effectively_locked(&l.meta.id)
+            {
+                continue;
+            }
+            let linked = l.meta.mask_linked.unwrap_or(true);
+            let warp_mask = !l.grid.mask_tiles.is_empty();
+            if !linked {
+                push_or_merge_liquify_spec(
+                    &mut specs,
+                    l.meta.id.clone(),
+                    false,
+                    warp_mask,
+                    l.grid.mask_default_value,
+                );
+            } else if l.meta.layer_type.is_folder_like() {
+                push_or_merge_liquify_spec(
+                    &mut specs,
+                    l.meta.id.clone(),
+                    false,
+                    warp_mask,
+                    l.grid.mask_default_value,
+                );
+                collect_folder_liquify_descendants(doc, &l.meta.id, true, &mut specs);
+            } else {
+                push_or_merge_liquify_spec(
+                    &mut specs,
+                    l.meta.id.clone(),
+                    l.meta.layer_type.has_tiles(),
+                    warp_mask,
+                    l.grid.mask_default_value,
+                );
+            }
+        }
+    } else if let Some(ids) = explicit_layer_ids {
+        for id in ids {
+            let Some(l) = doc.layer(id) else {
+                continue;
+            };
+            if doc.is_layer_effectively_locked(&l.meta.id) {
+                continue;
+            }
+            if l.meta.layer_type.is_folder_like() {
+                if l.grid.has_mask
+                    && l.meta.mask_linked.unwrap_or(true)
+                    && !l.grid.mask_tiles.is_empty()
+                {
+                    push_or_merge_liquify_spec(
+                        &mut specs,
+                        l.meta.id.clone(),
+                        false,
+                        true,
+                        l.grid.mask_default_value,
+                    );
+                }
+                collect_folder_liquify_descendants(doc, &l.meta.id, true, &mut specs);
+            } else if l.meta.layer_type.has_tiles() {
+                let warp_mask = l.grid.has_mask
+                    && l.meta.mask_linked.unwrap_or(true)
+                    && !l.grid.mask_tiles.is_empty();
+                push_or_merge_liquify_spec(
+                    &mut specs,
+                    l.meta.id.clone(),
+                    true,
+                    warp_mask,
+                    l.grid.mask_default_value,
+                );
+            } else if l.grid.has_mask
+                && l.meta.mask_linked.unwrap_or(true)
+                && !l.grid.mask_tiles.is_empty()
+            {
+                push_or_merge_liquify_spec(
+                    &mut specs,
+                    l.meta.id.clone(),
+                    false,
+                    true,
+                    l.grid.mask_default_value,
+                );
+            }
+        }
+    } else if multi_layer {
+        for l in &doc.layers {
+            if doc.is_layer_effectively_locked(&l.meta.id)
+                || !doc.is_layer_effectively_visible(&l.meta.id)
+                || Document::is_background_layer_id(&l.meta.id)
+            {
+                continue;
+            }
+            if l.meta.layer_type.has_tiles() {
+                let warp_mask = l.grid.has_mask
+                    && l.meta.mask_linked.unwrap_or(true)
+                    && !l.grid.mask_tiles.is_empty();
+                push_or_merge_liquify_spec(
+                    &mut specs,
+                    l.meta.id.clone(),
+                    true,
+                    warp_mask,
+                    l.grid.mask_default_value,
+                );
+            } else if l.grid.has_mask
+                && l.meta.mask_linked.unwrap_or(true)
+                && !l.grid.mask_tiles.is_empty()
+            {
+                push_or_merge_liquify_spec(
+                    &mut specs,
+                    l.meta.id.clone(),
+                    false,
+                    true,
+                    l.grid.mask_default_value,
+                );
+            }
+        }
+    } else if let Some(active_id) = doc.active_layer_id.as_deref() {
+        if let Some(l) = doc.layer(active_id) {
+            if !doc.is_layer_effectively_locked(&l.meta.id) {
+                if l.meta.layer_type.is_folder_like() {
+                    if l.grid.has_mask
+                        && l.meta.mask_linked.unwrap_or(true)
+                        && !l.grid.mask_tiles.is_empty()
+                    {
+                        push_or_merge_liquify_spec(
+                            &mut specs,
+                            l.meta.id.clone(),
+                            false,
+                            true,
+                            l.grid.mask_default_value,
+                        );
+                    }
+                    collect_folder_liquify_descendants(doc, &l.meta.id, true, &mut specs);
+                } else if l.meta.layer_type.has_tiles() {
+                    let warp_mask = l.grid.has_mask
+                        && l.meta.mask_linked.unwrap_or(true)
+                        && !l.grid.mask_tiles.is_empty();
+                    push_or_merge_liquify_spec(
+                        &mut specs,
+                        l.meta.id.clone(),
+                        true,
+                        warp_mask,
+                        l.grid.mask_default_value,
+                    );
+                }
+            }
+        }
+    }
+
+    if specs.is_empty() {
+        return Err(if target_mask {
+            "No editable layer mask available for Liquify".to_string()
+        } else {
+            "No editable raster layer available for Liquify".to_string()
+        });
+    }
+    Ok(specs)
+}
+
+#[cfg(test)]
+mod folder_mask_liquify_tests {
+    use super::*;
+    use crate::document::{CanvasColorMode, CanvasDimensions, LayerNode, LayerNodeMeta, LayerType};
+    use crate::tiles::{RectI32, SparseLayerGrid, TileFormat};
+
+    fn make_doc_with_masked_folder(linked: bool) -> Document {
+        let dims = CanvasDimensions { width: 256, height: 256, dpi: 72 };
+        let mut doc = Document::new_blank("doc-liq", "Liq", dims, CanvasColorMode::Color, "#ffffff", 60.0, 10);
+        let mut folder_meta = LayerNodeMeta::new_folder("folder-1", "Group");
+        folder_meta.has_mask = true;
+        folder_meta.mask_enabled = Some(true);
+        folder_meta.mask_linked = Some(linked);
+        let mut folder_grid = SparseLayerGrid::new(TileFormat::Color32Bit);
+        folder_grid.init_mask(255);
+        folder_grid
+            .write_mask8_rect(&vec![0u8; 16 * 16], RectI32::new(0, 0, 16, 16), None)
+            .unwrap();
+
+        let mut child_meta = LayerNodeMeta::new_raster("child-1", "Child");
+        child_meta.parent_id = Some("folder-1".to_string());
+        let child_grid = SparseLayerGrid::new(TileFormat::Color32Bit);
+
+        let mut adj_meta = LayerNodeMeta::new_raster("adj-1", "Levels");
+        adj_meta.layer_type = LayerType::Adjustment;
+        adj_meta.parent_id = Some("folder-1".to_string());
+        adj_meta.has_mask = true;
+        adj_meta.mask_enabled = Some(true);
+        adj_meta.mask_linked = Some(true);
+        let mut adj_grid = SparseLayerGrid::new(TileFormat::Color32Bit);
+        adj_grid.init_mask(255);
+        adj_grid
+            .write_mask8_rect(&vec![0u8; 8 * 8], RectI32::new(0, 0, 8, 8), None)
+            .unwrap();
+
+        doc.layers.insert(0, LayerNode { meta: adj_meta, grid: adj_grid });
+        doc.layers.insert(0, LayerNode { meta: child_meta, grid: child_grid });
+        doc.layers.insert(0, LayerNode { meta: folder_meta, grid: folder_grid });
+        doc.active_layer_id = Some("folder-1".to_string());
+        doc
+    }
+
+    #[test]
+    fn target_mask_on_linked_folder_expands_descendants() {
+        let doc = make_doc_with_masked_folder(true);
+        let specs = resolve_liquify_targets(&doc, false, Some(&["folder-1".to_string()]), true).unwrap();
+        assert!(specs.iter().any(|(id, r, m, _)| id == "folder-1" && !r && *m));
+        assert!(specs.iter().any(|(id, r, _, _)| id == "child-1" && *r));
+        assert!(specs.iter().any(|(id, r, m, _)| id == "adj-1" && !r && *m));
+    }
+
+    #[test]
+    fn target_mask_on_unlinked_folder_warps_only_folder_mask() {
+        let doc = make_doc_with_masked_folder(false);
+        let specs = resolve_liquify_targets(&doc, false, Some(&["folder-1".to_string()]), true).unwrap();
+        assert_eq!(specs.len(), 1);
+        assert_eq!(specs[0].0, "folder-1");
+        assert!(!specs[0].1);
+        assert!(specs[0].2);
+    }
+
+    #[test]
+    fn active_folder_and_multi_layer_include_linked_folder_mask() {
+        let doc = make_doc_with_masked_folder(true);
+        let cur_specs = resolve_liquify_targets(&doc, false, None, false).unwrap();
+        assert!(cur_specs.iter().any(|(id, r, m, _)| id == "folder-1" && !r && *m));
+        assert!(cur_specs.iter().any(|(id, r, _, _)| id == "child-1" && *r));
+
+        let multi_specs = resolve_liquify_targets(&doc, true, None, false).unwrap();
+        assert!(multi_specs.iter().any(|(id, r, m, _)| id == "folder-1" && !r && *m));
+        assert!(multi_specs.iter().any(|(id, r, m, _)| id == "adj-1" && !r && *m));
     }
 }

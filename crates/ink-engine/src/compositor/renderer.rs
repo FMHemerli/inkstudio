@@ -24,8 +24,9 @@ use super::shaders::{
     build_blit_normal_shader_wgsl, build_blit_shader_wgsl, build_layer_tile_normal_shader_wgsl,
     build_layer_tile_shader_wgsl, build_live_stroke_merge_wgsl, FRAME_POLY_SHADER_WGSL,
     IMPASTO_HEIGHT_PROJECT_WGSL, IMPASTO_LIGHTING_WGSL, LAYER_STYLES_COMPOSITE_WGSL,
-    LIVE_DAB_VIEWPORT_WGSL, SEPARABLE_ALPHA_BLUR_WGSL, SPARSE_MASK_PROJECT_WGSL,
-    sparse_stroke_project_wgsl, STROKE_SDF_HORIZ_WGSL, STROKE_SDF_VERT_WGSL, VIEWPORT_PRESENT_WGSL,
+    LIVE_DAB_VIEWPORT_WGSL, LIVE_MASK_MERGE_WGSL, SEPARABLE_ALPHA_BLUR_WGSL,
+    SPARSE_MASK_PROJECT_WGSL, sparse_stroke_project_wgsl, STROKE_SDF_HORIZ_WGSL,
+    STROKE_SDF_VERT_WGSL, VIEWPORT_PRESENT_WGSL,
 };
 use super::stack_cache::{
     calculate_doc_bounds_of_css_rect, calculate_visible_doc_bounds, doc_bounds_to_scissor,
@@ -300,6 +301,18 @@ struct PendingStrokeCommit {
 fn live_fused_enabled() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| std::env::var("INK_LIVE_FUSED").map_or(true, |v| v.trim() != "0"))
+}
+
+#[repr(C)]
+#[derive(Debug, Clone, Copy, Pod, Zeroable)]
+struct LiveMaskMergeUniforms {
+    viewport_size_phys: [f32; 2],
+    brush_opacity: f32,
+    sel_scale: f32,
+    mask_default_f: f32,
+    has_doc_mask: u32,
+    _pad0: u32,
+    _pad1: u32,
 }
 
 #[repr(C)]
@@ -972,6 +985,8 @@ pub(crate) struct CompositorPipelines {
 
     live_merge_bgl: wgpu::BindGroupLayout,
     live_stroke_merge: OnceLock<wgpu::RenderPipeline>,
+    live_mask_merge_bgl: wgpu::BindGroupLayout,
+    live_mask_merge: OnceLock<wgpu::RenderPipeline>,
     /// Group-1 layout of the fused live-stroke pass (uniform + below + above slices).
     live_fused_bgl: wgpu::BindGroupLayout,
     live_stroke_fused: OnceLock<wgpu::RenderPipeline>,
@@ -1131,6 +1146,21 @@ impl CompositorPipelines {
                 tex_2d_entry(7, false),
             ],
         });
+        let live_mask_merge_bgl =
+            device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+                label: Some("ink-comp-live-mask-merge-bgl"),
+                entries: &[
+                    dyn_uniform_entry(
+                        0,
+                        wgpu::ShaderStages::FRAGMENT,
+                        std::mem::size_of::<LiveMaskMergeUniforms>(),
+                    ),
+                    tex_2d_entry(1, true),
+                    tex_2d_entry(2, false),
+                    tex_2d_entry(3, false),
+                    sampler_entry(4),
+                ],
+            });
         let live_fused_bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("ink-comp-live-fused-bgl"),
             entries: &[
@@ -1369,6 +1399,8 @@ impl CompositorPipelines {
             sparse_mask_project: OnceLock::new(),
             live_merge_bgl,
             live_stroke_merge: OnceLock::new(),
+            live_mask_merge_bgl,
+            live_mask_merge: OnceLock::new(),
             live_fused_bgl,
             live_stroke_fused: OnceLock::new(),
             impasto_proj_bgl,
@@ -2010,6 +2042,29 @@ impl CompositorPipelines {
         })
     }
 
+    fn get_live_mask_merge(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
+        self.live_mask_merge.get_or_init(|| {
+            let _stall = crate::shader_stall::compiling("live_mask_merge");
+            let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+                label: Some("ink-comp-live-mask-merge-shader"),
+                source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(LIVE_MASK_MERGE_WGSL)),
+            });
+            let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("ink-comp-live-mask-merge-pl"),
+                bind_group_layouts: &[Some(&self.live_mask_merge_bgl)],
+                immediate_size: 0,
+            });
+            make_fullscreen_pipeline(
+                device,
+                "ink-comp-live-mask-merge",
+                &pl,
+                &shader,
+                wgpu::TextureFormat::R8Unorm,
+                Some(wgpu::BlendState::REPLACE),
+            )
+        })
+    }
+
     /// Live-stroke merge that also composites below/above slices and writes FinalScene in
     /// one full-screen draw (replaces merge -> ActiveUnit, below copy, unit blit, above blit).
     fn get_live_stroke_fused(&self, device: &wgpu::Device) -> &wgpu::RenderPipeline {
@@ -2429,7 +2484,7 @@ impl<'a> InStackOverlayState<'a> {
 
 #[derive(Debug, Default)]
 struct LiveStrokeSession {
-    active_key: Option<(String, String, u64, u64)>, // (doc_id, layer_id, camera_sig, layer_version)
+    active_key: Option<(String, String, u64, u64, u64)>, // (doc_id, layer_id, camera_sig, layer_version, mask_version)
     has_live_dabs: bool,
     is_eraser: bool,
     last_predicted_scissor: Option<ScissorRect>,
@@ -3282,7 +3337,7 @@ impl WgpuCompositor {
     /// the same document, layer and camera; anything else falls back to a full composite.
     pub fn note_committed_stroke(&mut self, doc_id: &str, layer_id: &str, doc_rect: DocBounds) {
         self.pending_stroke_commit = match self.live_stroke.active_key.as_ref() {
-            Some((d, l, cam, _)) if d == doc_id && l == layer_id && !doc_rect.is_empty() => {
+            Some((d, l, cam, _, _)) if d == doc_id && l == layer_id && !doc_rect.is_empty() => {
                 Some(PendingStrokeCommit {
                     doc_id: doc_id.to_string(),
                     layer_id: layer_id.to_string(),
@@ -4008,11 +4063,17 @@ impl WgpuCompositor {
 
             // Pre-evaluate live-stroke init & dirty scissor so zero-change live-stroke frames
             // (e.g. stabilizer hold with no sealed segments & no predicted dabs) skip ALL work!
+            let is_gpu_mask_stroke = gpu_stroke_overlay
+                .as_ref()
+                .is_some_and(|ov| ov.brush_engine.is_active() && ov.is_mask_stroke);
             let active_layer_opt = doc
                 .active_layer_id
                 .as_deref()
                 .and_then(|id| doc.layers.iter().find(|l| l.meta.id == id))
-                .filter(|l| l.meta.layer_type.has_tiles());
+                .filter(|l| {
+                    l.meta.layer_type.has_tiles()
+                        || (is_gpu_mask_stroke && layer_has_active_mask(l))
+                });
 
             let mut precomputed_gpu_update_scissor: Option<ScissorRect> = None;
             let mut precomputed_pred_scissor: Option<ScissorRect> = None;
@@ -4028,10 +4089,11 @@ impl WgpuCompositor {
                         active_layer.meta.id.as_str(),
                         view.camera_sig,
                         active_layer.grid.layer_version,
+                        active_layer.grid.mask_version,
                     );
                     let needs_init = match self.live_stroke.active_key.as_ref() {
-                        Some((d, l, cs, lv)) => {
-                            (d.as_str(), l.as_str(), *cs, *lv) != desired_key
+                        Some((d, l, cs, lv, mv)) => {
+                            (d.as_str(), l.as_str(), *cs, *lv, *mv) != desired_key
                         }
                         None => true,
                     };
@@ -4101,6 +4163,7 @@ impl WgpuCompositor {
                         precomputed_pred_scissor = clamped_pred;
 
                         lazy_live_init = needs_init
+                            && active_layer.meta.layer_type.has_tiles()
                             && !eval.below_dirty
                             && !eval.above_dirty
                             && !remote_drafts_active
@@ -4289,6 +4352,7 @@ impl WgpuCompositor {
                         view: &view,
                         posed_views: &posed_views,
                         live_stroke_layer_id: None,
+                        live_mask_layer_id: None,
                         allow_style_cache: true,
                         liquify_engine: None,
                         in_stack_overlays: None,
@@ -4342,6 +4406,7 @@ impl WgpuCompositor {
                         view: &view,
                         posed_views: &posed_views,
                         live_stroke_layer_id: None,
+                        live_mask_layer_id: None,
                         allow_style_cache: true,
                         liquify_engine: None,
                         in_stack_overlays: None,
@@ -4405,24 +4470,128 @@ impl WgpuCompositor {
 
             // Step 3: Live WYSIWYG stroke update + tight dirty-rect scissor computation
             let mut use_live_layer_id: Option<&str> = None;
+            let mut use_live_mask_layer_id: Option<&str> = None;
             let mut composite_scissor = full_scissor;
             let mut live_fused_done = false;
 
             if is_live_stroke {
                 if let Some(active_layer) = active_layer_opt {
-                    self.targets.ensure_active_base(device);
-                    self.targets.ensure_live_stroke(device);
-                    self.targets.ensure_active_unit(device);
                     let active_has_styles =
                         parse_layer_styles(active_layer.meta.styles.as_ref()).has_active();
-
                     let desired_key = (
                         doc.id.clone(),
                         active_layer.meta.id.clone(),
                         view.camera_sig,
                         active_layer.grid.layer_version,
+                        active_layer.grid.mask_version,
                     );
                     let needs_init = self.live_stroke.active_key.as_ref() != Some(&desired_key);
+
+                    if !active_layer.meta.layer_type.has_tiles() {
+                        // Live WYSIWYG mask stroke on a non-tile layer (Folder, FrameFolder,
+                        // Adjustment): project sparse stroke tiles + predicted dabs into
+                        // `LiveStroke` and merge with clean `doc_mask_cache` into `live_mask_surface`.
+                        if let Some(overlay) = gpu_stroke_overlay
+                            .as_mut()
+                            .filter(|ov| ov.brush_engine.is_active() && ov.is_mask_stroke)
+                        {
+                            self.targets.ensure_live_stroke(device);
+                            self.targets.ensure_live_mask(device);
+                            let live_mask_scissor = if needs_init {
+                                full_scissor
+                            } else {
+                                precomputed_gpu_update_scissor
+                                    .unwrap_or(full_scissor)
+                                    .clamp(view.viewport_w, view.viewport_h)
+                            };
+                            self.live_stroke.last_predicted_scissor = precomputed_pred_scissor;
+
+                            clear_surface(
+                                &self.pipelines,
+                                &self.targets,
+                                encoder,
+                                SurfaceId::LiveStroke,
+                                live_mask_scissor,
+                            );
+
+                            let use_nearest_stroke = layer_uses_nearest(active_layer, &view);
+                            let (stroke_atlas_id, stroke_atlas_views, stroke_tile_map) =
+                                overlay.brush_engine.active_stroke_atlas_with_id();
+                            project_sparse_stroke_tiles_into_surface(
+                                device,
+                                queue,
+                                &self.pipelines,
+                                &mut self.arenas,
+                                &self.targets,
+                                Some(&mut self.bg_cache),
+                                encoder,
+                                stroke_atlas_id,
+                                &stroke_atlas_views,
+                                stroke_tile_map,
+                                false,
+                                use_nearest_stroke,
+                                None,
+                                &view,
+                                live_mask_scissor,
+                            );
+
+                            if !overlay.predicted_dabs.is_empty() && !live_mask_scissor.is_empty() {
+                                let pred_scissor =
+                                    precomputed_pred_scissor.unwrap_or(live_mask_scissor);
+                                if !pred_scissor.is_empty() {
+                                    overlay.brush_engine.render_predicted_dabs_into_viewport(
+                                        device,
+                                        queue,
+                                        encoder,
+                                        &get_surface(&self.targets, SurfaceId::LiveStroke).view,
+                                        overlay.predicted_dabs,
+                                        [view.viewport_w as f32, view.viewport_h as f32],
+                                        [view.camera.pan_x, view.camera.pan_y],
+                                        view.camera.zoom,
+                                        view.rot_rad,
+                                        view.flip,
+                                        view.dpr,
+                                        [
+                                            pred_scissor.x,
+                                            pred_scissor.y,
+                                            pred_scissor.width,
+                                            pred_scissor.height,
+                                        ],
+                                    );
+                                }
+                            }
+
+                            let brush_opacity =
+                                overlay.brush_engine.active_brush().opacity.clamp(0.0, 1.0);
+                            merge_live_mask_surface(
+                                device,
+                                queue,
+                                &self.pipelines,
+                                &mut self.arenas,
+                                &self.targets,
+                                &self.doc_mask_cache,
+                                &doc.id,
+                                encoder,
+                                active_layer,
+                                brush_opacity,
+                                overlay.selection_vp_mask,
+                                &view,
+                                live_mask_scissor,
+                            );
+
+                            self.live_stroke.active_key = Some(desired_key);
+                            self.live_stroke.has_live_dabs = true;
+                            self.live_stroke.is_eraser = false;
+                            use_live_mask_layer_id = Some(active_layer.meta.id.as_str());
+                            use_live_layer_id = Some(active_layer.meta.id.as_str());
+                            if !needs_init && !eval.below_dirty && !eval.above_dirty {
+                                composite_scissor = live_mask_scissor;
+                            }
+                        }
+                    } else {
+                    self.targets.ensure_active_base(device);
+                    self.targets.ensure_live_stroke(device);
+                    self.targets.ensure_active_unit(device);
 
                     if needs_init && lazy_live_init {
                         self.live_stroke.reset_base_cells(view.viewport_w, view.viewport_h, false);
@@ -4465,6 +4634,7 @@ impl WgpuCompositor {
                                 view: &view,
                                 posed_views: &posed_views,
                                 live_stroke_layer_id: None,
+                                live_mask_layer_id: None,
                                 allow_style_cache: false,
                                 liquify_engine: None,
                                 in_stack_overlays: None,
@@ -4620,6 +4790,7 @@ impl WgpuCompositor {
                                 view: &view,
                                 posed_views: &posed_views,
                                 live_stroke_layer_id: None,
+                                live_mask_layer_id: None,
                                 allow_style_cache: false,
                                 liquify_engine: None,
                                 in_stack_overlays: None,
@@ -4923,6 +5094,7 @@ impl WgpuCompositor {
                             }
                         }
                     }
+                    }
                 }
             }
 
@@ -5026,6 +5198,7 @@ impl WgpuCompositor {
                         view: &view,
                         posed_views: &posed_views,
                         live_stroke_layer_id: use_live_layer_id,
+                        live_mask_layer_id: use_live_mask_layer_id,
                         allow_style_cache: use_live_layer_id.is_none(),
                         liquify_engine: None,
                         in_stack_overlays: None,
@@ -5172,6 +5345,7 @@ impl WgpuCompositor {
                 view: &view,
                 posed_views: &posed_views,
                 live_stroke_layer_id: None,
+                live_mask_layer_id: None,
                 allow_style_cache: !liquify_active && !transform_or_tool_active,
                 liquify_engine,
                 in_stack_overlays: Some(in_stack_state),
@@ -5549,6 +5723,7 @@ impl WgpuCompositor {
                         view: &view,
                         posed_views: &posed_views,
                         live_stroke_layer_id: None,
+                        live_mask_layer_id: None,
                         allow_style_cache: false,
                         liquify_engine: None,
                         in_stack_overlays: None,
@@ -5824,6 +5999,7 @@ impl WgpuCompositor {
                 view: &view,
                 posed_views: &posed_views,
                 live_stroke_layer_id: None,
+                live_mask_layer_id: None,
                 allow_style_cache: false,
                 liquify_engine: None,
                 in_stack_overlays: None,
@@ -6954,6 +7130,7 @@ struct PassCtx<'a> {
     view: &'a FrameRenderView,
     posed_views: &'a PosedViews,
     live_stroke_layer_id: Option<&'a str>,
+    live_mask_layer_id: Option<&'a str>,
     allow_style_cache: bool,
     liquify_engine: Option<&'a crate::tools::GpuLiquifyEngine>,
     in_stack_overlays: Option<InStackOverlayState<'a>>,
@@ -7893,9 +8070,13 @@ fn render_adjustment_layer(
 
     let has_mask = layer_has_active_mask(layer);
     let (mask_view, mask_view_id) = if has_mask {
-        ctx.doc_mask_cache
-            .get_cached_view_with_id(&ctx.doc.id, &layer.meta.id)
-            .unwrap_or((&ctx.targets.dummy_white_r8_view, 0))
+        resolve_doc_mask_view(
+            ctx.targets,
+            ctx.doc_mask_cache,
+            &ctx.doc.id,
+            &layer.meta.id,
+            ctx.live_mask_layer_id,
+        )
     } else {
         (&ctx.targets.dummy_white_r8_view, 0)
     };
@@ -10866,11 +11047,30 @@ fn blit_surface_onto(
         needs_backdrop,
         opacity,
         mask_layer_id,
+        ctx.live_mask_layer_id,
         outer_clip,
         source_atop,
         ctx.view,
         scissor,
     );
+}
+
+#[inline]
+fn resolve_doc_mask_view<'a>(
+    targets: &'a CompositorTargets,
+    doc_mask_cache: &'a DocMaskCache,
+    doc_id: &str,
+    layer_id: &str,
+    live_mask_layer_id: Option<&str>,
+) -> (&'a wgpu::TextureView, u64) {
+    if live_mask_layer_id == Some(layer_id) {
+        if let Some(ref live_mask) = targets.live_mask_surface {
+            return (&live_mask.view, live_mask.view_id);
+        }
+    }
+    doc_mask_cache
+        .get_cached_view_with_id(doc_id, layer_id)
+        .unwrap_or((&targets.dummy_white_r8_view, 0))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -10925,6 +11125,7 @@ fn blit_view_onto(
         needs_backdrop,
         opacity,
         mask_layer_id,
+        None,
         outer_clip,
         source_atop,
         view,
@@ -10951,6 +11152,7 @@ fn blit_view_onto_inner(
     needs_backdrop: bool,
     opacity: f32,
     mask_layer_id: Option<&str>,
+    live_mask_layer_id: Option<&str>,
     outer_clip: Option<SurfaceId>,
     source_atop: bool,
     view: &FrameRenderView,
@@ -10958,7 +11160,7 @@ fn blit_view_onto_inner(
 ) {
     let has_mask = mask_layer_id.is_some();
     let (doc_mask_view, mask_view_id) = mask_layer_id
-        .and_then(|id| doc_mask_cache.get_cached_view_with_id(doc_id, id))
+        .map(|id| resolve_doc_mask_view(targets, doc_mask_cache, doc_id, id, live_mask_layer_id))
         .unwrap_or((&targets.dummy_white_r8_view, 0));
     let backdrop_view = if needs_backdrop {
         &get_surface(targets, SurfaceId::BackdropScratch).view
@@ -11473,6 +11675,107 @@ fn stamp_live_dabs_into_surface(
     pass.set_bind_group(0, bg, &[u_off]);
     pass.set_vertex_buffer(0, arenas.dab_inst_buf.slice(d_start..d_end));
     pass.draw(0..6, 0..dabs.len() as u32);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn merge_live_mask_surface(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    pipelines: &CompositorPipelines,
+    arenas: &mut FrameArenas,
+    targets: &CompositorTargets,
+    doc_mask_cache: &DocMaskCache,
+    doc_id: &str,
+    encoder: &mut wgpu::CommandEncoder,
+    layer: &LayerNode,
+    brush_opacity: f32,
+    selection_vp_mask: Option<&wgpu::TextureView>,
+    view: &FrameRenderView,
+    scissor: ScissorRect,
+) {
+    if scissor.is_empty() {
+        return;
+    }
+    let Some(ref live_mask) = targets.live_mask_surface else {
+        return;
+    };
+    let doc_mask_entry = doc_mask_cache.get_cached_view_with_id(doc_id, &layer.meta.id);
+    let has_doc_mask = doc_mask_entry.is_some();
+    let mask_view = doc_mask_entry
+        .map(|(v, _)| v)
+        .unwrap_or(&targets.dummy_white_r8_view);
+    let sel_vp_view = selection_vp_mask.unwrap_or(&targets.dummy_white_r8_view);
+    let sel_scale = if selection_vp_mask.is_some() {
+        (view.output_dpr / view.dpr).max(1.0)
+    } else {
+        0.0
+    };
+    let uniforms = LiveMaskMergeUniforms {
+        viewport_size_phys: [view.viewport_w as f32, view.viewport_h as f32],
+        brush_opacity: brush_opacity.clamp(0.0, 1.0),
+        sel_scale,
+        mask_default_f: layer.grid.mask_default_value as f32 / 255.0,
+        has_doc_mask: u32::from(has_doc_mask),
+        _pad0: 0,
+        _pad1: 0,
+    };
+    let u_off = arenas.push_uniform(device, queue, encoder, &uniforms);
+
+    let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("ink-comp-live-mask-merge-bg"),
+        layout: &pipelines.live_mask_merge_bgl,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
+                    buffer: &arenas.uniform_buf,
+                    offset: 0,
+                    size: NonZeroU64::new(std::mem::size_of::<LiveMaskMergeUniforms>() as u64),
+                }),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(mask_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::TextureView(
+                    &get_surface(targets, SurfaceId::LiveStroke).view,
+                ),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::TextureView(sel_vp_view),
+            },
+            wgpu::BindGroupEntry {
+                binding: 4,
+                resource: wgpu::BindingResource::Sampler(&pipelines.linear_sampler),
+            },
+        ],
+    });
+
+    let pipeline = pipelines.get_live_mask_merge(device);
+    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        label: Some("ink-comp-live-mask-merge-pass"),
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: &live_mask.view,
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations {
+                load: wgpu::LoadOp::Load,
+                store: wgpu::StoreOp::Store,
+            },
+        })],
+        depth_stencil_attachment: None,
+        timestamp_writes: None,
+        occlusion_query_set: None,
+        multiview_mask: None,
+    });
+    pass.set_viewport(0.0, 0.0, view.viewport_w as f32, view.viewport_h as f32, 0.0, 1.0);
+    pass.set_scissor_rect(scissor.x, scissor.y, scissor.width, scissor.height);
+    pass.set_pipeline(pipeline);
+    pass.set_bind_group(0, &bg, &[u_off]);
+    pass.draw(0..3, 0..1);
 }
 
 #[allow(clippy::too_many_arguments)]

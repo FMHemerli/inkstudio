@@ -759,28 +759,52 @@ export function resolveLiquifyTargetLayers(
         isLayerEffectivelyVisible(l)
     );
 
+  const isEditableFolderWithLinkedMask = (l: LayerItem | undefined): l is LayerItem =>
+    Boolean(
+      l &&
+        isFolderLikeLayer(l) &&
+        layerHasMask(l) &&
+        l.maskLinked !== false &&
+        !isLayerEffectivelyLocked(layers, l.id) &&
+        isLayerEffectivelyVisible(l)
+    );
+
+  const byId = new Map(layers.map((l) => [l.id, l] as const));
+  const collectFolderTargets = (folderId: string, picked: string[], seen: Set<string>) => {
+    const pushIfNew = (id: string) => {
+      if (seen.has(id)) return;
+      seen.add(id);
+      picked.push(id);
+    };
+    const folder = byId.get(folderId);
+    if (isEditableFolderWithLinkedMask(folder)) {
+      pushIfNew(folder.id);
+    }
+    for (const childId of getFolderDescendantIds(layers, folderId)) {
+      const child = byId.get(childId);
+      if (isEditableRaster(child) || isEditableFolderWithLinkedMask(child)) {
+        pushIfNew(child.id);
+      }
+    }
+  };
+
   if (target === 'visible') {
     return { ok: true, multiLayer: true, layerIds: null };
   }
 
   if (target === 'selected') {
-    const byId = new Map(layers.map((l) => [l.id, l] as const));
     const picked: string[] = [];
     const seen = new Set<string>();
-    const push = (id: string) => {
-      if (seen.has(id)) return;
-      seen.add(id);
-      if (isEditableRaster(byId.get(id))) picked.push(id);
-    };
     const source =
       selectedLayerIds.length > 0 ? selectedLayerIds : activeLayerId ? [activeLayerId] : [];
     for (const id of source) {
       const layer = byId.get(id);
       if (!layer) continue;
       if (isFolderLikeLayer(layer)) {
-        for (const childId of getFolderDescendantIds(layers, id)) push(childId);
-      } else {
-        push(id);
+        collectFolderTargets(id, picked, seen);
+      } else if (isEditableRaster(layer) && !seen.has(id)) {
+        seen.add(id);
+        picked.push(id);
       }
     }
     return picked.length > 0
@@ -788,7 +812,15 @@ export function resolveLiquifyTargetLayers(
       : { ok: false, reason: 'no-selected-layers' };
   }
 
-  const active = activeLayerId ? layers.find((l) => l.id === activeLayerId) : undefined;
+  const active = activeLayerId ? byId.get(activeLayerId) : undefined;
+  if (active && isFolderLikeLayer(active)) {
+    const picked: string[] = [];
+    const seen = new Set<string>();
+    collectFolderTargets(active.id, picked, seen);
+    return picked.length > 0
+      ? { ok: true, multiLayer: picked.length > 1, layerIds: picked }
+      : { ok: false, reason: 'no-active-layer' };
+  }
   return isEditableRaster(active)
     ? { ok: true, multiLayer: false, layerIds: [active.id] }
     : { ok: false, reason: 'no-active-layer' };

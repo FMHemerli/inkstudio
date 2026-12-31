@@ -2784,7 +2784,10 @@ export function App() {
           showToast(t('Select a child layer inside the Frame Border Folder to draw'));
           return;
         }
-        if (activeAnimationTimeline?.symbols?.some((s) => s.layerId === curLayer?.id)) {
+        if (
+          !effectiveIsMaskMode &&
+          activeAnimationTimeline?.symbols?.some((s) => s.layerId === curLayer?.id)
+        ) {
           activePointerToolRef.current = null;
           showToast(t('Choose or add a drawing of the symbol to draw here'));
           return;

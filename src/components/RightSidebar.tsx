@@ -1043,7 +1043,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
     activeLayer && !activeLayer.locked && activeLayerEffectivelyLocked
   );
   const activeLayerProtectedFromFolderMerge = isLayerProtectedFromDelete(layers, activeLayer?.id);
-  const activeLayerCanHaveMask = Boolean(activeLayer && !isFolderLikeLayer(activeLayer));
+  const activeLayerCanHaveMask = Boolean(activeLayer);
+  const activeLayerCanAlphaLock = Boolean(activeLayer && !isFolderLikeLayer(activeLayer));
   const activeLayerCanHaveStyles = Boolean(
     activeLayer && !isFolderLikeLayer(activeLayer) && activeLayer.type !== 'adjustment'
   );
@@ -1507,7 +1508,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
               icon={<ClipToLayerIcon />}
             />
           )}
-          {activeLayerCanHaveMask && (
+          {activeLayerCanAlphaLock && (
             <IconButton
               size="xs"
               disabled={activeLayerEffectivelyLocked}
@@ -2387,6 +2388,12 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                       (thumbMetrics.alwaysShowSubMeta ||
                         (layerThumbSize === 'standard' && (!isDefaultBlend || opacityPct < 100)));
 
+                    const rowHasMask = Boolean(
+                      layer.hasMask ||
+                        layer.maskCanvas ||
+                        layer.maskEnabled !== undefined ||
+                        layer.maskThumbnailUrl
+                    );
                     const thumbBoxStyle: React.CSSProperties = {
                       width: `${thumbMetrics.thumbPx}px`,
                       height: `${thumbMetrics.thumbPx}px`,
@@ -2452,7 +2459,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                           setContextMenu({ layerId: layer.id, x: e.clientX, y: e.clientY, target: 'layer' });
                         }}
                         className={`group relative flex items-center rounded-ui-xs border transition-colors select-none touch-none ${
-                          isFolder ? thumbMetrics.folderRowPadClass : thumbMetrics.rowPadClass
+                          isFolder && !rowHasMask
+                            ? thumbMetrics.folderRowPadClass
+                            : thumbMetrics.rowPadClass
                         } ${
                           isDropInside
                             ? 'bg-ui-accent-subtle border-ui-accent ring-1 ring-ui-accent'
@@ -2607,32 +2616,61 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                           </span>
                         )}
 
-                        {/* Folder Controls or Scaled Thumbnail */}
-                        {isFolder ? (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              onToggleCollapse(layer.id);
-                            }}
-                            className="flex items-center gap-1 text-ui-icon-muted hover:text-ui-primary shrink-0 cursor-pointer"
-                          >
-                            {layer.collapsed ? (
-                              <ChevronRight className="w-3 h-3" />
-                            ) : (
-                              <ChevronDown className="w-3 h-3" />
-                            )}
-                            {isFrameFolder ? (
-                              <Frame className={`${thumbMetrics.iconClass} text-ui-accent`} />
-                            ) : layer.collapsed ? (
-                              <Folder className={thumbMetrics.iconClass} />
-                            ) : (
-                              <FolderOpen className={thumbMetrics.iconClass} />
-                            )}
-                          </button>
-                        ) : (
-                          <div className="flex items-center gap-1 shrink-0">
-                            {layer.type === 'adjustment' ? (
+                        {/* Folder Controls or Scaled Thumbnail + Shared Layer Mask */}
+                        <div className="flex items-center gap-1 shrink-0">
+                          {isFolder ? (
+                            <>
+                              <button
+                                type="button"
+                                data-testid={`layer-folder-toggle-${layer.id}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onToggleCollapse(layer.id);
+                                }}
+                                className="flex items-center justify-center text-ui-icon-muted hover:text-ui-primary shrink-0 cursor-pointer"
+                                aria-label={
+                                  layer.collapsed ? t('Expand Folder') : t('Collapse Folder')
+                                }
+                              >
+                                {layer.collapsed ? (
+                                  <ChevronRight className="w-3 h-3" />
+                                ) : (
+                                  <ChevronDown className="w-3 h-3" />
+                                )}
+                              </button>
+                              <div
+                                style={rowHasMask ? thumbBoxStyle : undefined}
+                                data-testid={`layer-thumb-${layer.id}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (justDraggedRef.current) return;
+                                  if (!rowHasMask) {
+                                    onToggleCollapse(layer.id);
+                                    return;
+                                  }
+                                  onSelectLayer(layer.id);
+                                  onSelectEditTarget?.('layer');
+                                }}
+                                className={
+                                  rowHasMask
+                                    ? `rounded-ui-xs bg-ui-input flex items-center justify-center shrink-0 cursor-pointer ${
+                                        isActive && activeEditTarget !== 'mask'
+                                          ? 'ring-1 ring-ui-accent'
+                                          : 'ring-1 ring-ui-subtle'
+                                      }`
+                                    : 'flex items-center justify-center text-ui-icon-muted hover:text-ui-primary shrink-0 cursor-pointer'
+                                }
+                              >
+                                {isFrameFolder ? (
+                                  <Frame className={`${thumbMetrics.iconClass} text-ui-accent`} />
+                                ) : layer.collapsed ? (
+                                  <Folder className={thumbMetrics.iconClass} />
+                                ) : (
+                                  <FolderOpen className={thumbMetrics.iconClass} />
+                                )}
+                              </div>
+                            </>
+                          ) : layer.type === 'adjustment' ? (
                               <div
                                 style={thumbBoxStyle}
                                 data-testid={`layer-thumb-${layer.id}`}
@@ -2777,10 +2815,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                               </div>
                             )}
 
-                            {(layer.hasMask ||
-                              layer.maskCanvas ||
-                              layer.maskEnabled !== undefined ||
-                              layer.maskThumbnailUrl) && (() => {
+                          {rowHasMask && (() => {
                               const rowEffectivelyLocked = isLayerEffectivelyLocked(layers, layer.id);
                               return (
                               <>
@@ -2886,8 +2921,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                               </>
                               );
                             })()}
-                          </div>
-                        )}
+                        </div>
 
                         {/* Layer Name + Optional Large/Modified Metadata Subtitle */}
                         <div className="flex-1 min-w-0 flex flex-col justify-center">
@@ -3615,35 +3649,31 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
 
               <div className="my-0.5 border-t border-ui-subtle" />
 
-              {!isFolderLikeLayer(targetLayer) && (
-                <>
-                  <button
-                    type="button"
-                    disabled={hasMask || targetEffectivelyLocked}
-                    title={
-                      hasMask
-                        ? undefined
-                        : targetEffectivelyLocked
-                          ? t('Unlock layer to add mask')
-                          : t('Add Layer Mask (Alt+click to invert)')
-                    }
-                    onClick={(e) => {
-                      if (hasMask || targetEffectivelyLocked) return;
-                      if (targetLayer.id !== activeLayerId) onSelectLayer(targetLayer.id);
-                      onAddLayerMask?.(targetLayer.id, { invert: e.altKey });
-                      setContextMenu(null);
-                    }}
-                    className={`w-full text-left px-2.5 py-1 rounded-ui-xs ${
-                      hasMask || targetEffectivelyLocked
-                        ? 'text-ui-disabled cursor-not-allowed'
-                        : 'hover:bg-ui-control-hover cursor-pointer'
-                    }`}
-                  >
-                    {t('Add Layer Mask')}
-                  </button>
-                  <div className="my-0.5 border-t border-ui-subtle" />
-                </>
-              )}
+              <button
+                type="button"
+                disabled={hasMask || targetEffectivelyLocked}
+                title={
+                  hasMask
+                    ? undefined
+                    : targetEffectivelyLocked
+                      ? t('Unlock layer to add mask')
+                      : t('Add Layer Mask (Alt+click to invert)')
+                }
+                onClick={(e) => {
+                  if (hasMask || targetEffectivelyLocked) return;
+                  if (targetLayer.id !== activeLayerId) onSelectLayer(targetLayer.id);
+                  onAddLayerMask?.(targetLayer.id, { invert: e.altKey });
+                  setContextMenu(null);
+                }}
+                className={`w-full text-left px-2.5 py-1 rounded-ui-xs ${
+                  hasMask || targetEffectivelyLocked
+                    ? 'text-ui-disabled cursor-not-allowed'
+                    : 'hover:bg-ui-control-hover cursor-pointer'
+                }`}
+              >
+                {t('Add Layer Mask')}
+              </button>
+              <div className="my-0.5 border-t border-ui-subtle" />
 
               {isAdj && (
                 <button

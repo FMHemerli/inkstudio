@@ -6092,3 +6092,88 @@ fn test_engine_flattens_a_page_that_is_not_open_and_frees_its_tiles() {
     assert_eq!(handle.documents().read().active_document().map(|d| d.id.clone()), open_documents);
     handle.shutdown();
 }
+
+#[test]
+fn test_gpu_live_mask_stroke_on_folder_updates_before_commit() {
+    let _dx12_guard = crate::lock_dx12_test();
+    const W: u32 = 128;
+    const H: u32 = 128;
+    let mut doc = make_empty_doc("doc-folder-live-mask", W, H);
+    let mut folder_meta = LayerNodeMeta::new_folder("folder-1", "Group");
+    folder_meta.has_mask = true;
+    folder_meta.mask_enabled = Some(true);
+    let mut folder_grid = SparseLayerGrid::new(TileFormat::Color32Bit);
+    folder_grid.init_mask(255);
+
+    let mut child_meta = LayerNodeMeta::new_raster("child-1", "Red");
+    child_meta.parent_id = Some("folder-1".into());
+    doc.layers.push(LayerNode { meta: folder_meta, grid: folder_grid });
+    doc.layers.push(LayerNode { meta: child_meta, grid: SparseLayerGrid::new(TileFormat::Color32Bit) });
+    fill_layer_rect(&mut doc, "child-1", RectI32::new(0, 0, W, H), [255, 0, 0, 255]);
+    doc.active_layer_id = Some("folder-1".into());
+
+    let Ok(mut r) = GpuRenderer::new(SurfaceTarget::Headless { width: W, height: H }, W, H) else {
+        return;
+    };
+    let vp = ViewportRect { x_px: 0, y_px: 0, width_px: W, height_px: H, dpr: 1.0 };
+    let cam = CameraState { pan_x: W as f32 * 0.5, pan_y: H as f32 * 0.5, zoom: 1.0, ..Default::default() };
+    let display = CompositorDisplayConfig { show_checkerboard: false, ..Default::default() };
+
+    // Baseline: folder mask is Reveal All (255), so center pixel is solid red.
+    r.render_document_frame(&doc, None, &display, &vp, &cam, &[], false, false, &CursorConfig::default(), None, true);
+    let (_, _, before) = r.readback_headless_rgba8().unwrap();
+    assert_eq!(pixel_at(&before, W, 64, 64), [255, 0, 0, 255]);
+
+    // Begin live GPU mask stroke painting black (0.0) at (64, 64) WITHOUT committing.
+    let brush = crate::brush::NativeBrushConfig {
+        fg_color: [0.0, 0.0, 0.0],
+        size: 32.0,
+        hardness: 1.0,
+        opacity: 1.0,
+        ..Default::default()
+    };
+    r.begin_gpu_stroke(W, H, false, brush, [0.0, 0.0]);
+    let dab = crate::brush::GpuBrushDab {
+        pos_size: [64.0, 64.0, 32.0, 32.0],
+        rot_tip: [1.0, 0.0, 0.0, 1.0],
+        color_rgba: [0.0, 0.0, 0.0, 1.0],
+        bg_grain: [1.0, 1.0, 1.0, 0.0],
+        extra: [1.0, 1.0, 1.0, 0.0],
+    };
+    let _ = r.stamp_gpu_stroke_dabs(&[dab], &[]);
+
+    let Ok(acquired) = r.acquire_frame_target(&vp) else {
+        panic!("acquire_frame_target failed");
+    };
+    r.render_document_frame_into_acquired(
+        acquired,
+        &doc,
+        None,
+        &display,
+        &vp,
+        &cam,
+        &[],
+        false,
+        true,
+        true, // is_mask_stroke
+        &[],
+        Some(crate::compositor::DocBounds { min_x: 32, min_y: 32, max_x: 96, max_y: 96 }),
+        &CursorConfig::default(),
+        None,
+        true,
+    );
+    let (_, _, live) = r.readback_headless_rgba8().unwrap();
+    let center_live = pixel_at(&live, W, 64, 64);
+    let corner_live = pixel_at(&live, W, 8, 8);
+    // With `show_checkerboard: false`, transparent canvas pixels present as solid white paper.
+    assert_eq!(
+        center_live,
+        [255, 255, 255, 255],
+        "Live GPU mask stroke on folder must hide red folder pixels to white backdrop BEFORE commit! got {center_live:?}"
+    );
+    assert_eq!(
+        corner_live,
+        [255, 0, 0, 255],
+        "Untouched corner outside stroke must remain revealed! got {corner_live:?}"
+    );
+}

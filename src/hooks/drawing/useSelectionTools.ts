@@ -648,7 +648,7 @@ export function useSelectionTools({
       showToast(getLockToastMessage(lockReason));
       return;
     }
-    const targetMask = isEditingLayerMask(activeLayer);
+    const targetMask = isEditingLayerMask(activeLayer, selectedLayerIds);
     if (targetMask && isLayerMaskDisabled(activeLayer)) {
       showToast(t('Layer mask is disabled'));
       return;
@@ -676,7 +676,15 @@ export function useSelectionTools({
         }
       })
       .catch(() => {});
-  }, [activeLayer, activeLayerId, flushPendingHistoryTasks, updateLayerThumbnail, showToast]);
+  }, [
+    layers,
+    activeLayer,
+    activeLayerId,
+    selectedLayerIds,
+    flushPendingHistoryTasks,
+    updateLayerThumbnail,
+    showToast,
+  ]);
 
   const handleExpandSelection = useCallback((pixels = 5) => {
     void nativeSelectionExpand(Math.abs(pixels), documentStore.getActiveDocumentId())
@@ -788,7 +796,7 @@ export function useSelectionTools({
       const text = finishOpenText?.();
       const newText = layers.some((l) => l.id === text?.id) ? undefined : text;
       const mode = normalizeTransformMode(initialMode);
-      const targetMask = !newText && isEditingLayerMask(activeLayer);
+      const targetMask = !newText && isEditingLayerMask(activeLayer, selectedLayerIds);
       if (targetMask && isLayerMaskDisabled(activeLayer)) {
         showToast(t('Layer mask is disabled'));
         return;
@@ -901,7 +909,7 @@ export function useSelectionTools({
         return;
       }
       flushPendingHistoryTasks?.();
-      const targetMask = isEditingLayerMask(activeLayer);
+      const targetMask = isEditingLayerMask(activeLayer, selectedLayerIds);
       if (targetMask && isLayerMaskDisabled(activeLayer)) {
         showToast(t('Layer mask is disabled'));
         return;

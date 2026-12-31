@@ -886,4 +886,309 @@ describe('Select Mask Pixels across RightSidebar, Menus, useSelectionTools, and 
     });
     expect(onSelectPixels).toHaveBeenCalledTimes(1);
   });
+
+  it('RightSidebar: enables folder & frame-folder layer masks, target switching, context menus, and keeps Alpha Lock hidden & Apply Mask disabled', () => {
+    const folder = makeLayer({
+      id: 'f1',
+      name: 'Group 1',
+      type: 'folder',
+      hasMask: true,
+      maskEnabled: true,
+      maskLinked: true,
+    });
+    const frameFolder = makeLayer({
+      id: 'ff1',
+      name: 'Frame 1',
+      type: 'frame-folder',
+      hasMask: false,
+    });
+    const onSelectLayer = vi.fn();
+    const onSelectEditTarget = vi.fn();
+    const onToggleCollapse = vi.fn();
+    const onToggleMaskLinked = vi.fn();
+    const onAddLayerMask = vi.fn();
+    const onSelectLayerPixels = vi.fn();
+
+    root = createRoot(dom.container as unknown as Element);
+    act(() => {
+      root!.render(
+        <RightSidebar
+          dockedMode="layers"
+          hideColorPanel
+          hasOpenDocument
+          layers={[folder, frameFolder]}
+          activeLayerId="f1"
+          selectedLayerIds={['f1']}
+          activeEditTarget="mask"
+          onSelectLayer={onSelectLayer}
+          onSelectEditTarget={onSelectEditTarget}
+          onSelectLayerPixels={onSelectLayerPixels}
+          historyList={[]}
+          historyIndex={-1}
+          onJumpToHistory={vi.fn()}
+          canUndo={false}
+          canRedo={false}
+          onUndo={vi.fn()}
+          onRedo={vi.fn()}
+          onAddLayer={vi.fn()}
+          onDeleteLayer={vi.fn()}
+          onDuplicateLayer={vi.fn()}
+          onToggleVisibility={vi.fn()}
+          onToggleLock={vi.fn()}
+          onToggleCollapse={onToggleCollapse}
+          onToggleAlphaLock={vi.fn()}
+          onToggleClipping={vi.fn()}
+          onToggleMaskLinked={onToggleMaskLinked}
+          onAddLayerMask={onAddLayerMask}
+          onToggleLayerMask={vi.fn()}
+          onRemoveLayerMask={vi.fn()}
+          onSetOpacity={vi.fn()}
+          onSetBlendMode={vi.fn()}
+          onRenameLayer={vi.fn()}
+          onMoveLayerToFolder={vi.fn()}
+          onSetLayerColorLabel={vi.fn()}
+          onSoloLayer={vi.fn()}
+          onMergeDown={vi.fn()}
+          onOpenAdjustmentModal={vi.fn()}
+          onOpenLayerStylesModal={vi.fn()}
+        />
+      );
+    });
+
+    // Alpha Lock button must NOT appear for a folder
+    const findByTitle = (node: MiniEl, needle: string): MiniEl | null => {
+      const title = getReactProps<{ title?: string }>(node).title;
+      if (title && title.includes(needle)) return node;
+      for (const ch of node.children) {
+        const hit = findByTitle(ch, needle);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    expect(findByTitle(dom.container, 'Alpha Lock')).toBeNull();
+    const maskToolbarBtn = findByTitle(dom.container, 'Toggle Layer Mask');
+    expect(maskToolbarBtn).not.toBeNull();
+    expect(getReactProps<{ disabled?: boolean }>(maskToolbarBtn!).disabled).toBe(false);
+
+    // Folder row renders chevron, clickable folder icon badge, link button, and mask thumbnail
+    const chevron = findByAttr(dom.container, 'data-testid', 'layer-folder-toggle-f1');
+    const folderThumb = findByAttr(dom.container, 'data-testid', 'layer-thumb-f1');
+    const linkBtn = findByAttr(dom.container, 'data-testid', 'layer-mask-link-f1');
+    const maskThumb = findByAttr(dom.container, 'data-testid', 'layer-mask-thumb-f1');
+    expect(chevron).not.toBeNull();
+    expect(folderThumb).not.toBeNull();
+    expect(linkBtn).not.toBeNull();
+    expect(maskThumb).not.toBeNull();
+
+    // Chevron toggles collapse without changing active layer/target
+    act(() => {
+      getReactProps<{ onClick?: (e: unknown) => void }>(chevron!).onClick?.({
+        stopPropagation: () => {},
+      });
+    });
+    expect(onToggleCollapse).toHaveBeenCalledWith('f1');
+    expect(onSelectEditTarget).not.toHaveBeenCalled();
+
+    // Clicking folder icon badge switches target back to 'layer'
+    act(() => {
+      getReactProps<{ onClick?: (e: unknown) => void }>(folderThumb!).onClick?.({
+        stopPropagation: () => {},
+      });
+    });
+    expect(onSelectLayer).toHaveBeenCalledWith('f1');
+    expect(onSelectEditTarget).toHaveBeenCalledWith('layer');
+
+    // Clicking link button toggles mask link
+    act(() => {
+      getReactProps<{ onClick?: (e: unknown) => void }>(linkBtn!).onClick?.({
+        stopPropagation: () => {},
+      });
+    });
+    expect(onToggleMaskLinked).toHaveBeenCalledWith('f1');
+
+    // Ctrl+Click on folder mask thumbnail selects mask pixels
+    act(() => {
+      getReactProps<{ onClick?: (e: unknown) => void }>(maskThumb!).onClick?.({
+        stopPropagation: () => {},
+        ctrlKey: true,
+        shiftKey: false,
+        altKey: false,
+      });
+    });
+    expect(onSelectLayerPixels).toHaveBeenCalledWith('f1', 'replace', 'mask');
+
+    // Right-click folder mask thumbnail -> Apply Mask must be disabled
+    act(() => {
+      getReactProps<{ onContextMenu?: (e: unknown) => void }>(maskThumb!).onContextMenu?.({
+        preventDefault: () => {},
+        stopPropagation: () => {},
+        clientX: 40,
+        clientY: 40,
+      });
+    });
+    const findButtonByText = (node: MiniEl, text: string): MiniEl | null => {
+      if (node.tagName === 'BUTTON' && node.textContent.trim() === text) return node;
+      for (const ch of node.children) {
+        const hit = findButtonByText(ch, text);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    const applyMaskBtn = findButtonByText(dom.doc.body, 'Apply Mask');
+    expect(applyMaskBtn).not.toBeNull();
+    expect(getReactProps<{ disabled?: boolean }>(applyMaskBtn!).disabled).toBe(true);
+    expect(findButtonByText(dom.doc.body, 'Delete Mask')).not.toBeNull();
+
+    // Right-click unmasked frame-folder row -> Add Layer Mask is present and enabled
+    const frameFolderRow = findByAttr(dom.container, 'data-layer-id', 'ff1')!;
+    act(() => {
+      getReactProps<{ onContextMenu?: (e: unknown) => void }>(frameFolderRow).onContextMenu?.({
+        preventDefault: () => {},
+        stopPropagation: () => {},
+        clientX: 40,
+        clientY: 40,
+      });
+    });
+    const addMaskBtn = findButtonByText(dom.doc.body, 'Add Layer Mask');
+    expect(addMaskBtn).not.toBeNull();
+    expect(getReactProps<{ disabled?: boolean }>(addMaskBtn!).disabled).toBe(false);
+    act(() => {
+      getReactProps<{ onClick?: (e: unknown) => void }>(addMaskBtn!).onClick?.({
+        altKey: false,
+      });
+    });
+    expect(onAddLayerMask).toHaveBeenCalledWith('ff1', { invert: false });
+  });
+
+  it('useAppMenuSections: enables Layer Mask submenu on folder/frame-folder (Apply disabled) and enables Edit->Fill on enabled folder mask', () => {
+    const folder = makeLayer({
+      id: 'f1',
+      name: 'Group 1',
+      type: 'folder',
+      hasMask: true,
+      maskEnabled: true,
+      maskLinked: true,
+    });
+    const frameFolder = makeLayer({
+      id: 'ff1',
+      name: 'Frame 1',
+      type: 'frame-folder',
+      hasMask: true,
+      maskEnabled: false,
+      maskLinked: true,
+    });
+    let sections: ReturnType<typeof useAppMenuSections> = [];
+
+    function Harness({ active }: { active: LayerItem }) {
+      sections = useAppMenuSections({
+        onOpenCollabModal: vi.fn(),
+        hasOpenDocument: true,
+        dimensions: { width: 512, height: 512, dpi: 72 },
+        layers: [folder, frameFolder],
+        activeLayer: active,
+        activeLayerId: active.id,
+        selectedLayerIds: [active.id],
+        selection: null,
+        canUndo: false,
+        canRedo: false,
+        flipX: false,
+        flipY: false,
+        perspectiveRuler: null,
+        softProofSettings: {
+          enabled: false,
+          gamutWarning: false,
+          gamutWarningColor: '#808080',
+          standard: 'japan-color-2001',
+        },
+        activeAnimationTimeline: null,
+        clearCanvas: vi.fn(),
+        handleUndo: vi.fn(),
+        redo: vi.fn(),
+        handleTriggerOpenFile: vi.fn(),
+        handleTriggerImport3DFile: vi.fn(),
+        handleSave: vi.fn(),
+        handleSaveAs: vi.fn(),
+        handleExportImage: vi.fn(),
+        handleCutSelection: vi.fn(),
+        handleCopySelection: vi.fn(),
+        handleMoveSelectionToNewLayer: vi.fn(),
+        handleClearSelection: vi.fn(),
+        handleDeleteOutsideSelection: vi.fn(),
+        handleCopySelectedLayer: vi.fn(),
+        handlePasteSelectedLayer: vi.fn(),
+        handleTriggerPasteFromFile: vi.fn(),
+        handleDeleteSelectedLayer: vi.fn(),
+        handleClearActiveLayer: vi.fn(),
+        handleStartTransform: vi.fn(),
+        handleDeselect: vi.fn(),
+        handleFillSelectionColor: vi.fn(),
+        handleOpenTonalModal: vi.fn(),
+        handleApplyReverseGradient: vi.fn(),
+        handleSelectAll: vi.fn(),
+        handleInvertSelection: vi.fn(),
+        handleSelectLayerPixels: vi.fn(),
+        handleExpandSelection: vi.fn(),
+        handleContractSelection: vi.fn(),
+        handleFeatherSelection: vi.fn(),
+        handleAddLayer: vi.fn(),
+        handleOpenAdjustmentModal: vi.fn(),
+        addLayerMask: vi.fn(),
+        removeLayerMask: vi.fn(),
+        toggleLayerMask: vi.fn(),
+        toggleMaskLinked: vi.fn(),
+        duplicateLayer: vi.fn(),
+        handleMergeDown: vi.fn(),
+        handleOpenLayerStylesModal: vi.fn(),
+        toggleLayerColor: vi.fn(),
+        handleConvertLayer: vi.fn(),
+        deleteLayer: vi.fn(),
+        handleOpenFilter: vi.fn(),
+        zoomIn: vi.fn(),
+        zoomOut: vi.fn(),
+        resetZoomAndCenter: vi.fn(),
+        resetZoomTo100: vi.fn(),
+        resetRotation: vi.fn(),
+        toggleFlipHorizontal: vi.fn(),
+        toggleFlipVertical: vi.fn(),
+        resetViewFlip: vi.fn(),
+        handleUpdateAnimationTimeline: vi.fn(),
+        handleAddAnimationCel: vi.fn(),
+        showToast: vi.fn(),
+      });
+      return null;
+    }
+
+    root = createRoot(dom.container as unknown as Element);
+
+    // 1. Enabled mask on folder, activeEditTarget = 'mask'
+    act(() => {
+      documentStoreActions.setActiveEditTarget('mask');
+      root!.render(<Harness active={folder} />);
+    });
+    const layerMenu = sections.find((s) => s.id === 'layer')!;
+    const maskSub = layerMenu.items.find((i) => i.id === 'layer-mask-submenu')!;
+    expect(maskSub.disabled).toBe(false);
+    expect(maskSub.submenu?.find((i) => i.id === 'layer-mask-apply')?.disabled).toBe(true);
+    expect(maskSub.submenu?.find((i) => i.id === 'layer-mask-delete')?.disabled).toBe(false);
+
+    const editMenu = sections.find((s) => s.id === 'edit')!;
+    expect(editMenu.items.find((i) => i.id === 'edit-fill-sel')?.disabled).toBe(false);
+
+    // 2. Disabled mask on frame-folder -> Layer Mask submenu enabled (Apply still disabled), Edit->Fill disabled
+    act(() => {
+      root!.render(<Harness active={frameFolder} />);
+    });
+    const layerMenu2 = sections.find((s) => s.id === 'layer')!;
+    const maskSub2 = layerMenu2.items.find((i) => i.id === 'layer-mask-submenu')!;
+    expect(maskSub2.disabled).toBe(false);
+    expect(maskSub2.submenu?.find((i) => i.id === 'layer-mask-apply')?.disabled).toBe(true);
+    expect(sections.find((s) => s.id === 'edit')!.items.find((i) => i.id === 'edit-fill-sel')?.disabled).toBe(true);
+
+    // 3. Targeting folder itself ('layer') -> Edit->Fill disabled
+    act(() => {
+      documentStoreActions.setActiveEditTarget('layer');
+      root!.render(<Harness active={folder} />);
+    });
+    expect(sections.find((s) => s.id === 'edit')!.items.find((i) => i.id === 'edit-fill-sel')?.disabled).toBe(true);
+  });
 });
