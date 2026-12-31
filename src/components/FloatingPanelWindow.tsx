@@ -8,6 +8,8 @@ import {
   ArrowLeftToLine,
   ArrowRightToLine,
   ArrowDownToLine,
+  ArrowUpToLine,
+  Pencil,
   ChevronDown,
   ChevronUp,
   Check,
@@ -29,6 +31,9 @@ import { useTabStripTouchAction } from '../hooks/useTabStripTouchAction';
 import { isImeComposing, useI18n } from '../i18n';
 
 export const FLOATING_HEADER_HEIGHT = 28;
+
+import { MenuAnchor } from './customize/CustomizeMenu';
+import { PanelLookMenu, usePanelName } from './customize/PanelLookMenu';
 
 export interface FloatingPanelWindowProps {
   panel: FloatingPanelState;
@@ -73,6 +78,8 @@ export const FloatingPanelWindow: React.FC<FloatingPanelWindowProps> = React.mem
     const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
     const menuBtnRef = useRef<HTMLButtonElement>(null);
     const portalMenuRef = useRef<HTMLDivElement>(null);
+    const getPanelName = usePanelName();
+    const [lookMenu, setLookMenu] = useState<MenuAnchor | null>(null);
     const tabStripRef = useRef<HTMLDivElement>(null);
 
     const safePanelIds = Array.isArray(panel?.panelIds)
@@ -94,7 +101,7 @@ export const FloatingPanelWindow: React.FC<FloatingPanelWindowProps> = React.mem
       if (!btn || typeof window === 'undefined') return null;
       const rect = btn.getBoundingClientRect();
       const menuWidth = 184;
-      const estMenuHeight = 230 + (isNarrow ? safePanelIds.length * 25 : 0);
+      const estMenuHeight = 282 + (isNarrow ? safePanelIds.length * 25 : 0);
       const pad = 8;
 
       let left = rect.left;
@@ -348,7 +355,7 @@ export const FloatingPanelWindow: React.FC<FloatingPanelWindowProps> = React.mem
           {/* Center: Title or Draggable Tab Strip */}
           {isMultiTab ? (() => {
             const floatTabLabels = safePanelIds.map((pid) =>
-              td(DOCK_PANEL_META[pid].shortTitle, 'panelShort')
+              getPanelName(pid, true)
             );
             const activeFloatIdx = Math.max(0, safePanelIds.indexOf(activePanelId));
             const availFloatTabWidth = Math.max(64, panel.width - (isNarrow ? 84 : 104));
@@ -435,7 +442,7 @@ export const FloatingPanelWindow: React.FC<FloatingPanelWindowProps> = React.mem
             <div className="flex-1 min-w-0 flex items-center justify-center gap-1.5 px-1 pointer-events-none">
               {!isNarrow && renderPanelIcon(activePanelId, 'w-3 h-3 shrink-0 text-ui-icon-muted')}
               <span className="text-[11px] font-medium text-ui-secondary truncate tracking-wide">
-                {isNarrow ? td(activeMeta.shortTitle, 'panelShort') : td(activeMeta.title)}
+                {getPanelName(activePanelId, isNarrow)}
               </span>
             </div>
           )}
@@ -609,7 +616,7 @@ export const FloatingPanelWindow: React.FC<FloatingPanelWindowProps> = React.mem
                       className="w-full flex items-center gap-1.5 px-2 py-1 rounded-ui-sm hover:bg-ui-control-hover cursor-pointer text-left"
                     >
                       {renderPanelIcon(pid, 'w-3 h-3 shrink-0 text-ui-muted')}
-                      <span className="truncate">{td(DOCK_PANEL_META[pid].title)}</span>
+                      <span className="truncate">{getPanelName(pid)}</span>
                     </button>
                   ))}
               <div className="my-0.5 border-t border-ui-subtle" />
@@ -652,6 +659,20 @@ export const FloatingPanelWindow: React.FC<FloatingPanelWindowProps> = React.mem
               >
                 <ArrowRightToLine className="w-3 h-3 text-ui-muted" />
                 <span>{t('Dock to Right')}</span>
+              </button>
+
+              <button
+                type="button"
+                data-testid={`floating-dock-top-${activePanelId}`}
+                disabled={lockMove}
+                onClick={() => {
+                  workspaceStoreActions.dockFloatingPanel(panel.id, { side: 'top' });
+                  setMenuOpen(false);
+                }}
+                className="w-full flex items-center gap-1.5 px-2 py-1 rounded-ui-sm hover:bg-ui-control-hover disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer text-left"
+              >
+                <ArrowUpToLine className="w-3 h-3 text-ui-muted" />
+                <span>{t('Dock to Top')}</span>
               </button>
 
               <button
@@ -713,6 +734,21 @@ export const FloatingPanelWindow: React.FC<FloatingPanelWindowProps> = React.mem
               {activePanelId && (
                 <button
                   type="button"
+                  data-testid={`floating-look-${activePanelId}`}
+                  onClick={() => {
+                    setMenuOpen(false);
+                    setLookMenu({ x: menuPos?.left ?? 0, y: menuPos?.top ?? 0 });
+                  }}
+                  className="w-full flex items-center gap-1.5 px-2 py-1 rounded-ui-sm hover:bg-ui-control-hover cursor-pointer text-left"
+                >
+                  <Pencil className="w-3 h-3 text-ui-muted" />
+                  <span>{t('Name and Icon...')}</span>
+                </button>
+              )}
+
+              {activePanelId && (
+                <button
+                  type="button"
                   data-testid={`floating-assign-shortcut-${activePanelId}`}
                   onClick={() => {
                     setMenuOpen(false);
@@ -746,6 +782,13 @@ export const FloatingPanelWindow: React.FC<FloatingPanelWindowProps> = React.mem
             </div>,
             document.body
           )}
+        {lookMenu && activePanelId && (
+          <PanelLookMenu
+            panelId={activePanelId}
+            anchor={lookMenu}
+            onClose={() => setLookMenu(null)}
+          />
+        )}
       </div>
     );
 

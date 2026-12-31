@@ -49,6 +49,9 @@ import {
   BookOpen,
   PersonStanding,
   Boxes,
+  ChevronLeft,
+  ChevronRight,
+  RefreshCw,
 } from '../icons';
 import { CspBrush, MenuItem, MenuSection, ToolType, isBrushLikeTool } from '../types/editor';
 import { ThemePreset } from '../types/settings';
@@ -60,6 +63,7 @@ import {
   DockPanelId,
   QuickAccessItem,
   QuickAccessPanelTargetId,
+  QuickAccessTileSize,
 } from '../types/workspace';
 import { ALL_BUILTIN_BRUSHES } from '../utils/presetBrushes';
 import {
@@ -91,6 +95,19 @@ import {
   renderCommandIcon,
 } from './CommandBar';
 import { LiquifyIcon } from './LiquifyIcon';
+import { BrushPreview } from './BrushPreview';
+import { resolveAppearanceTokens } from '../utils/themeEngine';
+import { resolveQuickBrush } from '../utils/quickBrushUtils';
+import {
+  CustomizeMenu,
+  LookEditor,
+  MenuAction,
+  MenuChoice,
+  MenuDivider,
+  MenuHeading,
+} from './customize/CustomizeMenu';
+import { renderLookIcon } from './customize/iconRegistry';
+import { useItemReorder } from './customize/useItemReorder';
 import { t as translate, useI18n } from '../i18n';
 import { SHOW_DECORATION_TOOL } from '../utils/decorationBrushes';
 
@@ -323,6 +340,38 @@ function renderMenuIcon(menuItemId?: string, menuCategory?: string): React.React
   return <Menu className={cls} />;
 }
 
+const TILE_LAYOUT: Record<
+  QuickAccessTileSize,
+  { minWidth: number; height: number; font: number; iconClass: string; stroke: [number, number] }
+> = {
+  small: { minWidth: 46, height: 44, font: 9, iconClass: '', stroke: [0, 0] },
+  medium: {
+    minWidth: 76,
+    height: 60,
+    font: 10,
+    iconClass: '[&_svg]:w-5! [&_svg]:h-5!',
+    stroke: [60, 22],
+  },
+  large: {
+    minWidth: 128,
+    height: 84,
+    font: 11,
+    iconClass: '[&_svg]:w-7! [&_svg]:h-7!',
+    stroke: [108, 38],
+  },
+};
+
+function isBrushItem(item: QuickAccessItem): boolean {
+  return item.kind === 'brush' || item.kind === 'brush-setup';
+}
+
+/** Such as "12 px, 80%" */
+function describeSetup(item: QuickAccessItem): string {
+  if (item.kind !== 'brush-setup') return '';
+  const size = Math.round((item.brushSize ?? 0) * 10) / 10;
+  return `${size} px, ${Math.round((item.brushOpacity ?? 1) * 100)}%`;
+}
+
 type QuickAccessAddTab = 'menu' | 'panel' | 'tool' | 'command' | 'brush';
 
 interface QuickAccessSearchHit {
@@ -337,16 +386,21 @@ export interface QuickAccessPanelProps {
   handlers: WorkspaceCommandHandlers;
   menuSections?: MenuSection[];
   themePreset?: ThemePreset;
+  /** Shows only the buttons in a row, for the dock above the canvas */
+  bar?: boolean;
 }
 
 export const QuickAccessPanel: React.FC<QuickAccessPanelProps> = React.memo(({
   handlers,
   menuSections,
   themePreset = 'modern',
+  bar = false,
 }) => {
   const { t, td } = useI18n();
   const items = useWorkspaceStore((s) => s.quickAccessItems);
   const viewMode = useWorkspaceStore((s) => s.quickAccessViewMode);
+  const tileSize = useWorkspaceStore((s) => s.quickAccessTileSize);
+  const lockMove = useWorkspaceStore((s) => s.workspaceLocks.lockMove);
   const palettesHidden = useWorkspaceStore((s) => s.palettesHidden);
   const quickBrushPanelVisible = useWorkspaceStore((s) => s.quickBrushPanel.visible);
   const workspaceLayout = useWorkspaceStore((s) => s.layout);
@@ -360,6 +414,16 @@ export const QuickAccessPanel: React.FC<QuickAccessPanelProps> = React.memo(({
   const primaryColor = useToolStore((s) => s.pickedPrimaryColor);
   const activePresetId = useToolStore(selectActiveSubToolPresetId);
   const activeBrushName = useToolStore((s) => s.brushSettings.brushName);
+  const activeBrushSize = useToolStore((s) => s.brushSettings.size);
+  const activeBrushOpacity = useToolStore((s) => s.brushSettings.opacity);
+  const appearance = useUiStore((s) => s.appSettings.appearance);
+  const previewInkColor = useMemo(
+    () => resolveAppearanceTokens(appearance).tokens['--ui-text-primary'],
+    [appearance]
+  );
+  const [menu, setMenu] = useState<{ x: number; y: number; id: string | null } | null>(null);
+  /** Where the list of things to add opens in a bar, which has no room for it */
+  const [drawerAnchor, setDrawerAnchor] = useState({ x: 0, y: 0 });
 
   const [isEditing, setIsEditing] = useState(false);
   const [addTab, setAddTab] = useState<QuickAccessAddTab>('menu');
@@ -375,8 +439,9 @@ export const QuickAccessPanel: React.FC<QuickAccessPanelProps> = React.memo(({
     []
   );
 
+  const needsCustomBrushes = isEditing || (tileSize !== 'small' && items.some(isBrushItem));
   useEffect(() => {
-    if (!isEditing) return;
+    if (!needsCustomBrushes) return;
     let active = true;
     setCustomBrushes([...getCachedCustomBrushes()]);
     void loadCustomBrushes().then((loaded) => {
@@ -390,7 +455,7 @@ export const QuickAccessPanel: React.FC<QuickAccessPanelProps> = React.memo(({
       active = false;
       window.removeEventListener(CUSTOM_BRUSHES_CHANGED_EVENT, handleBrushesChanged);
     };
-  }, [isEditing]);
+  }, [needsCustomBrushes]);
 
   const visiblePanelIds = useMemo(
     () => listVisiblePanelIds(workspaceLayout),
@@ -430,6 +495,9 @@ export const QuickAccessPanel: React.FC<QuickAccessPanelProps> = React.memo(({
     workspaceStoreActions.toggleDockPanelFromShortcut(panelId as DockPanelId);
   };
 
+  const showBrushMissing = () =>
+    uiStoreActions.showToast(t('This brush is no longer in the brush list.'));
+
   const handleActivateItem = (item: QuickAccessItem) => {
     if (item.kind === 'command' && item.commandId) {
       executeWorkspaceCommand(item.commandId, handlers);
@@ -445,7 +513,15 @@ export const QuickAccessPanel: React.FC<QuickAccessPanelProps> = React.memo(({
       return;
     }
     if (item.kind === 'brush' && item.brushPresetId) {
-      activateSubToolPreset(item.brushPresetId);
+      if (!activateSubToolPreset(item.brushPresetId)) showBrushMissing();
+      return;
+    }
+    if (item.kind === 'brush-setup' && item.brushPresetId) {
+      const activated = activateSubToolPreset(item.brushPresetId, undefined, {
+        size: item.brushSize ?? activeBrushSize,
+        opacity: item.brushOpacity ?? activeBrushOpacity,
+      });
+      if (!activated) showBrushMissing();
       return;
     }
     if (item.kind === 'panel' && item.panelId) {
@@ -477,6 +553,22 @@ export const QuickAccessPanel: React.FC<QuickAccessPanelProps> = React.memo(({
       label,
       brushPresetId: activePresetId,
     });
+  };
+
+  /** Adds the current brush with its size and opacity, and lets the user name it at once. */
+  const handleAddBrushSetup = (x: number, y: number) => {
+    const id = `qa-setup-${Date.now().toString(36)}`;
+    const size = Math.round(activeBrushSize * 10) / 10;
+    const name = td(activeBrushName || activePresetId || 'Brush').slice(0, 24);
+    workspaceStoreActions.addQuickAccessItem({
+      id,
+      kind: 'brush-setup',
+      label: `${name} ${size}`,
+      brushPresetId: activePresetId,
+      brushSize: activeBrushSize,
+      brushOpacity: activeBrushOpacity,
+    });
+    setMenu({ id, x, y });
   };
 
   const handleAddCommand = (commandId: CommandActionId, label: string) => {
@@ -549,6 +641,14 @@ export const QuickAccessPanel: React.FC<QuickAccessPanelProps> = React.memo(({
         isBrushLikeTool(activeTool)
       );
     }
+    if (item.kind === 'brush-setup' && item.brushPresetId) {
+      return (
+        migrateLegacyPresetId(item.brushPresetId) === activePresetId &&
+        isBrushLikeTool(activeTool) &&
+        Math.abs((item.brushSize ?? 0) - activeBrushSize) < 0.05 &&
+        Math.abs((item.brushOpacity ?? 0) - activeBrushOpacity) < 0.005
+      );
+    }
     if (item.kind === 'color' && item.color) {
       return item.color.toLowerCase() === primaryColor.toLowerCase();
     }
@@ -562,7 +662,13 @@ export const QuickAccessPanel: React.FC<QuickAccessPanelProps> = React.memo(({
     return false;
   };
 
-  const renderItemIcon = (item: QuickAccessItem, compactColor = false): React.ReactNode => {
+  const renderItemIcon = (item: QuickAccessItem, compactColor = false): React.ReactNode =>
+    renderLookIcon(item, renderDefaultItemIcon(item, compactColor));
+
+  const renderDefaultItemIcon = (
+    item: QuickAccessItem,
+    compactColor: boolean
+  ): React.ReactNode => {
     if (item.kind === 'command' && item.commandId) {
       return renderCommandIcon(item.commandId, palettesHidden);
     }
@@ -577,7 +683,7 @@ export const QuickAccessPanel: React.FC<QuickAccessPanelProps> = React.memo(({
         />
       );
     }
-    if (item.kind === 'brush') {
+    if (isBrushItem(item)) {
       return <Paintbrush className="w-3.5 h-3.5 shrink-0" />;
     }
     if (item.kind === 'panel' && item.panelId) {
@@ -588,6 +694,46 @@ export const QuickAccessPanel: React.FC<QuickAccessPanelProps> = React.memo(({
     }
     return <Sparkles className="w-3.5 h-3.5 shrink-0" />;
   };
+
+  /** A brush shows its stroke when there is room, unless the user chose an icon for it. */
+  const renderItemPicture = (item: QuickAccessItem, compactColor = false): React.ReactNode => {
+    const { stroke, iconClass } = TILE_LAYOUT[tileSize];
+    if (tileSize !== 'small' && isBrushItem(item) && item.brushPresetId && !item.icon) {
+      const brush = resolveQuickBrush(item.brushPresetId, customBrushes);
+      if (brush) {
+        const settings =
+          item.kind === 'brush-setup'
+            ? { ...brush.previewSettings, opacity: item.brushOpacity }
+            : brush.previewSettings;
+        return (
+          <span
+            className="flex items-center justify-center shrink-0 pointer-events-none"
+            style={{ color: item.tint ? `var(--ui-tint-${item.tint})` : 'var(--ui-text-primary)' }}
+          >
+            <BrushPreview
+              preset={brush.id}
+              settings={settings}
+              tool={brush.isEraser ? 'eraser' : 'brush'}
+              strokeColor={item.tint ? `var(--ui-tint-${item.tint})` : previewInkColor}
+              width={stroke[0]}
+              height={stroke[1]}
+            />
+          </span>
+        );
+      }
+    }
+    return (
+      <span className={`flex items-center justify-center shrink-0 ${iconClass}`}>
+        {renderItemIcon(item, compactColor)}
+      </span>
+    );
+  };
+
+  const reorderProps = useItemReorder({
+    isLocked: lockMove,
+    onMove: workspaceStoreActions.reorderQuickAccessItem,
+    onMenu: (id, x, y) => setMenu({ id, x, y }),
+  });
 
   const trimmedQuery = searchQuery.trim().toLowerCase();
 
@@ -689,180 +835,12 @@ export const QuickAccessPanel: React.FC<QuickAccessPanelProps> = React.memo(({
     { id: 'brush', label: t('Brushes') },
   ];
 
-  return (
-    <div
-      data-testid="quick-access-panel"
-      data-theme-preset={themePreset}
-      className="flex flex-col h-full min-h-0 select-none text-xs bg-ui-panel text-ui-primary"
-    >
-      {/* Toolbar: Grid/List + Edit Mode */}
-      <div className="h-7 px-1.5 flex items-center justify-between shrink-0 bg-ui-header border-b border-ui-subtle">
-        <div className="flex items-center gap-0.5">
-          <button
-            type="button"
-            onClick={() => workspaceStoreActions.setQuickAccessViewMode('grid')}
-            title={t('Grid View')}
-            className={`w-5 h-5 rounded-ui-xs flex items-center justify-center cursor-pointer transition-colors ${
-              viewMode === 'grid'
-                ? 'bg-ui-control-active text-ui-accent'
-                : 'text-ui-icon-muted hover:text-ui-primary hover:bg-ui-control-hover'
-            }`}
-          >
-            <LayoutGrid className="w-3 h-3" />
-          </button>
-          <button
-            type="button"
-            onClick={() => workspaceStoreActions.setQuickAccessViewMode('list')}
-            title={t('List View')}
-            className={`w-5 h-5 rounded-ui-xs flex items-center justify-center cursor-pointer transition-colors ${
-              viewMode === 'list'
-                ? 'bg-ui-control-active text-ui-accent'
-                : 'text-ui-icon-muted hover:text-ui-primary hover:bg-ui-control-hover'
-            }`}
-          >
-            <List className="w-3 h-3" />
-          </button>
-        </div>
+  const tile = TILE_LAYOUT[tileSize];
+  const menuItem = menu?.id ? items.find((item) => item.id === menu.id) : undefined;
+  const menuIndex = menuItem ? items.indexOf(menuItem) : -1;
+  const closeMenu = () => setMenu(null);
 
-        <div className="flex items-center gap-0.5">
-          <button
-            type="button"
-            onClick={handleAddCurrentColor}
-            title={t('Pin Primary Color ({color})', { color: primaryColor })}
-            className="h-5 px-1 rounded-ui-xs flex items-center gap-1 text-[10px] text-ui-muted hover:text-ui-primary hover:bg-ui-control-hover cursor-pointer transition-colors"
-          >
-            <span
-              className="w-2.5 h-2.5 rounded-ui-xs border border-ui-default"
-              style={{ backgroundColor: primaryColor }}
-            />
-            <Plus className="w-2.5 h-2.5" />
-          </button>
-
-          <button
-            type="button"
-            data-testid="quick-access-edit-toggle"
-            onClick={() => {
-              setIsEditing((v) => {
-                if (v) setSearchQuery('');
-                return !v;
-              });
-            }}
-            title={t('Customize Quick Access')}
-            className={`h-5 px-1.5 rounded-ui-xs flex items-center gap-1 text-[10px] border transition-colors cursor-pointer ${
-              isEditing
-                ? 'bg-ui-accent-subtle text-ui-accent border-ui-accent-border'
-                : 'text-ui-muted hover:text-ui-primary hover:bg-ui-control-hover border-transparent'
-            }`}
-          >
-            <SlidersHorizontal className="w-3 h-3" />
-            <span>{isEditing ? t('Done') : t('Edit')}</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Main Items Area */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-1.5">
-        {items.length === 0 ? (
-          <div className="p-3 text-center text-[11px] text-ui-muted">
-            {t('No shortcuts. Click Edit to add menus, panels, tools, commands, brushes, or colors.')}
-          </div>
-        ) : viewMode === 'grid' && !isEditing ? (
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(46px,1fr))] gap-1">
-            {items.map((item) => {
-              const disabled = isItemDisabled(item);
-              const active = isItemActive(item);
-              const displayLabel = td(item.label);
-
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  disabled={disabled}
-                  onClick={() => handleActivateItem(item)}
-                  title={displayLabel}
-                  className={`h-11 px-1 rounded-ui-sm flex flex-col items-center justify-center gap-1 transition-colors ${
-                    disabled
-                      ? 'opacity-35 cursor-not-allowed bg-ui-input text-ui-disabled border border-ui-subtle'
-                      : active
-                      ? 'bg-ui-accent-subtle text-ui-accent border border-ui-accent-border cursor-pointer'
-                      : 'bg-ui-control hover:bg-ui-control-hover text-ui-secondary hover:text-ui-primary border border-ui-subtle cursor-pointer'
-                  }`}
-                >
-                  {renderItemIcon(item, false)}
-                  <span className="text-[9px] leading-tight truncate max-w-full">
-                    {displayLabel}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="space-y-0.5">
-            {items.map((item, idx) => {
-              const disabled = !isEditing ? isItemDisabled(item) : false;
-              const active = !isEditing && isItemActive(item);
-              const displayLabel = td(item.label);
-
-              return (
-                <div
-                  key={item.id}
-                  className={`flex items-center gap-1 rounded-ui-sm border px-1.5 py-1 transition-colors ${
-                    active
-                      ? 'bg-ui-accent-subtle text-ui-accent border-ui-accent-border'
-                      : 'bg-ui-control hover:bg-ui-control-hover text-ui-secondary hover:text-ui-primary border-ui-subtle'
-                  }`}
-                >
-                  <button
-                    type="button"
-                    disabled={disabled}
-                    onClick={() => !isEditing && handleActivateItem(item)}
-                    className={`flex-1 min-w-0 flex items-center gap-2 text-left text-[11px] ${
-                      disabled ? 'opacity-35 cursor-not-allowed' : 'cursor-pointer'
-                    }`}
-                  >
-                    {renderItemIcon(item, true)}
-                    <span className="truncate">{displayLabel}</span>
-                  </button>
-
-                  {isEditing && (
-                    <div className="flex items-center gap-0.5 shrink-0">
-                      <button
-                        type="button"
-                        disabled={idx === 0}
-                        onClick={() => workspaceStoreActions.moveQuickAccessItem(item.id, -1)}
-                        title={t('Move Up')}
-                        className="p-0.5 text-ui-icon-muted hover:text-ui-primary disabled:opacity-25 cursor-pointer"
-                      >
-                        <ChevronUp className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={idx === items.length - 1}
-                        onClick={() => workspaceStoreActions.moveQuickAccessItem(item.id, 1)}
-                        title={t('Move Down')}
-                        className="p-0.5 text-ui-icon-muted hover:text-ui-primary disabled:opacity-25 cursor-pointer"
-                      >
-                        <ChevronDown className="w-3 h-3" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => workspaceStoreActions.removeQuickAccessItem(item.id)}
-                        title={t('Remove')}
-                        className="p-0.5 text-ui-icon-muted hover:text-ui-danger cursor-pointer"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      {/* Add-Item Drawer when Editing */}
-      {isEditing && (
+  const drawer = isEditing && (
         <div
           data-testid="quick-access-edit-drawer"
           className="shrink-0 border-t border-ui-default bg-ui-header p-1.5 space-y-1.5"
@@ -1078,7 +1056,325 @@ export const QuickAccessPanel: React.FC<QuickAccessPanelProps> = React.memo(({
               </>
             )}
           </div>
+        </div>);
+
+  return (
+    <div
+      data-testid="quick-access-panel"
+      data-theme-preset={themePreset}
+      className="flex flex-col h-full min-h-0 select-none text-xs bg-ui-panel text-ui-primary"
+    >
+      {/* Toolbar: Grid/List + Edit Mode */}
+      {!bar && <div className="h-7 px-1.5 flex items-center justify-between shrink-0 bg-ui-header border-b border-ui-subtle">
+        <div className="flex items-center gap-0.5">
+          <button
+            type="button"
+            onClick={() => workspaceStoreActions.setQuickAccessViewMode('grid')}
+            title={t('Grid View')}
+            className={`w-5 h-5 rounded-ui-xs flex items-center justify-center cursor-pointer transition-colors ${
+              viewMode === 'grid'
+                ? 'bg-ui-control-active text-ui-accent'
+                : 'text-ui-icon-muted hover:text-ui-primary hover:bg-ui-control-hover'
+            }`}
+          >
+            <LayoutGrid className="w-3 h-3" />
+          </button>
+          <button
+            type="button"
+            onClick={() => workspaceStoreActions.setQuickAccessViewMode('list')}
+            title={t('List View')}
+            className={`w-5 h-5 rounded-ui-xs flex items-center justify-center cursor-pointer transition-colors ${
+              viewMode === 'list'
+                ? 'bg-ui-control-active text-ui-accent'
+                : 'text-ui-icon-muted hover:text-ui-primary hover:bg-ui-control-hover'
+            }`}
+          >
+            <List className="w-3 h-3" />
+          </button>
         </div>
+
+        <div className="flex items-center gap-0.5">
+          <button
+            type="button"
+            data-testid="quick-access-add-setup"
+            onClick={(e) => handleAddBrushSetup(e.clientX, e.clientY)}
+            title={t('Save Current Brush, Size, and Opacity as a Button')}
+            aria-label={t('Save Current Brush, Size, and Opacity as a Button')}
+            className="h-5 px-1 rounded-ui-xs flex items-center gap-1 text-ui-muted hover:text-ui-primary hover:bg-ui-control-hover cursor-pointer transition-colors"
+          >
+            <Paintbrush className="w-3 h-3" />
+            <Plus className="w-2.5 h-2.5" />
+          </button>
+          <button
+            type="button"
+            onClick={handleAddCurrentColor}
+            title={t('Pin Primary Color ({color})', { color: primaryColor })}
+            className="h-5 px-1 rounded-ui-xs flex items-center gap-1 text-[10px] text-ui-muted hover:text-ui-primary hover:bg-ui-control-hover cursor-pointer transition-colors"
+          >
+            <span
+              className="w-2.5 h-2.5 rounded-ui-xs border border-ui-default"
+              style={{ backgroundColor: primaryColor }}
+            />
+            <Plus className="w-2.5 h-2.5" />
+          </button>
+
+          <button
+            type="button"
+            data-testid="quick-access-edit-toggle"
+            onClick={() => {
+              setIsEditing((v) => {
+                if (v) setSearchQuery('');
+                return !v;
+              });
+            }}
+            title={t('Customize Quick Access')}
+            className={`h-5 px-1.5 rounded-ui-xs flex items-center gap-1 text-[10px] border transition-colors cursor-pointer ${
+              isEditing
+                ? 'bg-ui-accent-subtle text-ui-accent border-ui-accent-border'
+                : 'text-ui-muted hover:text-ui-primary hover:bg-ui-control-hover border-transparent'
+            }`}
+          >
+            <SlidersHorizontal className="w-3 h-3" />
+            <span>{isEditing ? t('Done') : t('Edit')}</span>
+          </button>
+        </div>
+      </div>}
+
+      {/* Main Items Area */}
+      <div
+        {...reorderProps}
+        data-testid="quick-access-items"
+        className={`flex-1 min-h-0 overflow-y-auto ${bar ? 'p-1' : 'p-1.5'}`}
+      >
+        {items.length === 0 ? (
+          <div className="p-3 text-center text-[11px] text-ui-muted">
+            {t('No shortcuts. Click Edit to add menus, panels, tools, commands, brushes, or colors.')}
+          </div>
+        ) : bar || (viewMode === 'grid' && !isEditing) ? (
+          <div
+            className={bar ? 'flex flex-wrap gap-1' : 'grid gap-1'}
+            style={
+              bar
+                ? undefined
+                : { gridTemplateColumns: `repeat(auto-fill, minmax(${tile.minWidth}px, 1fr))` }
+            }
+          >
+            {items.map((item) => {
+              const disabled = isItemDisabled(item);
+              const active = isItemActive(item);
+              const displayLabel = td(item.label);
+              const setup = describeSetup(item);
+
+              return (
+                <div
+                  key={item.id}
+                  data-item-id={item.id}
+                  className="min-w-0 flex"
+                  style={bar ? { width: tile.minWidth } : undefined}
+                >
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => handleActivateItem(item)}
+                    title={setup ? `${displayLabel} — ${setup}` : displayLabel}
+                    style={{ height: bar && tileSize === 'small' ? 36 : tile.height }}
+                    className={`w-full min-w-0 px-1 rounded-ui-sm flex flex-col items-center justify-center gap-1 transition-colors ${
+                      disabled
+                        ? 'opacity-35 pointer-events-none bg-ui-input text-ui-disabled border border-ui-subtle'
+                        : active
+                        ? 'bg-ui-accent-subtle text-ui-accent border border-ui-accent-border cursor-pointer'
+                        : 'bg-ui-control hover:bg-ui-control-hover text-ui-secondary hover:text-ui-primary border border-ui-subtle cursor-pointer'
+                    }`}
+                  >
+                    {renderItemPicture(item)}
+                    <span
+                      style={{ fontSize: tile.font }}
+                      className="leading-tight truncate max-w-full"
+                    >
+                      {displayLabel}
+                    </span>
+                    {setup && tileSize === 'large' && (
+                      <span className="text-[9px] leading-none text-ui-muted truncate max-w-full">
+                        {setup}
+                      </span>
+                    )}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="space-y-0.5">
+            {items.map((item, idx) => {
+              const disabled = !isEditing ? isItemDisabled(item) : false;
+              const active = !isEditing && isItemActive(item);
+              const displayLabel = td(item.label);
+              const setup = describeSetup(item);
+
+              return (
+                <div
+                  key={item.id}
+                  data-item-id={item.id}
+                  className={`flex items-center gap-1 rounded-ui-sm border px-1.5 py-1 transition-colors ${
+                    active
+                      ? 'bg-ui-accent-subtle text-ui-accent border-ui-accent-border'
+                      : 'bg-ui-control hover:bg-ui-control-hover text-ui-secondary hover:text-ui-primary border-ui-subtle'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => !isEditing && handleActivateItem(item)}
+                    className={`flex-1 min-w-0 flex items-center gap-2 text-left text-[11px] ${
+                      disabled ? 'opacity-35 pointer-events-none' : 'cursor-pointer'
+                    }`}
+                  >
+                    {renderItemPicture(item, true)}
+                    <span className="truncate">{displayLabel}</span>
+                    {setup && (
+                      <span className="ml-auto shrink-0 text-[10px] text-ui-muted">{setup}</span>
+                    )}
+                  </button>
+
+                  {isEditing && (
+                    <div className="flex items-center gap-0.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={idx === 0}
+                        onClick={() => workspaceStoreActions.moveQuickAccessItem(item.id, -1)}
+                        title={t('Move Up')}
+                        className="p-0.5 text-ui-icon-muted hover:text-ui-primary disabled:opacity-25 cursor-pointer"
+                      >
+                        <ChevronUp className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={idx === items.length - 1}
+                        onClick={() => workspaceStoreActions.moveQuickAccessItem(item.id, 1)}
+                        title={t('Move Down')}
+                        className="p-0.5 text-ui-icon-muted hover:text-ui-primary disabled:opacity-25 cursor-pointer"
+                      >
+                        <ChevronDown className="w-3 h-3" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => workspaceStoreActions.removeQuickAccessItem(item.id)}
+                        title={t('Remove')}
+                        className="p-0.5 text-ui-icon-muted hover:text-ui-danger cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {!bar && drawer}
+      {bar && drawer && (
+        <CustomizeMenu
+          anchor={drawerAnchor}
+          label={t('Customize Quick Access')}
+          testId="quick-access-add-menu"
+          onClose={() => setIsEditing(false)}
+        >
+          {drawer}
+        </CustomizeMenu>
+      )}
+
+      {menu && (
+        <CustomizeMenu
+          key={`${menu.id}-${menu.x}-${menu.y}`}
+          anchor={menu}
+          label={t('Customize Quick Access')}
+          testId="quick-access-menu"
+          onClose={closeMenu}
+          onReset={workspaceStoreActions.resetQuickAccessItems}
+          resetLabel={t('Reset Quick Access to defaults')}
+        >
+          {menuItem && (
+            <>
+              <LookEditor
+                look={{ label: td(menuItem.label), icon: menuItem.icon, tint: menuItem.tint }}
+                defaultLabel={td(menuItem.label)}
+                nameOnly={menuItem.kind === 'color'}
+                onChange={(patch) => {
+                  if ('label' in patch && !patch.label) return;
+                  workspaceStoreActions.updateQuickAccessItem(menuItem.id, patch);
+                }}
+              />
+              {isBrushItem(menuItem) && (
+                <MenuAction
+                  icon={RefreshCw}
+                  label={t('Use Current Brush, Size, and Opacity')}
+                  testId="quick-access-update-setup"
+                  onClick={() => {
+                    closeMenu();
+                    workspaceStoreActions.updateQuickAccessItem(menuItem.id, {
+                      kind: 'brush-setup',
+                      brushPresetId: activePresetId,
+                      brushSize: activeBrushSize,
+                      brushOpacity: activeBrushOpacity,
+                    });
+                  }}
+                />
+              )}
+              <MenuAction
+                icon={ChevronLeft}
+                label={t('Move Earlier')}
+                disabled={menuIndex <= 0}
+                onClick={() => workspaceStoreActions.moveQuickAccessItem(menuItem.id, -1)}
+              />
+              <MenuAction
+                icon={ChevronRight}
+                label={t('Move Later')}
+                disabled={menuIndex >= items.length - 1}
+                onClick={() => workspaceStoreActions.moveQuickAccessItem(menuItem.id, 1)}
+              />
+              <MenuAction
+                icon={Trash2}
+                label={t('Remove')}
+                danger
+                testId="quick-access-remove"
+                onClick={() => {
+                  closeMenu();
+                  workspaceStoreActions.removeQuickAccessItem(menuItem.id);
+                }}
+              />
+              <MenuDivider />
+            </>
+          )}
+          <MenuHeading>{td('Quick Access')}</MenuHeading>
+          <MenuChoice
+            label={t('Button Size')}
+            value={tileSize}
+            testId="quick-access-size"
+            options={[
+              { value: 'small', label: t('S') },
+              { value: 'medium', label: t('M') },
+              { value: 'large', label: t('L') },
+            ]}
+            onChange={workspaceStoreActions.setQuickAccessTileSize}
+          />
+          <MenuAction
+            icon={Paintbrush}
+            label={t('Add Current Brush, Size, and Opacity')}
+            onClick={() => handleAddBrushSetup(menu.x, menu.y)}
+          />
+          <MenuAction
+            icon={Plus}
+            label={t('Add Buttons...')}
+            testId="quick-access-add"
+            onClick={() => {
+              setDrawerAnchor({ x: menu.x, y: menu.y });
+              setIsEditing(true);
+              closeMenu();
+            }}
+          />
+        </CustomizeMenu>
       )}
     </div>
   );

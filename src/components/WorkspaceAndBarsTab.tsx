@@ -1,4 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react';
+import { STATUS_BAR_MODULE_ITEMS } from './StatusBar';
 import {
   BookmarkPlus,
   Check,
@@ -17,7 +18,6 @@ import {
 import {
   BUILT_IN_WORKSPACE_PRESET_IDS,
   BuiltInWorkspacePresetId,
-  StatusBarModuleId,
   WORKSPACE_PRESET_DESCRIPTIONS,
   WORKSPACE_PRESET_LABELS,
 } from '../types/workspace';
@@ -43,18 +43,6 @@ const ARCHETYPE_SHORT_LABELS: Record<BuiltInWorkspacePresetId, string> = {
   'manga-studio': 'Manga Studio',
   'minimalist-tablet': 'Minimalist Tablet',
 };
-
-const STATUS_BAR_MODULE_ITEMS: ReadonlyArray<{
-  id: StatusBarModuleId;
-  label: string;
-}> = [
-  { id: 'toolInfo', label: 'Tool & Stabilization' },
-  { id: 'canvasInfo', label: 'Canvas Size & Color Mode' },
-  { id: 'valueCheck', label: 'Value Check (B/W) Toggle' },
-  { id: 'cursorCoords', label: 'Cursor Coordinates' },
-  { id: 'pressureMeter', label: 'Stylus Pressure Meter' },
-  { id: 'rotationZoom', label: 'Rotation & Zoom Readout' },
-];
 
 function slugifyWorkspaceName(name: string): string {
   const slug = name

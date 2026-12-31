@@ -221,6 +221,8 @@ const LAYER_THUMB_OPTIONS: ReadonlyArray<{ value: LayerThumbSize; label: string 
   { value: 'compact', label: 'Compact' },
   { value: 'standard', label: 'Standard' },
   { value: 'large', label: 'Large' },
+  { value: 'xlarge', label: 'Extra Large' },
+  { value: 'huge', label: 'Full Width' },
 ];
 
 const SCROLLBAR_SIZE_OPTIONS: ReadonlyArray<{ value: ScrollbarSize; label: string; title: string }> = [

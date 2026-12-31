@@ -15,7 +15,8 @@ import {
 } from '../../icons';
 import { ToolType, isSelectionTool } from '../../types/editor';
 import { FocusHudPoint } from '../../types/workspace';
-import { toolStoreActions, useToolStore } from '../../stores';
+import { toolStoreActions, useToolStore, useWorkspaceStore } from '../../stores';
+import { renderLookIcon } from '../customize/iconRegistry';
 import { LiquifyIcon } from '../LiquifyIcon';
 import { SelectionToolIcon } from '../SelectionToolIcon';
 import {
@@ -45,6 +46,7 @@ export const FocusToolRail: React.FC<FocusToolRailProps> = React.memo(
     onToggleTransparentColor,
   }) => {
     const { t } = useI18n();
+    const toolLooks = useWorkspaceStore((s) => s.toolStrip.looks);
     const currentTool = useToolStore((s) => s.tool);
     const lastSelectionTool = useToolStore((s) => s.lastSelectionTool);
     const selectionTool = isSelectionTool(currentTool) ? currentTool : lastSelectionTool;
@@ -176,7 +178,7 @@ export const FocusToolRail: React.FC<FocusToolRailProps> = React.memo(
                   }`}
                 />
               )}
-              {item.icon}
+              {renderLookIcon(toolLooks[item.testId ?? item.id], item.icon)}
             </button>
           );
         })}

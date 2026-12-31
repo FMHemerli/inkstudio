@@ -96,6 +96,8 @@ import { getActiveCssZoom } from '../utils/interfaceScale';
 import {
   useToolStore,
   toolStoreActions,
+  useDocumentStore,
+  uiStoreActions,
   useUiStore,
   useWorkspaceStore,
   workspaceStoreActions,
@@ -336,6 +338,14 @@ const BLEND_MODE_LABELS = new Map<BlendMode, string>(
   BLEND_MODES.map((m) => [m.value, m.label])
 );
 
+const LAYER_THUMB_CHOICES: readonly { value: LayerThumbSize; label: string }[] = [
+  { value: 'compact', label: 'Compact' },
+  { value: 'standard', label: 'Standard' },
+  { value: 'large', label: 'Large' },
+  { value: 'xlarge', label: 'Extra Large' },
+  { value: 'huge', label: 'Full Width' },
+];
+
 const LAYER_THUMB_METRICS: Record<
   LayerThumbSize,
   {
@@ -376,6 +386,28 @@ const LAYER_THUMB_METRICS: Record<
   large: {
     thumbPx: 46,
     maskPx: 34,
+    rowPadClass: 'py-1.5 px-2 gap-2',
+    folderRowPadClass: 'py-2 px-2 gap-2',
+    iconClass: 'w-4 h-4',
+    eyeHitClass: 'w-8 -my-1.5 -ml-1.5',
+    eyeIconClass: 'w-[18px] h-[18px]',
+    alwaysShowSubMeta: true,
+    dropLineBaseLeftPx: 42,
+  },
+  xlarge: {
+    thumbPx: 80,
+    maskPx: 56,
+    rowPadClass: 'py-1.5 px-2 gap-2',
+    folderRowPadClass: 'py-2 px-2 gap-2',
+    iconClass: 'w-6 h-6',
+    eyeHitClass: 'w-8 -my-1.5 -ml-1.5',
+    eyeIconClass: 'w-[18px] h-[18px]',
+    alwaysShowSubMeta: true,
+    dropLineBaseLeftPx: 42,
+  },
+  huge: {
+    thumbPx: 46,
+    maskPx: 72,
     rowPadClass: 'py-1.5 px-2 gap-2',
     folderRowPadClass: 'py-2 px-2 gap-2',
     iconClass: 'w-4 h-4',
@@ -1000,6 +1032,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
   );
   const density = useUiStore((s) => s.appSettings.appearance.density ?? 'balanced');
   const movingToneLayerId = useToneMoveStore((s) => s.layerId);
+  const docDimensions = useDocumentStore((s) => s.dimensions);
   const layerActionBarPosition = useWorkspaceStore((s) => s.layerActionBarPosition);
   const thumbMetrics = isNarrow
     ? LAYER_THUMB_METRICS.compact
@@ -2321,6 +2354,11 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                 <div
                   ref={layerListContainerRef}
                   data-testid="layers-scroll-stack"
+                  onContextMenu={(e) => {
+                    // Rows have their own menu
+                    e.preventDefault();
+                    setActionBarMenu({ x: e.clientX, y: e.clientY });
+                  }}
                   className="flex-1 overflow-y-auto px-1.5 py-1 space-y-0.5 min-h-0"
                 >
                   {filterResult.isActive && filterResult.matchCount === 0 && (
@@ -2408,10 +2446,28 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                         layer.maskEnabled !== undefined ||
                         layer.maskThumbnailUrl
                     );
-                    const thumbBoxStyle: React.CSSProperties = {
-                      width: `${thumbMetrics.thumbPx}px`,
-                      height: `${thumbMetrics.thumbPx}px`,
-                    };
+                    // A picture across the whole row, with the name under it
+                    const isCard =
+                      layerThumbSize === 'huge' &&
+                      !isNarrow &&
+                      !isFolder &&
+                      layer.type !== 'adjustment' &&
+                      layer.type !== 'text';
+                    const thumbBoxStyle: React.CSSProperties = isCard
+                      ? {
+                          flex: '1 1 0',
+                          minWidth: 0,
+                          aspectRatio: `${docDimensions.width || 1} / ${docDimensions.height || 1}`,
+                          maxHeight: 220,
+                        }
+                      : {
+                          width: `${thumbMetrics.thumbPx}px`,
+                          height: `${thumbMetrics.thumbPx}px`,
+                        };
+                    const thumbFitClass =
+                      layerThumbSize === 'huge' || layerThumbSize === 'xlarge'
+                        ? 'object-contain'
+                        : 'object-cover';
                     const maskBoxStyle: React.CSSProperties = {
                       width: `${thumbMetrics.maskPx}px`,
                       height: `${thumbMetrics.maskPx}px`,
@@ -2472,7 +2528,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                           }
                           setContextMenu({ layerId: layer.id, x: e.clientX, y: e.clientY, target: 'layer' });
                         }}
-                        className={`group relative flex ${isNarrow ? 'flex-wrap' : ''} items-center rounded-ui-xs border transition-colors select-none touch-none ${
+                        data-layer-card={isCard ? 'true' : undefined}
+                        className={`group relative flex ${isNarrow || isCard ? 'flex-wrap' : ''} items-center rounded-ui-xs border transition-colors select-none touch-none ${
                           isFolder && !rowHasMask
                             ? thumbMetrics.folderRowPadClass
                             : thumbMetrics.rowPadClass
@@ -2631,7 +2688,11 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                         )}
 
                         {/* Folder Controls or Scaled Thumbnail + Shared Layer Mask */}
-                        <div className="flex items-center gap-1 shrink-0">
+                        <div
+                          className={`flex items-center gap-1 ${
+                            isCard ? 'order-first basis-full min-w-0' : 'shrink-0'
+                          }`}
+                        >
                           {isFolder ? (
                             <>
                               <button
@@ -2812,7 +2873,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                                     src={layer.thumbnailUrl}
                                     alt=""
                                     draggable={false}
-                                    className="w-full h-full object-cover pointer-events-none select-none"
+                                    className={`w-full h-full ${thumbFitClass} pointer-events-none select-none`}
                                   />
                                 ) : (
                                   <div
@@ -2929,7 +2990,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                                       src={layer.maskThumbnailUrl}
                                       alt=""
                                       draggable={false}
-                                      className="w-full h-full object-cover pointer-events-none select-none"
+                                      className={`w-full h-full ${thumbFitClass} pointer-events-none select-none`}
                                     />
                                   ) : (
                                     <div className="w-full h-full bg-white" />
@@ -4137,6 +4198,31 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                 </>
               )}
             </button>
+            <div className="my-1 border-t border-ui-subtle" />
+            <div className="px-2.5 pt-0.5 pb-1 text-[10px] text-ui-muted">
+              {t('Layer Thumbnail Size')}
+            </div>
+            {LAYER_THUMB_CHOICES.map((choice) => (
+              <button
+                key={choice.value}
+                type="button"
+                role="menuitemradio"
+                aria-checked={layerThumbSize === choice.value}
+                data-testid={`layer-thumb-size-${choice.value}`}
+                onClick={() => {
+                  uiStoreActions.updateAppearance({ layerThumbSize: choice.value });
+                  setActionBarMenu(null);
+                }}
+                className="w-full flex items-center gap-2 text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover text-ui-secondary hover:text-ui-primary cursor-pointer"
+              >
+                <Check
+                  className={`w-3 h-3 shrink-0 text-ui-accent ${
+                    layerThumbSize === choice.value ? '' : 'invisible'
+                  }`}
+                />
+                <span>{t(choice.label)}</span>
+              </button>
+            ))}
           </div>,
           document.body
         )}

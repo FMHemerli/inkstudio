@@ -19,6 +19,7 @@ use ink_engine::document::{
     DocumentMetaSnapshot, ExpressionColor, LayerNode, LayerNodeMeta, LayerPropsPatch, LayerType,
     ToneDensityType,
 };
+use ink_engine::engine::thumbnail_dim;
 use ink_engine::history::{HistoryItemMeta, HistoryStateSnapshot, SelectiveUndoOutcome};
 use ink_engine::io::{
     camera_view::sample_view_rgba, compositor_cpu, encode_document_checkpoint, encode_rgba8_to_png,
@@ -323,7 +324,7 @@ pub(crate) fn render_layer_thumb_url(
     scratch: Option<&dyn ScratchBackend>,
 ) -> Option<String> {
     let (tw, th, rgba) =
-        compositor_cpu::render_layer_thumbnail_rgba(node, doc_w, doc_h, 64, 64, scratch).ok()?;
+        compositor_cpu::render_layer_thumbnail_rgba(node, doc_w, doc_h, thumbnail_dim(), thumbnail_dim(), scratch).ok()?;
     let png = encode_rgba8_to_png(tw, th, &rgba).ok()?;
     Some(png_bytes_to_data_url(&png))
 }
@@ -335,7 +336,7 @@ pub(crate) fn render_mask_thumb_url(
     scratch: Option<&dyn ScratchBackend>,
 ) -> Option<String> {
     let (tw, th, rgba) =
-        compositor_cpu::render_mask_thumbnail_rgba(node, doc_w, doc_h, 64, 64, scratch).ok()?;
+        compositor_cpu::render_mask_thumbnail_rgba(node, doc_w, doc_h, thumbnail_dim(), thumbnail_dim(), scratch).ok()?;
     let png = encode_rgba8_to_png(tw, th, &rgba).ok()?;
     Some(png_bytes_to_data_url(&png))
 }
@@ -1858,7 +1859,7 @@ pub fn purge_memory() -> Result<PurgeMemoryResult, String> {
     })
 }
 
-/// Generates 64x64 layer & mask thumbnails asynchronously on Tauri's blocking pool and emits
+/// Generates layer & mask thumbnails asynchronously on Tauri's blocking pool and emits
 /// `native-engine://thumbnails` back to React (never blocking the main UI or GPU thread, and
 /// safe to call from synchronous `#[tauri::command]` handlers outside a Tokio runtime context).
 pub fn spawn_thumbnail_generation(
@@ -1881,6 +1882,7 @@ where
     tauri::async_runtime::spawn_blocking(move || {
         let docs = documents_handle();
         let gpu_active = native_engine::is_active();
+        let thumb_dim = thumbnail_dim();
         let (target_ids, gpu_thumb_ids): (Vec<String>, HashSet<String>) = {
             let mgr = docs.read();
             let Some(doc) = mgr.get_document(&doc_id) else {
@@ -1917,7 +1919,7 @@ where
         let mut gpu_rendered: HashMap<String, String> = HashMap::new();
         for lid in &gpu_thumb_ids {
             if let Ok((tw, th, rgba)) =
-                native_engine::render_layer_thumbnail_gpu(Some(doc_id.clone()), lid.clone(), 64)
+                native_engine::render_layer_thumbnail_gpu(Some(doc_id.clone()), lid.clone(), thumb_dim)
             {
                 if let Ok(png) = encode_rgba8_to_png(tw, th, &rgba) {
                     gpu_rendered.insert(lid.clone(), png_bytes_to_data_url(&png));
@@ -1992,8 +1994,8 @@ where
                             snap.tint,
                             dims.width,
                             dims.height,
-                            64,
-                            64,
+                            thumb_dim,
+                            thumb_dim,
                             Some(scratch.as_ref()),
                         )
                         .ok()
@@ -2009,8 +2011,8 @@ where
                         snap.mask_default_value,
                         dims.width,
                         dims.height,
-                        64,
-                        64,
+                        thumb_dim,
+                        thumb_dim,
                         Some(scratch.as_ref()),
                     )
                     .ok()

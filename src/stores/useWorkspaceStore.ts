@@ -2,7 +2,11 @@ import { BrushPresetId } from '../types/editor';
 import { AppearanceConfig } from '../types/appearance';
 import {
   DockColumn,
-  BOTTOM_DOCK_COL_ID,
+  HorizontalDockSide,
+  ItemLook,
+  QuickAccessTileSize,
+  ToolStripConfig,
+  WorkspaceInterfaceSetup,
   BuiltInWorkspacePresetId,
   CommandActionId,
   HeaderButtonId,
@@ -52,6 +56,9 @@ import {
   dockFloatingPanelInLayout,
   findFloatingPanelLocation,
   findPanelLocation,
+  getHorizontalDock,
+  isToolsOnlyColumn,
+  sanitizeInterfaceSetup,
   getPresetDefaultToolOptionsBar,
   isQuietPreset,
   getPresetLayout,
@@ -80,6 +87,14 @@ import {
   toggleGroupCollapsedInLayout,
   togglePanelInLayout,
 } from '../utils/workspacePresets';
+import {
+  EXTRA_TOOL_STRIP_ITEMS,
+  createDefaultToolStripConfig,
+  getToolColumnWidth,
+  moveIdBefore,
+  moveVisibleIdBefore,
+  patchItemLooks,
+} from '../utils/interfaceCustomization';
 import { migrateLegacyPresetId } from '../utils/brushPresetManager';
 import {
   DockPanelSlot,
@@ -103,6 +118,14 @@ export interface WorkspaceStoreState {
   openPopover: { colId: string; panelId: DockPanelId } | null;
   quickAccessItems: QuickAccessItem[];
   quickAccessViewMode: QuickAccessViewMode;
+  quickAccessTileSize: QuickAccessTileSize;
+  toolStrip: ToolStripConfig;
+  /** Shows names next to the icons of the command bar */
+  commandBarLabels: boolean;
+  commandLooks: Record<string, ItemLook>;
+  panelLooks: Partial<Record<DockPanelId, ItemLook>>;
+  /** Whether the last change of the interface can be taken back */
+  canUndoInterface: boolean;
   quickBrushPanel: QuickBrushPanelState;
   focusHud: FocusHudConfig;
   commandBarIds: CommandActionId[];
@@ -136,6 +159,12 @@ const createInitialWorkspaceState = (): WorkspaceStoreState => {
     openPopover: null,
     quickAccessItems: loaded.quickAccessItems,
     quickAccessViewMode: loaded.quickAccessViewMode,
+    quickAccessTileSize: loaded.quickAccessTileSize ?? 'small',
+    toolStrip: loaded.toolStrip ?? createDefaultToolStripConfig(),
+    commandBarLabels: Boolean(loaded.commandBarLabels),
+    commandLooks: loaded.commandLooks ?? {},
+    panelLooks: loaded.panelLooks ?? {},
+    canUndoInterface: false,
     quickBrushPanel: loaded.quickBrushPanel ?? createDefaultQuickBrushPanelState(),
     focusHud: loaded.focusHud ?? createDefaultFocusHudConfig(),
     commandBarIds: loaded.commandBarIds,
@@ -170,7 +199,94 @@ export function isSizeStripQuiet(s: WorkspaceStoreState): boolean {
   );
 }
 
+/** What "Undo interface change" brings back. */
+const UNDO_KEYS = [
+  'layout',
+  'leftHandedMode',
+  'quickAccessItems',
+  'quickAccessViewMode',
+  'quickAccessTileSize',
+  'toolStrip',
+  'commandBarLabels',
+  'commandLooks',
+  'panelLooks',
+  'quickBrushPanel',
+  'focusHud',
+  'commandBarIds',
+  'headerButtonIds',
+  'showStatusBar',
+  'showDocumentTabs',
+  'showCommandBar',
+  'showToolOptionsBar',
+  'quietPanels',
+  'statusBarModules',
+  'layerActionBarPosition',
+] as const satisfies readonly (keyof WorkspaceStoreState)[];
+
+type InterfaceSnapshot = Pick<WorkspaceStoreState, (typeof UNDO_KEYS)[number]>;
+
+const MAX_INTERFACE_UNDO = 30;
+/** Steps of one drag come closer together than this and are undone at once */
+const UNDO_MERGE_MS = 500;
+
+function takeInterfaceSnapshot(): InterfaceSnapshot {
+  const s = useWorkspaceStore.getState();
+  return Object.fromEntries(UNDO_KEYS.map((key) => [key, s[key]])) as InterfaceSnapshot;
+}
+
+/** The layout without what changes while people simply use it: open tabs and window order. */
+function describeArrangement(layout: WorkspaceLayout): string {
+  return JSON.stringify(layout, (key, value: unknown) =>
+    key === 'activePanelId' || key === 'zIndex' ? undefined : value
+  );
+}
+
+let undoStack: InterfaceSnapshot[] = [];
+let lastSnapshot = takeInterfaceSnapshot();
+let lastChange = { key: '', at: 0 };
+
+function recordInterfaceChange(): void {
+  const next = takeInterfaceSnapshot();
+  const prev = lastSnapshot;
+  lastSnapshot = next;
+  const changed = UNDO_KEYS.filter((key) =>
+    key === 'layout'
+      ? prev.layout !== next.layout &&
+        describeArrangement(prev.layout) !== describeArrangement(next.layout)
+      : prev[key] !== next[key]
+  );
+  if (changed.length === 0) return;
+  const key = changed.join();
+  const now = Date.now();
+  const isSameDrag = key === lastChange.key && now - lastChange.at < UNDO_MERGE_MS;
+  lastChange = { key, at: now };
+  if (isSameDrag && undoStack.length > 0) return;
+  undoStack = [...undoStack.slice(1 - MAX_INTERFACE_UNDO), prev];
+  useWorkspaceStore.setState({ canUndoInterface: true });
+}
+
+/** The user's current buttons, bars and sizes, in the form workspaces and files store them. */
+function captureInterfaceSetup(): WorkspaceInterfaceSetup {
+  const s = useWorkspaceStore.getState();
+  return {
+    toolStrip: s.toolStrip,
+    commandBarIds: s.commandBarIds,
+    commandBarLabels: s.commandBarLabels,
+    commandLooks: s.commandLooks,
+    headerButtonIds: s.headerButtonIds,
+    quickAccessItems: s.quickAccessItems,
+    quickAccessViewMode: s.quickAccessViewMode,
+    quickAccessTileSize: s.quickAccessTileSize,
+    quickBrushPanel: s.quickBrushPanel,
+    focusHud: s.focusHud,
+    layerActionBarPosition: s.layerActionBarPosition,
+    layerThumbSize: useUiStore.getState().appSettings.appearance.layerThumbSize,
+    panelLooks: s.panelLooks,
+  };
+}
+
 function persistCurrentWorkspace(): void {
+  recordInterfaceChange();
   const s = useWorkspaceStore.getState();
   const payload: PersistedWorkspaceState = {
     version: 1,
@@ -182,6 +298,11 @@ function persistCurrentWorkspace(): void {
     leftHandedMode: s.leftHandedMode,
     quickAccessItems: s.quickAccessItems,
     quickAccessViewMode: s.quickAccessViewMode,
+    quickAccessTileSize: s.quickAccessTileSize,
+    toolStrip: s.toolStrip,
+    commandBarLabels: s.commandBarLabels,
+    commandLooks: s.commandLooks,
+    panelLooks: s.panelLooks,
     quickBrushPanel: s.quickBrushPanel,
     focusHud: s.focusHud,
     commandBarIds: s.commandBarIds,
@@ -241,13 +362,16 @@ function withPagesPanel(
   const moved = movePanelInLayout(next, 'pages', { side: loc.side });
 
   // A place of its own keeps its size
-  if (loc.side === 'bottom') {
-    const isOwn = prev.bottomDock?.cells.every((c) => c.panelIds.every((id) => id === 'pages'));
-    if (!prev.bottomDock || !moved.bottomDock) return moved;
+  if (loc.side === 'bottom' || loc.side === 'top') {
+    const key = loc.side === 'top' ? 'topDock' : 'bottomDock';
+    const prevDock = prev[key];
+    const movedDock = moved[key];
+    if (!prevDock || !movedDock) return moved;
+    const isOwn = prevDock.cells.every((c) => c.panelIds.every((id) => id === 'pages'));
     // Closed only if the page list was not in sight before either
-    const collapsed = prev.bottomDock.collapsed && (next.bottomDock?.collapsed ?? true);
-    const { height } = isOwn && !next.bottomDock ? prev.bottomDock : moved.bottomDock;
-    return { ...moved, bottomDock: { ...moved.bottomDock, height, collapsed } };
+    const collapsed = prevDock.collapsed && (next[key]?.collapsed ?? true);
+    const { height } = isOwn && !next[key] ? prevDock : movedDock;
+    return { ...moved, [key]: { ...movedDock, height, collapsed } };
   }
   const own = [...prev.leftDocks, ...prev.rightDocks].find((c) => c.id === loc.colId);
   const colId = findPanelLocation(moved, 'pages')?.colId;
@@ -337,6 +461,8 @@ export const workspaceStoreActions = {
       showToolOptionsBar: getPresetDefaultToolOptionsBar(basePreset),
       ...withQuietPanels(DEFAULT_STATUS_BAR_MODULES, isQuietPreset(basePreset)),
       workspaceLocks: { ...DEFAULT_WORKSPACE_LOCKS },
+      toolStrip: createDefaultToolStripConfig(),
+      panelLooks: {},
     });
     useUiStore.setState({ isLeftPanelHidden: false, isRightSidebarHidden: false });
     persistCurrentWorkspace();
@@ -400,6 +526,7 @@ export const workspaceStoreActions = {
       showCommandBar: prev.showCommandBar,
       statusBarModules: { ...prev.statusBarModules },
       workspaceLocks: { ...prev.workspaceLocks },
+      ...sanitizeInterfaceSetup(captureInterfaceSetup()),
       ...(bundledAppearance ? { appearance: { ...bundledAppearance } } : {}),
     };
 
@@ -431,6 +558,7 @@ export const workspaceStoreActions = {
       cloneLayout(profile.layout),
       prev.leftHandedMode !== profile.leftHandedMode
     );
+    const { layerThumbSize, ...setup } = sanitizeInterfaceSetup(profile);
     useWorkspaceStore.setState({
       activePreset: 'custom',
       activeSavedWorkspaceId: profile.id,
@@ -448,6 +576,7 @@ export const workspaceStoreActions = {
       workspaceLocks: profile.workspaceLocks
         ? sanitizeWorkspaceLocks(profile.workspaceLocks)
         : { ...DEFAULT_WORKSPACE_LOCKS },
+      ...setup,
       openPopover: null,
       palettesHidden: false,
     });
@@ -456,6 +585,7 @@ export const workspaceStoreActions = {
     if (profile.appearance && options?.applyAppearance !== false) {
       uiStoreActions.replaceAppearance(profile.appearance, { persist: true });
     }
+    if (layerThumbSize) uiStoreActions.updateAppearance({ layerThumbSize });
 
     persistCurrentWorkspace();
     return profile;
@@ -518,6 +648,7 @@ export const workspaceStoreActions = {
         showCommandBar: targetProfile.showCommandBar,
         statusBarModules: targetProfile.statusBarModules,
         workspaceLocks: targetProfile.workspaceLocks,
+        ...sanitizeInterfaceSetup(targetProfile),
         appearance,
       });
     }
@@ -543,6 +674,7 @@ export const workspaceStoreActions = {
       showCommandBar: s.showCommandBar,
       statusBarModules: s.statusBarModules,
       workspaceLocks: s.workspaceLocks,
+      ...captureInterfaceSetup(),
       appearance: options?.includeAppearance
         ? useUiStore.getState().appSettings.appearance
         : undefined,
@@ -592,6 +724,7 @@ export const workspaceStoreActions = {
       ...(bundle.workspaceLocks
         ? { workspaceLocks: sanitizeWorkspaceLocks(bundle.workspaceLocks) }
         : {}),
+      ...sanitizeInterfaceSetup(bundle),
       ...(bundle.appearance ? { appearance: { ...bundle.appearance } } : {}),
     };
 
@@ -858,9 +991,9 @@ export const workspaceStoreActions = {
     if (persist) persistCurrentWorkspace();
   },
 
-  resizeBottomDock(height: number, persist = true): void {
+  resizeBottomDock(height: number, persist = true, side: HorizontalDockSide = 'bottom'): void {
     useWorkspaceStore.setState((prev) => {
-      const nextLayout = resizeBottomDockInLayout(prev.layout, height);
+      const nextLayout = resizeBottomDockInLayout(prev.layout, height, side);
       if (nextLayout === prev.layout) return prev;
       return {
         layout: nextLayout,
@@ -871,9 +1004,9 @@ export const workspaceStoreActions = {
     if (persist) persistCurrentWorkspace();
   },
 
-  toggleBottomDockCollapsed(forceValue?: boolean): void {
+  toggleBottomDockCollapsed(forceValue?: boolean, side: HorizontalDockSide = 'bottom'): void {
     useWorkspaceStore.setState((prev) => {
-      const nextLayout = toggleBottomDockCollapsedInLayout(prev.layout, forceValue);
+      const nextLayout = toggleBottomDockCollapsedInLayout(prev.layout, forceValue, side);
       if (nextLayout === prev.layout) return prev;
       return {
         layout: nextLayout,
@@ -966,12 +1099,12 @@ export const workspaceStoreActions = {
 
     const dockedLoc = findPanelLocation(latest.layout, panelId);
     if (dockedLoc) {
-      if (dockedLoc.side === 'bottom') {
-        if (latest.layout.bottomDock?.collapsed) {
-          workspaceStoreActions.toggleBottomDockCollapsed(false);
+      if (dockedLoc.side === 'bottom' || dockedLoc.side === 'top') {
+        if (getHorizontalDock(latest.layout, dockedLoc.side)?.collapsed) {
+          workspaceStoreActions.toggleBottomDockCollapsed(false, dockedLoc.side);
         }
         workspaceStoreActions.setGroupActivePanel(
-          BOTTOM_DOCK_COL_ID,
+          dockedLoc.colId,
           dockedLoc.groupId,
           panelId,
           dockedLoc.cellId
@@ -1131,6 +1264,125 @@ export const workspaceStoreActions = {
     persistCurrentWorkspace();
   },
 
+  updateQuickAccessItem(id: string, patch: Partial<Omit<QuickAccessItem, 'id'>>): void {
+    useWorkspaceStore.setState((prev) => ({
+      quickAccessItems: prev.quickAccessItems.map((item) =>
+        item.id === id ? { ...item, ...patch } : item
+      ),
+    }));
+    persistCurrentWorkspace();
+  },
+
+  reorderQuickAccessItem(id: string, beforeId: string | null): void {
+    useWorkspaceStore.setState((prev) => {
+      const byId = new Map(prev.quickAccessItems.map((item) => [item.id, item]));
+      return {
+        quickAccessItems: moveIdBefore([...byId.keys()], id, beforeId).map((x) => byId.get(x)!),
+      };
+    });
+    persistCurrentWorkspace();
+  },
+
+  setQuickAccessTileSize(size: QuickAccessTileSize): void {
+    useWorkspaceStore.setState({ quickAccessTileSize: size });
+    persistCurrentWorkspace();
+  },
+
+  // Tool strip customization
+  /** Changes the toolbar. A column that holds only the toolbar follows the size of its buttons. */
+  updateToolStrip(patch: Partial<ToolStripConfig>): void {
+    useWorkspaceStore.setState((prev) => {
+      const toolStrip = { ...prev.toolStrip, ...patch };
+      const width = getToolColumnWidth(toolStrip);
+      if (width === getToolColumnWidth(prev.toolStrip)) return { toolStrip };
+      const col = [...prev.layout.leftDocks, ...prev.layout.rightDocks].find(isToolsOnlyColumn);
+      if (!col) return { toolStrip };
+      const layout = resizeColumnInLayout(prev.layout, col.id, width);
+      return {
+        toolStrip,
+        layout,
+        savedCustomLayout:
+          prev.activePreset === 'custom' ? cloneLayout(layout) : prev.savedCustomLayout,
+      };
+    });
+    persistCurrentWorkspace();
+  },
+
+  moveTool(id: string, beforeId: string | null): void {
+    const { toolStrip } = useWorkspaceStore.getState();
+    workspaceStoreActions.updateToolStrip({
+      order: moveVisibleIdBefore(toolStrip.order, toolStrip.hidden, id, beforeId),
+    });
+  },
+
+  setToolVisible(id: string, visible: boolean): void {
+    const { order, hidden } = useWorkspaceStore.getState().toolStrip;
+    if (EXTRA_TOOL_STRIP_ITEMS.includes(id)) {
+      if (order.includes(id) === visible) return;
+      const next = visible
+        ? order.flatMap((x) => (x === 'selection' ? [x, id] : [x]))
+        : order.filter((x) => x !== id);
+      workspaceStoreActions.updateToolStrip({ order: next });
+      return;
+    }
+    if (hidden.includes(id) !== visible) return;
+    workspaceStoreActions.updateToolStrip({
+      hidden: visible ? hidden.filter((x) => x !== id) : [...hidden, id],
+    });
+  },
+
+  setToolLook(id: string, look: ItemLook): void {
+    const { looks } = useWorkspaceStore.getState().toolStrip;
+    workspaceStoreActions.updateToolStrip({ looks: patchItemLooks(looks, id, look) });
+  },
+
+  resetToolStrip(): void {
+    workspaceStoreActions.updateToolStrip(createDefaultToolStripConfig());
+  },
+
+  setPanelLook(panelId: DockPanelId, look: ItemLook): void {
+    useWorkspaceStore.setState((prev) => ({
+      panelLooks: patchItemLooks(prev.panelLooks, panelId, look),
+    }));
+    persistCurrentWorkspace();
+  },
+
+  setCommandLook(commandId: CommandActionId, look: ItemLook): void {
+    useWorkspaceStore.setState((prev) => ({
+      commandLooks: patchItemLooks(prev.commandLooks, commandId, look),
+    }));
+    persistCurrentWorkspace();
+  },
+
+  setCommandBarLabels(show: boolean): void {
+    useWorkspaceStore.setState({ commandBarLabels: show });
+    persistCurrentWorkspace();
+  },
+
+  reorderCommandBarItem(id: CommandActionId, beforeId: CommandActionId | null): void {
+    useWorkspaceStore.setState((prev) => ({
+      commandBarIds: moveIdBefore(prev.commandBarIds, id, beforeId),
+    }));
+    persistCurrentWorkspace();
+  },
+
+  /** Takes back the last change of panels, bars, or buttons. */
+  undoInterfaceChange(): boolean {
+    const snapshot = undoStack.pop();
+    if (!snapshot) return false;
+    useWorkspaceStore.setState((prev) => ({
+      ...snapshot,
+      savedCustomLayout:
+        prev.activePreset === 'custom' ? cloneLayout(snapshot.layout) : prev.savedCustomLayout,
+      openPopover: null,
+      canUndoInterface: undoStack.length > 0,
+    }));
+    lastSnapshot = takeInterfaceSnapshot();
+    lastChange = { key: '', at: 0 };
+    persistCurrentWorkspace();
+    return true;
+  },
+
   setQuickAccessViewMode(mode: QuickAccessViewMode): void {
     useWorkspaceStore.setState({ quickAccessViewMode: mode });
     persistCurrentWorkspace();
@@ -1186,6 +1438,8 @@ export const workspaceStoreActions = {
     useWorkspaceStore.setState({
       commandBarIds: [...DEFAULT_COMMAND_BAR_IDS],
       headerButtonIds: [...DEFAULT_HEADER_BUTTON_IDS],
+      commandBarLabels: false,
+      commandLooks: {},
     });
     persistCurrentWorkspace();
   },

@@ -59,6 +59,17 @@ import {
   updateSymmetryRulerState,
   useSymmetryRulerState,
 } from '../utils/symmetryRuler';
+import {
+  CustomizeMenu,
+  LookEditor,
+  MenuAction,
+  MenuAnchor,
+  MenuDivider,
+  MenuToggle,
+  RestoreList,
+} from './customize/CustomizeMenu';
+import { renderLookIcon } from './customize/iconRegistry';
+import { useItemReorder } from './customize/useItemReorder';
 import { isImeComposing, t as translate, useI18n } from '../i18n';
 
 const SymmetryLine: React.FC<{ className?: string }> = ({ className }) => (
@@ -140,7 +151,20 @@ export interface WorkspaceCommandHandlers {
   hasOpenDocument: boolean;
 }
 
+/** Icon of a command, or the one the user chose for it. */
 export function renderCommandIcon(id: CommandActionId, palettesHidden = false): React.ReactNode {
+  return <CommandIcon id={id} palettesHidden={palettesHidden} />;
+}
+
+const CommandIcon: React.FC<{ id: CommandActionId; palettesHidden: boolean }> = ({
+  id,
+  palettesHidden,
+}) => {
+  const look = useWorkspaceStore((s) => s.commandLooks[id]);
+  return renderLookIcon(look, renderDefaultCommandIcon(id, palettesHidden));
+};
+
+function renderDefaultCommandIcon(id: CommandActionId, palettesHidden = false): React.ReactNode {
   const cls = 'w-3.5 h-3.5 shrink-0';
   switch (id) {
     case 'save':
@@ -434,6 +458,11 @@ export const CommandBar: React.FC<CommandBarProps> = React.memo(({
   const commandBarIds = useWorkspaceStore((s) => s.commandBarIds);
   const headerButtonIds = useWorkspaceStore((s) => s.headerButtonIds);
   const showCommandBar = useWorkspaceStore((s) => s.showCommandBar);
+  const showLabels = useWorkspaceStore((s) => s.commandBarLabels);
+  const commandLooks = useWorkspaceStore((s) => s.commandLooks);
+  const [itemMenu, setItemMenu] = useState<(MenuAnchor & { id: CommandActionId | null }) | null>(
+    null
+  );
   const activePreset = useWorkspaceStore((s) => s.activePreset);
   const activeSavedWorkspaceId = useWorkspaceStore((s) => s.activeSavedWorkspaceId);
   const savedWorkspaces = useWorkspaceStore((s) => s.savedWorkspaces);
@@ -485,6 +514,16 @@ export const CommandBar: React.FC<CommandBarProps> = React.memo(({
     };
   }, [isCustomizeOpen, isPresetMenuOpen]);
 
+  const reorderProps = useItemReorder<CommandActionId>({
+    isLocked: workspaceLocks.lockMove,
+    onMove: workspaceStoreActions.reorderCommandBarItem,
+    onMenu: (id, x, y) => {
+      setIsCustomizeOpen(false);
+      setIsPresetMenuOpen(false);
+      setItemMenu({ id, x, y });
+    },
+  });
+
   const catalogById = React.useMemo(() => {
     const map = new Map(COMMAND_CATALOG.map((c) => [c.id, c]));
     return map;
@@ -524,33 +563,41 @@ export const CommandBar: React.FC<CommandBarProps> = React.memo(({
     >
       {/* Customizable Command Buttons */}
       {showCommandBar && (
-        <div className="flex items-center gap-0.5 px-1 h-6 rounded-ui-sm overflow-x-auto no-scrollbar bg-ui-input">
+        <div
+          {...reorderProps}
+          data-testid="command-bar-buttons"
+          className="flex items-center gap-0.5 px-1 h-6 rounded-ui-sm overflow-x-auto no-scrollbar bg-ui-input"
+        >
           {commandBarIds.map((cmdId) => {
             const entry = catalogById.get(cmdId);
             if (!entry) return null;
             const disabled = isCommandDisabled(cmdId, handlers);
             const active = isCommandActive(cmdId, handlers, palettesHidden, quickBrushPanelVisible);
-            const cmdLabel = td(entry.label);
+            const cmdLabel = commandLooks[cmdId]?.label ?? td(entry.label);
 
             return (
+              <span key={cmdId} data-item-id={cmdId} className="flex shrink-0">
               <button
-                key={cmdId}
                 type="button"
                 disabled={disabled}
                 onClick={() => executeWorkspaceCommand(cmdId, handlers)}
                 title={`${cmdLabel}${entry.shortcut ? ` (${entry.shortcut})` : ''}`}
                 aria-label={cmdLabel}
                 aria-pressed={active || undefined}
-                className={`w-5 h-5 rounded-ui-xs flex items-center justify-center transition-colors shrink-0 ${
+                className={`${showLabels ? 'px-1.5 gap-1' : 'w-5'} h-5 rounded-ui-xs flex items-center justify-center transition-colors shrink-0 ${
                   disabled
-                    ? 'opacity-35 cursor-not-allowed text-ui-disabled'
+                    ? 'opacity-35 pointer-events-none text-ui-disabled'
                     : active
                     ? 'bg-ui-control-active text-ui-accent cursor-pointer'
                     : 'text-ui-muted hover:text-ui-primary hover:bg-ui-control-hover cursor-pointer'
                 }`}
               >
                 {renderCommandIcon(cmdId, palettesHidden)}
+                {showLabels && (
+                  <span className="text-[11px] leading-none whitespace-nowrap">{cmdLabel}</span>
+                )}
               </button>
+              </span>
             );
           })}
 
@@ -702,6 +749,57 @@ export const CommandBar: React.FC<CommandBarProps> = React.memo(({
             )}
           </div>
         </div>
+      )}
+
+      {itemMenu && (
+        <CustomizeMenu
+          key={`${itemMenu.id}-${itemMenu.x}-${itemMenu.y}`}
+          anchor={itemMenu}
+          label={t('Customize Command Bar')}
+          testId="command-bar-menu"
+          onClose={() => setItemMenu(null)}
+          onReset={workspaceStoreActions.resetCommandBar}
+          resetLabel={t('Reset Command Bar')}
+        >
+          {itemMenu.id && (
+            <>
+              <LookEditor
+                look={commandLooks[itemMenu.id]}
+                defaultLabel={td(catalogById.get(itemMenu.id)?.label ?? '')}
+                onChange={(patch) => {
+                  if (itemMenu.id) workspaceStoreActions.setCommandLook(itemMenu.id, patch);
+                }}
+              />
+              <MenuAction
+                icon={EyeOff}
+                label={t('Hide Button')}
+                testId="command-bar-hide"
+                onClick={() => {
+                  if (itemMenu.id) workspaceStoreActions.toggleCommandBarItem(itemMenu.id);
+                  setItemMenu(null);
+                }}
+              />
+              <MenuDivider />
+            </>
+          )}
+          <MenuToggle
+            label={t('Show Labels')}
+            checked={showLabels}
+            testId="command-bar-labels"
+            onChange={workspaceStoreActions.setCommandBarLabels}
+          />
+          <RestoreList
+            isOpen={!itemMenu.id}
+            items={COMMAND_CATALOG.filter((entry) => !commandBarIds.includes(entry.id)).map(
+              (entry) => ({
+                id: entry.id,
+                label: td(entry.label),
+                icon: renderCommandIcon(entry.id),
+              })
+            )}
+            onRestore={(id) => workspaceStoreActions.toggleCommandBarItem(id as CommandActionId)}
+          />
+        </CustomizeMenu>
       )}
 
       {/* Workspace Preset Selector */}

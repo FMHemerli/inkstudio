@@ -10,7 +10,11 @@ import {
   CmykStandard,
 } from '../types/editor';
 import { ThemePreset } from '../types/settings';
-import { DEFAULT_STATUS_BAR_MODULES, StatusBarModulesConfig } from '../types/workspace';
+import {
+  DEFAULT_STATUS_BAR_MODULES,
+  StatusBarModuleId,
+  StatusBarModulesConfig,
+} from '../types/workspace';
 import {
   CAMERA_CHANGE_EVENT,
   CameraTransformState,
@@ -18,11 +22,24 @@ import {
 } from '../hooks/useCanvasNavigation';
 import { useLengthFormat } from '../utils/lengthUnit';
 import { formatRotationDegrees } from '../utils/canvasUtils';
-import { toolStoreActions, uiStoreActions, useDocumentStore, useWorkspaceStore } from '../stores';
+import { toolStoreActions, uiStoreActions, useDocumentStore, useWorkspaceStore, workspaceStoreActions } from '../stores';
 import { getCanvasTextureLabel } from './CanvasTexturePicker';
 import { notifyOccludersDirty } from './focus/focusHudUtils';
+import { CustomizeMenu, MenuAnchor, MenuHeading, MenuToggle } from './customize/CustomizeMenu';
 import { ScrubSlider, ToggleSwitch } from './ui';
 import { isImeComposing, useI18n } from '../i18n';
+
+export const STATUS_BAR_MODULE_ITEMS: ReadonlyArray<{
+  id: StatusBarModuleId;
+  label: string;
+}> = [
+  { id: 'toolInfo', label: 'Tool & Stabilization' },
+  { id: 'canvasInfo', label: 'Canvas Size & Color Mode' },
+  { id: 'valueCheck', label: 'Value Check (B/W) Toggle' },
+  { id: 'cursorCoords', label: 'Cursor Coordinates' },
+  { id: 'pressureMeter', label: 'Stylus Pressure Meter' },
+  { id: 'rotationZoom', label: 'Rotation & Zoom Readout' },
+];
 
 export const STABILIZER_QUICK_PRESETS = [
   { id: 'off', label: 'Off', value: 0 },
@@ -192,6 +209,7 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   const length = useLengthFormat();
   const canvasTexture = useDocumentStore((s) => s.canvasTexture);
   const quietPanels = useWorkspaceStore((s) => s.quietPanels);
+  const [modulesMenu, setModulesMenu] = useState<MenuAnchor | null>(null);
   const posTextRef = useRef<HTMLSpanElement>(null);
   const pressureBarRef = useRef<HTMLDivElement>(null);
   const pressureTextRef = useRef<HTMLSpanElement>(null);
@@ -394,6 +412,10 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
   return (
     <footer
       data-testid="status-bar"
+      onContextMenu={(e) => {
+        e.preventDefault();
+        setModulesMenu({ x: e.clientX, y: e.clientY });
+      }}
       data-chrome-bar="status"
       data-theme-preset="modern"
       className="h-7 bg-ui-header border-t border-ui-subtle px-2 text-ui-secondary flex items-center justify-between gap-1.5 text-xs select-none z-20 shrink-0 overflow-x-auto no-scrollbar"
@@ -885,6 +907,26 @@ export const StatusBar: React.FC<StatusBarProps> = React.memo(({
           </>
         )}
       </div>
+      {modulesMenu && (
+        <CustomizeMenu
+          anchor={modulesMenu}
+          label={t('Status Bar')}
+          testId="status-bar-menu"
+          onClose={() => setModulesMenu(null)}
+          onReset={workspaceStoreActions.resetStatusBarModules}
+        >
+          <MenuHeading>{t('Status Bar')}</MenuHeading>
+          {STATUS_BAR_MODULE_ITEMS.map((item) => (
+            <MenuToggle
+              key={item.id}
+              label={t(item.label)}
+              checked={resolvedModules[item.id]}
+              testId={`status-menu-${item.id}`}
+              onChange={(checked) => workspaceStoreActions.setStatusBarModule(item.id, checked)}
+            />
+          ))}
+        </CustomizeMenu>
+      )}
     </footer>
   );
 });

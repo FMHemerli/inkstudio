@@ -92,6 +92,16 @@
   --ui-accent-hover: rgba(143, 194, 166, 0.22);
   --ui-accent-border: rgba(143, 194, 166, 0.34);
   --ui-danger: #e76761;
+
+  /* Icon colors people can choose. The text color in the mix keeps them readable on any theme. */
+  --ui-tint-red: color-mix(in oklab, #e5484d 80%, var(--ui-text-primary));
+  --ui-tint-orange: color-mix(in oklab, #ee7d2b 80%, var(--ui-text-primary));
+  --ui-tint-yellow: color-mix(in oklab, #d9a514 80%, var(--ui-text-primary));
+  --ui-tint-green: color-mix(in oklab, #3fa553 80%, var(--ui-text-primary));
+  --ui-tint-teal: color-mix(in oklab, #1fa3a0 80%, var(--ui-text-primary));
+  --ui-tint-blue: color-mix(in oklab, #3f86e0 80%, var(--ui-text-primary));
+  --ui-tint-purple: color-mix(in oklab, #8d62d9 80%, var(--ui-text-primary));
+  --ui-tint-pink: color-mix(in oklab, #dc5796 80%, var(--ui-text-primary));
   --ui-warning: #e1a948;
   --ui-success: #73bb83;
 
@@ -203,6 +213,24 @@
 }
 
 /* Zero-rerender canvas pointer isolation during workspace drags, resizers, sliders & scrollbars */
+/* Buttons that people drag to another place in their panel */
+[data-item-dragging] {
+  opacity: 0.4;
+}
+
+[data-item-held] > * {
+  outline: 2px solid var(--ui-accent);
+  outline-offset: -2px;
+}
+
+.ui-item-drop-line {
+  position: fixed;
+  z-index: 1100;
+  border-radius: 1px;
+  background: var(--ui-accent);
+  pointer-events: none;
+}
+
 :root[data-workspace-interacting="true"] [data-testid="canvas-interaction-surface"] {
   pointer-events: none !important;
 }
@@ -505,7 +533,7 @@ input[type="checkbox"] {
   width: 1px;
 }
 
-:root[data-chrome-style="flat"] [data-testid="bottom-dock-zone"] {
+:root[data-chrome-style="flat"] [data-horizontal-dock] {
   border-color: var(--ui-border-subtle);
   background-color: var(--ui-bg-panel);
 }
@@ -526,7 +554,7 @@ input[type="checkbox"] {
 }
 
 :root[data-chrome-style="hairline"] [data-testid^="dock-column-"],
-:root[data-chrome-style="hairline"] [data-testid="bottom-dock-zone"] {
+:root[data-chrome-style="hairline"] [data-horizontal-dock] {
   border-color: var(--ui-border-default);
 }
 
@@ -607,7 +635,7 @@ input[type="checkbox"] {
 
 :root[data-chrome-style="islands"] [data-testid^="dock-group-"]:not([data-split-row="true"]),
 :root[data-chrome-style="islands"] [data-testid^="dock-cell-"],
-:root[data-chrome-style="islands"] [data-testid="bottom-dock-zone"] {
+:root[data-chrome-style="islands"] [data-horizontal-dock] {
   border-radius: var(--ui-radius-md);
   border: 1px solid var(--ui-border-default);
   overflow: hidden;
@@ -621,7 +649,7 @@ input[type="checkbox"] {
   overflow: visible;
 }
 
-:root[data-chrome-style="islands"] [data-testid="bottom-dock-zone"][data-collapsed="false"] {
+:root[data-chrome-style="islands"] [data-horizontal-dock][data-collapsed="false"] {
   border: none;
   background-color: transparent;
   box-shadow: none;

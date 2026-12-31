@@ -3121,7 +3121,11 @@ fn native_engine_request_thumbnails(
     app: tauri::AppHandle,
     doc_id: String,
     layer_ids: Option<Vec<String>>,
+    max_dim: Option<u32>,
 ) {
+    if let Some(dim) = max_dim {
+        ink_engine::engine::set_thumbnail_dim(dim);
+    }
     native_docs::spawn_thumbnail_generation(app, doc_id, layer_ids.unwrap_or_default());
 }
 

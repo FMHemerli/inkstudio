@@ -57,7 +57,8 @@ export type SliderStyle = 'scrubber' | 'track';
 
 export type BrushListStyle = 'stroke' | 'compact' | 'grid' | 'tips';
 
-export type LayerThumbSize = 'compact' | 'standard' | 'large';
+/** `huge` fills the width of the panel and puts the name under the picture */
+export type LayerThumbSize = 'compact' | 'standard' | 'large' | 'xlarge' | 'huge';
 
 export type ScrollbarSize = 'slim' | 'standard' | 'tablet' | 'large';
 
@@ -582,7 +583,17 @@ export const VALID_ICON_PACKS = new Set<IconPackId>(['line', 'solid', 'old', 'ol
 export const VALID_ICON_STROKE_WIDTHS = new Set<IconStrokeWidth>([1.25, 1.5, 1.85]);
 export const VALID_SLIDER_STYLES = new Set<SliderStyle>(['scrubber', 'track']);
 export const VALID_BRUSH_LIST_STYLES = new Set<BrushListStyle>(['stroke', 'compact', 'grid', 'tips']);
-export const VALID_LAYER_THUMB_SIZES = new Set<LayerThumbSize>(['compact', 'standard', 'large']);
+export const VALID_LAYER_THUMB_SIZES = new Set<LayerThumbSize>([
+  'compact',
+  'standard',
+  'large',
+  'xlarge',
+  'huge',
+]);
+
+export function isLayerThumbSize(value: unknown): value is LayerThumbSize {
+  return VALID_LAYER_THUMB_SIZES.has(value as LayerThumbSize);
+}
 export const VALID_SCROLLBAR_SIZES = new Set<ScrollbarSize>(['slim', 'standard', 'tablet', 'large']);
 export const VALID_OVERRIDABLE_TOKEN_KEYS = new Set<OverridableTokenKey>(OVERRIDABLE_TOKEN_KEYS);
 

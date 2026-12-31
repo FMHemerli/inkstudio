@@ -1,5 +1,4 @@
 import {
-  BOTTOM_DOCK_COL_ID,
   DockPanelId,
   DockSide,
   WorkspaceLayout,
@@ -8,6 +7,8 @@ import {
   MovePanelTarget,
   findFloatingPanelLocation,
   findPanelLocation,
+  getHorizontalDock,
+  getHorizontalDockId,
   isFloatingPanelShown,
 } from './workspacePresets';
 
@@ -53,10 +54,10 @@ export function isDockPanelOnScreen(
   if (palettesHidden) return false;
   const loc = findPanelLocation(layout, panelId);
   if (!loc) return false;
-  if (loc.side === 'bottom') {
-    const bottom = layout.bottomDock;
-    const cell = bottom?.cells.find((c) => c.id === loc.cellId);
-    return Boolean(bottom && !bottom.collapsed && cell && cell.activePanelId === panelId);
+  if (loc.side === 'bottom' || loc.side === 'top') {
+    const zone = getHorizontalDock(layout, loc.side);
+    const cell = zone?.cells.find((c) => c.id === loc.cellId);
+    return Boolean(zone && !zone.collapsed && cell && cell.activePanelId === panelId);
   }
   const cols = loc.side === 'left' ? layout.leftDocks : layout.rightDocks;
   const col = cols.find((c) => c.id === loc.colId);
@@ -90,7 +91,7 @@ export function captureDockPanelSlot(
   const loc = findPanelLocation(layout, panelId);
   if (!loc) return null;
   let groupIndex = 0;
-  if (loc.side !== 'bottom') {
+  if (loc.side === 'left' || loc.side === 'right') {
     const cols = loc.side === 'left' ? layout.leftDocks : layout.rightDocks;
     const col = cols.find((c) => c.id === loc.colId);
     groupIndex = Math.max(0, col?.groups.findIndex((g) => g.id === loc.groupId) ?? 0);
@@ -113,11 +114,17 @@ export function resolveDockedRestoreTarget(
   layout: WorkspaceLayout,
   slot: Extract<DockPanelSlot, { kind: 'docked' }>
 ): MovePanelTarget | null {
-  if (slot.side === 'bottom') {
-    const cell = layout.bottomDock?.cells.find((c) => c.id === slot.cellId);
+  const { side } = slot;
+  if (side === 'bottom' || side === 'top') {
+    const cell = getHorizontalDock(layout, side)?.cells.find((c) => c.id === slot.cellId);
     return cell
-      ? { side: 'bottom', targetColId: BOTTOM_DOCK_COL_ID, targetGroupId: cell.id, targetCellId: cell.id }
-      : { side: 'bottom' };
+      ? {
+          side,
+          targetColId: getHorizontalDockId(side),
+          targetGroupId: cell.id,
+          targetCellId: cell.id,
+        }
+      : { side };
   }
   const cols = slot.side === 'left' ? layout.leftDocks : layout.rightDocks;
   const col = cols.find((c) => c.id === slot.colId);

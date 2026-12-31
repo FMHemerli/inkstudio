@@ -7,12 +7,24 @@ import {
   AppearanceConfig,
   INK_THEME_FORMAT_ID,
   INK_THEME_SCHEMA_VERSION,
+  isLayerThumbSize,
   sanitizeAppearanceConfig,
 } from '../types/appearance';
 import { parseThemePreset } from './themeEngine';
 import {
+  createDefaultToolStripConfig,
+  isQuickAccessTileSize,
+  isRecord,
+  sanitizeIconLook,
+  sanitizeItemLooks,
+  sanitizeToolStripConfig,
+} from './interfaceCustomization';
+import {
   ALL_DOCK_PANEL_IDS,
   BOTTOM_DOCK_COL_ID,
+  TOP_DOCK_COL_ID,
+  HorizontalDockSide,
+  WorkspaceInterfaceSetup,
   BOTTOM_DOCK_DEFAULT_HEIGHT,
   BOTTOM_DOCK_MAX_HEIGHT,
   BOTTOM_DOCK_MIN_HEIGHT,
@@ -967,12 +979,49 @@ function withOptionalBottomDock(
     rightDocks: DockColumn[];
     floatingPanels?: FloatingPanelState[];
   },
-  bottomDock?: DockBottomZone
+  bottomDock?: DockBottomZone,
+  topDock?: DockBottomZone
 ): WorkspaceLayout {
-  if (bottomDock && bottomDock.cells.length > 0) {
-    return { ...base, bottomDock };
-  }
-  return base;
+  return {
+    ...base,
+    ...(bottomDock && bottomDock.cells.length > 0 ? { bottomDock } : {}),
+    ...(topDock && topDock.cells.length > 0 ? { topDock } : {}),
+  };
+}
+
+/** The side of a top or bottom dock id, or null for a column. */
+export function getHorizontalDockSide(colId: string | undefined): HorizontalDockSide | null {
+  if (colId === BOTTOM_DOCK_COL_ID) return 'bottom';
+  return colId === TOP_DOCK_COL_ID ? 'top' : null;
+}
+
+export function getHorizontalDockId(
+  side: HorizontalDockSide
+): typeof BOTTOM_DOCK_COL_ID | typeof TOP_DOCK_COL_ID {
+  return side === 'top' ? TOP_DOCK_COL_ID : BOTTOM_DOCK_COL_ID;
+}
+
+export function getHorizontalDock(
+  layout: WorkspaceLayout,
+  side: HorizontalDockSide
+): DockBottomZone | undefined {
+  return side === 'top' ? layout.topDock : layout.bottomDock;
+}
+
+function withHorizontalDock(
+  layout: WorkspaceLayout,
+  side: HorizontalDockSide,
+  zone: DockBottomZone | undefined
+): WorkspaceLayout {
+  return withOptionalBottomDock(
+    {
+      leftDocks: layout.leftDocks,
+      rightDocks: layout.rightDocks,
+      floatingPanels: layout.floatingPanels ?? [],
+    },
+    side === 'bottom' ? zone : layout.bottomDock,
+    side === 'top' ? zone : layout.topDock
+  );
 }
 
 export function cloneLayout(layout: WorkspaceLayout): WorkspaceLayout {
@@ -992,7 +1041,8 @@ export function cloneLayout(layout: WorkspaceLayout): WorkspaceLayout {
         lastDock: fp.lastDock ? { ...fp.lastDock } : undefined,
       })),
     },
-    cloneBottomDock(layout.bottomDock)
+    cloneBottomDock(layout.bottomDock),
+    cloneBottomDock(layout.topDock)
   );
 }
 
@@ -1062,12 +1112,13 @@ export function mirrorWorkspaceLayout(layout: WorkspaceLayout): WorkspaceLayout 
                   ? 'right'
                   : fp.lastDock.side === 'right'
                     ? 'left'
-                    : 'bottom',
+                    : fp.lastDock.side,
             }
           : undefined,
       })),
     },
-    cloned.bottomDock
+    cloned.bottomDock,
+    cloned.topDock
   );
 }
 
@@ -1082,7 +1133,7 @@ export function listVisiblePanelIds(layout: WorkspaceLayout): Set<DockPanelId> {
       }
     }
   }
-  for (const cell of layout.bottomDock?.cells ?? []) {
+  for (const cell of [...(layout.topDock?.cells ?? []), ...(layout.bottomDock?.cells ?? [])]) {
     for (const pid of cell.panelIds) {
       out.add(pid);
     }
@@ -1122,12 +1173,12 @@ export function findPanelLocation(
       }
     }
   }
-  if (layout.bottomDock) {
-    for (const cell of layout.bottomDock.cells) {
+  for (const side of ['bottom', 'top'] as const) {
+    for (const cell of getHorizontalDock(layout, side)?.cells ?? []) {
       if (cell.panelIds.includes(panelId)) {
         return {
-          side: 'bottom',
-          colId: BOTTOM_DOCK_COL_ID,
+          side,
+          colId: getHorizontalDockId(side),
           groupId: cell.id,
           cellId: cell.id,
         };
@@ -1233,15 +1284,15 @@ export function removePanelFromLayout(
       }))
     );
 
-  const nextBottom = layout.bottomDock
-    ? pruneBottomDock({
-        ...layout.bottomDock,
-        cells: layout.bottomDock.cells.map((c) => ({
-          ...c,
-          panelIds: c.panelIds.filter((id) => id !== panelId),
-        })),
-      })
-    : undefined;
+  const stripZone = (zone?: DockBottomZone) =>
+    zone &&
+    pruneBottomDock({
+      ...zone,
+      cells: zone.cells.map((c) => ({
+        ...c,
+        panelIds: c.panelIds.filter((id) => id !== panelId),
+      })),
+    });
 
   const nextFloating = pruneEmptyFloatingPanels(
     (layout.floatingPanels ?? []).map((fp) => ({
@@ -1256,7 +1307,8 @@ export function removePanelFromLayout(
       rightDocks: stripCols(layout.rightDocks),
       floatingPanels: nextFloating,
     },
-    nextBottom
+    stripZone(layout.bottomDock),
+    stripZone(layout.topDock)
   );
 }
 
@@ -1286,8 +1338,9 @@ export interface MovePanelTarget {
 }
 
 function getSourceCellPanelCount(layout: WorkspaceLayout, loc: PanelLocation): number {
-  if (loc.side === 'bottom') {
-    const cell = layout.bottomDock?.cells.find((c) => c.id === (loc.cellId ?? loc.groupId));
+  if (loc.side === 'bottom' || loc.side === 'top') {
+    const zone = getHorizontalDock(layout, loc.side);
+    const cell = zone?.cells.find((c) => c.id === (loc.cellId ?? loc.groupId));
     return cell?.panelIds.length ?? 0;
   }
   const cols = loc.side === 'left' ? layout.leftDocks : layout.rightDocks;
@@ -1343,9 +1396,10 @@ export function movePanelInLayout(
   const next = cloneLayout(cleaned);
   const meta = DOCK_PANEL_META[panelId];
 
-  // 0. Bottom Dock target (`side === 'bottom'`)
-  if (target.side === 'bottom') {
-    const existingBottom = next.bottomDock ?? {
+  // 0. Top or bottom dock target
+  if (target.side === 'bottom' || target.side === 'top') {
+    const { side } = target;
+    const existingBottom = getHorizontalDock(next, side) ?? {
       height: BOTTOM_DOCK_DEFAULT_HEIGHT,
       collapsed: false,
       cells: [],
@@ -1361,12 +1415,11 @@ export function movePanelInLayout(
         }
         targetCell.activePanelId = panelId;
         targetCell.collapsed = false;
-        next.bottomDock = pruneBottomDock({
-          ...existingBottom,
-          collapsed: false,
-          cells,
-        });
-        return next;
+        return withHorizontalDock(
+          next,
+          side,
+          pruneBottomDock({ ...existingBottom, collapsed: false, cells })
+        );
       }
     }
 
@@ -1393,12 +1446,11 @@ export function movePanelInLayout(
       scaled.push(newCell);
     }
 
-    next.bottomDock = pruneBottomDock({
-      ...existingBottom,
-      collapsed: false,
-      cells: scaled,
-    });
-    return next;
+    return withHorizontalDock(
+      next,
+      side,
+      pruneBottomDock({ ...existingBottom, collapsed: false, cells: scaled })
+    );
   }
 
   const targetCols = target.side === 'left' ? next.leftDocks : next.rightDocks;
@@ -1548,25 +1600,19 @@ export function setGroupActivePanelInLayout(
   panelId: DockPanelId,
   cellId?: string
 ): WorkspaceLayout {
-  if (colId === BOTTOM_DOCK_COL_ID && layout.bottomDock) {
+  const zoneSide = getHorizontalDockSide(colId);
+  const zone = zoneSide && getHorizontalDock(layout, zoneSide);
+  if (zoneSide && zone) {
     const targetId = cellId ?? groupId;
-    const nextBottom: DockBottomZone = {
-      ...layout.bottomDock,
+    return withHorizontalDock(layout, zoneSide, {
+      ...zone,
       collapsed: false,
-      cells: layout.bottomDock.cells.map((c) =>
+      cells: zone.cells.map((c) =>
         c.id !== targetId || !c.panelIds.includes(panelId)
           ? c
           : { ...c, activePanelId: panelId, collapsed: false }
       ),
-    };
-    return withOptionalBottomDock(
-      {
-        leftDocks: layout.leftDocks,
-        rightDocks: layout.rightDocks,
-        floatingPanels: layout.floatingPanels ?? [],
-      },
-      nextBottom
-    );
+    });
   }
 
   const mapCols = (cols: DockColumn[]) =>
@@ -1603,7 +1649,8 @@ export function setGroupActivePanelInLayout(
       rightDocks: mapCols(layout.rightDocks),
       floatingPanels: layout.floatingPanels ?? [],
     },
-    layout.bottomDock
+    layout.bottomDock,
+    layout.topDock
   );
 }
 
@@ -1613,8 +1660,9 @@ export function toggleGroupCollapsedInLayout(
   groupId: string,
   forceValue?: boolean
 ): WorkspaceLayout {
-  if (colId === BOTTOM_DOCK_COL_ID && layout.bottomDock) {
-    return toggleBottomDockCollapsedInLayout(layout, forceValue);
+  const zoneSide = getHorizontalDockSide(colId);
+  if (zoneSide && getHorizontalDock(layout, zoneSide)) {
+    return toggleBottomDockCollapsedInLayout(layout, forceValue, zoneSide);
   }
 
   const mapCols = (cols: DockColumn[]) =>
@@ -1637,7 +1685,8 @@ export function toggleGroupCollapsedInLayout(
       rightDocks: mapCols(layout.rightDocks),
       floatingPanels: layout.floatingPanels ?? [],
     },
-    layout.bottomDock
+    layout.bottomDock,
+    layout.topDock
   );
 }
 
@@ -1659,11 +1708,15 @@ export function toggleColumnCollapsedInLayout(
       rightDocks: mapCols(layout.rightDocks),
       floatingPanels: layout.floatingPanels ?? [],
     },
-    layout.bottomDock
+    layout.bottomDock,
+    layout.topDock
   );
 }
 
-function isToolsOnlyColumn(col: DockColumn): boolean {
+/** Wide enough for large buttons with their names and shortcuts beside them */
+export const TOOLS_COLUMN_MAX_WIDTH = 260;
+
+export function isToolsOnlyColumn(col: DockColumn): boolean {
   const panels = col.groups.flatMap((g) => g.panelIds);
   return panels.length === 1 && panels[0] === 'tools';
 }
@@ -1672,7 +1725,7 @@ export function getColumnWidthBounds(col: DockColumn): { min: number; max: numbe
   const panels = col.groups.flatMap((g) => getGroupCells(g).flatMap((c) => c.panelIds));
   const maxCellsInRow = Math.max(1, ...col.groups.map((g) => getGroupCells(g).length));
 
-  if (isToolsOnlyColumn(col)) return { min: 44, max: 92 };
+  if (isToolsOnlyColumn(col)) return { min: 44, max: TOOLS_COLUMN_MAX_WIDTH };
   const minWidth = panels.every((pid) => pid === 'brush-size') ? MIN_BRUSH_SIZE_WIDTH : MIN_PANEL_WIDTH;
   const max = Math.max(380, ...panels.map((pid) => DOCK_PANEL_META[pid]?.maxWidth ?? 0));
   return {
@@ -1707,7 +1760,8 @@ export function resizeColumnInLayout(
       rightDocks,
       floatingPanels: layout.floatingPanels ?? [],
     },
-    layout.bottomDock
+    layout.bottomDock,
+    layout.topDock
   );
 }
 
@@ -1738,7 +1792,8 @@ export function resizeGroupSplitInLayout(
       rightDocks: mapCols(layout.rightDocks),
       floatingPanels: layout.floatingPanels ?? [],
     },
-    layout.bottomDock
+    layout.bottomDock,
+    layout.topDock
   );
 }
 
@@ -1758,20 +1813,15 @@ export function resizeCellSplitInLayout(
   const safeLeft = Math.max(0.1, nextLeftRatio);
   const safeRight = Math.max(0.1, nextRightRatio);
 
-  if (colId === BOTTOM_DOCK_COL_ID && layout.bottomDock) {
-    const nextCells = layout.bottomDock.cells.map((c) => {
+  const zoneSide = getHorizontalDockSide(colId);
+  const zone = zoneSide && getHorizontalDock(layout, zoneSide);
+  if (zoneSide && zone) {
+    const nextCells = zone.cells.map((c) => {
       if (c.id === leftCellId) return { ...c, widthRatio: safeLeft };
       if (c.id === rightCellId) return { ...c, widthRatio: safeRight };
       return c;
     });
-    return withOptionalBottomDock(
-      {
-        leftDocks: layout.leftDocks,
-        rightDocks: layout.rightDocks,
-        floatingPanels: layout.floatingPanels ?? [],
-      },
-      { ...layout.bottomDock, cells: nextCells }
-    );
+    return withHorizontalDock(layout, zoneSide, { ...zone, cells: nextCells });
   }
 
   const mapCols = (cols: DockColumn[]) =>
@@ -1799,45 +1849,36 @@ export function resizeCellSplitInLayout(
       rightDocks: mapCols(layout.rightDocks),
       floatingPanels: layout.floatingPanels ?? [],
     },
-    layout.bottomDock
+    layout.bottomDock,
+    layout.topDock
   );
 }
 
 export function resizeBottomDockInLayout(
   layout: WorkspaceLayout,
-  requestedHeight: number
+  requestedHeight: number,
+  side: HorizontalDockSide = 'bottom'
 ): WorkspaceLayout {
-  if (!layout.bottomDock || layout.bottomDock.cells.length === 0) return layout;
+  const zone = getHorizontalDock(layout, side);
+  if (!zone || zone.cells.length === 0) return layout;
   const clamped = Math.max(
     BOTTOM_DOCK_MIN_HEIGHT,
     Math.min(BOTTOM_DOCK_MAX_HEIGHT, Math.round(requestedHeight))
   );
-  if (clamped === layout.bottomDock.height) return layout;
-  return withOptionalBottomDock(
-    {
-      leftDocks: layout.leftDocks,
-      rightDocks: layout.rightDocks,
-      floatingPanels: layout.floatingPanels ?? [],
-    },
-    { ...layout.bottomDock, height: clamped }
-  );
+  if (clamped === zone.height) return layout;
+  return withHorizontalDock(layout, side, { ...zone, height: clamped });
 }
 
 export function toggleBottomDockCollapsedInLayout(
   layout: WorkspaceLayout,
-  forceValue?: boolean
+  forceValue?: boolean,
+  side: HorizontalDockSide = 'bottom'
 ): WorkspaceLayout {
-  if (!layout.bottomDock || layout.bottomDock.cells.length === 0) return layout;
-  const nextCollapsed = forceValue !== undefined ? forceValue : !layout.bottomDock.collapsed;
-  if (nextCollapsed === layout.bottomDock.collapsed) return layout;
-  return withOptionalBottomDock(
-    {
-      leftDocks: layout.leftDocks,
-      rightDocks: layout.rightDocks,
-      floatingPanels: layout.floatingPanels ?? [],
-    },
-    { ...layout.bottomDock, collapsed: nextCollapsed }
-  );
+  const zone = getHorizontalDock(layout, side);
+  if (!zone || zone.cells.length === 0) return layout;
+  const nextCollapsed = forceValue !== undefined ? forceValue : !zone.collapsed;
+  if (nextCollapsed === zone.collapsed) return layout;
+  return withHorizontalDock(layout, side, { ...zone, collapsed: nextCollapsed });
 }
 
 export interface DetachPanelOptions {
@@ -1970,13 +2011,17 @@ export function dockFloatingPanelInLayout(
   } else {
     const last = fp.lastDock;
     const fallbackSide = last?.side ?? DOCK_PANEL_META[preferredActive].defaultSide;
-    if (fallbackSide === 'bottom') {
-      const matchedBottomCell = last?.cellId
-        ? layout.bottomDock?.cells.find((c) => c.id === last.cellId)
+    if (fallbackSide === 'bottom' || fallbackSide === 'top') {
+      const matchedCell = last?.cellId
+        ? getHorizontalDock(layout, fallbackSide)?.cells.find((c) => c.id === last.cellId)
         : undefined;
-      resolvedTarget = matchedBottomCell
-        ? { side: 'bottom', targetColId: BOTTOM_DOCK_COL_ID, targetCellId: matchedBottomCell.id }
-        : { side: 'bottom' };
+      resolvedTarget = matchedCell
+        ? {
+            side: fallbackSide,
+            targetColId: getHorizontalDockId(fallbackSide),
+            targetCellId: matchedCell.id,
+          }
+        : { side: fallbackSide };
     } else {
       const sideCols = fallbackSide === 'left' ? layout.leftDocks : layout.rightDocks;
       const matchedCol = last?.colId ? sideCols.find((c) => c.id === last.colId) : undefined;
@@ -2073,7 +2118,8 @@ export function moveFloatingPanelInLayout(
       rightDocks: layout.rightDocks,
       floatingPanels: nextFloating,
     },
-    layout.bottomDock
+    layout.bottomDock,
+    layout.topDock
   );
 }
 
@@ -2110,7 +2156,8 @@ export function resizeFloatingPanelInLayout(
       rightDocks: layout.rightDocks,
       floatingPanels: existing.map((f) => (f.id === floatingId ? { ...f, ...clamped } : f)),
     },
-    layout.bottomDock
+    layout.bottomDock,
+    layout.topDock
   );
 }
 
@@ -2131,7 +2178,8 @@ export function toggleFloatingCollapsedInLayout(
           : f
       ),
     },
-    layout.bottomDock
+    layout.bottomDock,
+    layout.topDock
   );
 }
 
@@ -2157,7 +2205,8 @@ export function setFloatingShowInFocusModeInLayout(
         return rest;
       }),
     },
-    layout.bottomDock
+    layout.bottomDock,
+    layout.topDock
   );
 }
 
@@ -2191,7 +2240,8 @@ export function setFloatingActivePanelInLayout(
       rightDocks: layout.rightDocks,
       floatingPanels: nextFloating,
     },
-    layout.bottomDock
+    layout.bottomDock,
+    layout.topDock
   );
 }
 
@@ -2214,7 +2264,8 @@ export function bringFloatingPanelToFrontInLayout(
         existing.map((f) => (f.id === floatingId ? { ...f, zIndex: maxZ + 1 } : f))
       ),
     },
-    layout.bottomDock
+    layout.bottomDock,
+    layout.topDock
   );
 }
 
@@ -2230,7 +2281,8 @@ export function closeFloatingPanelInLayout(
       rightDocks: layout.rightDocks,
       floatingPanels: normalizeFloatingZIndices(existing.filter((f) => f.id !== floatingId)),
     },
-    layout.bottomDock
+    layout.bottomDock,
+    layout.topDock
   );
 }
 
@@ -2246,15 +2298,15 @@ export function togglePanelInLayout(
   }
   const meta = DOCK_PANEL_META[panelId];
   const targetSide: DockSide =
-    meta.defaultSide === 'bottom'
-      ? 'bottom'
+    meta.defaultSide === 'bottom' || meta.defaultSide === 'top'
+      ? meta.defaultSide
       : leftHandedMode
         ? meta.defaultSide === 'left'
           ? 'right'
           : 'left'
         : meta.defaultSide;
-  if (targetSide === 'bottom') {
-    return movePanelInLayout(layout, panelId, { side: 'bottom' });
+  if (targetSide === 'bottom' || targetSide === 'top') {
+    return movePanelInLayout(layout, panelId, { side: targetSide });
   }
   const targetCols = targetSide === 'left' ? layout.leftDocks : layout.rightDocks;
   const preferredCol = targetCols.find(
@@ -2472,7 +2524,7 @@ function sanitizeFloatingPanels(raw: unknown, seenPanels: Set<DockPanelId>): Flo
     let lastDock: FloatingPanelLastDock | undefined;
     if (rec.lastDock && typeof rec.lastDock === 'object') {
       const ld = rec.lastDock as Record<string, unknown>;
-      if (ld.side === 'left' || ld.side === 'right' || ld.side === 'bottom') {
+      if (ld.side === 'left' || ld.side === 'right' || ld.side === 'bottom' || ld.side === 'top') {
         lastDock = {
           side: ld.side,
           colId: typeof ld.colId === 'string' ? ld.colId : undefined,
@@ -2505,67 +2557,90 @@ export function sanitizeLayout(raw: unknown): WorkspaceLayout | null {
   const leftDocks = sanitizeColumns(rec.leftDocks, seen);
   const rightDocks = sanitizeColumns(rec.rightDocks, seen);
   const bottomDock = sanitizeBottomDock(rec.bottomDock ?? rec.bottomDocks, seen);
+  const topDock = sanitizeBottomDock(rec.topDock, seen);
   const floatingPanels = sanitizeFloatingPanels(rec.floatingPanels, seen);
   if (
     leftDocks.length === 0 &&
     rightDocks.length === 0 &&
     floatingPanels.length === 0 &&
-    !bottomDock
+    !bottomDock &&
+    !topDock
   ) {
     return null;
   }
-  return withOptionalBottomDock({ leftDocks, rightDocks, floatingPanels }, bottomDock);
+  return withOptionalBottomDock({ leftDocks, rightDocks, floatingPanels }, bottomDock, topDock);
 }
+
+const MAX_SETUP_BRUSH_SIZE = 5000;
 
 function sanitizeQuickAccessItems(raw: unknown): QuickAccessItem[] {
   if (!Array.isArray(raw)) return DEFAULT_QUICK_ACCESS_ITEMS.map((x) => ({ ...x }));
   const items: QuickAccessItem[] = [];
+  const push = (item: QuickAccessItem, r: Record<string, unknown>) =>
+    items.push({ ...item, ...sanitizeIconLook(r) });
   for (const item of raw) {
     if (!item || typeof item !== 'object') continue;
     const r = item as Record<string, unknown>;
     const id = typeof r.id === 'string' && r.id.trim() ? r.id : makeUid('qa');
     const label = typeof r.label === 'string' && r.label.trim() ? r.label.slice(0, 48) : 'Action';
     if (r.kind === 'command' && typeof r.commandId === 'string' && VALID_COMMAND_SET.has(r.commandId)) {
-      items.push({ id, kind: 'command', label, commandId: r.commandId as CommandActionId });
+      push({ id, kind: 'command', label, commandId: r.commandId as CommandActionId }, r);
     } else if (r.kind === 'tool' && typeof r.toolId === 'string') {
-      items.push({ id, kind: 'tool', label, toolId: r.toolId as QuickAccessItem['toolId'] });
+      push({ id, kind: 'tool', label, toolId: r.toolId as QuickAccessItem['toolId'] }, r);
     } else if (
       r.kind === 'color' &&
       typeof r.color === 'string' &&
       /^#[0-9a-fA-F]{3,6}$/.test(r.color)
     ) {
-      items.push({ id, kind: 'color', label, color: r.color });
+      push({ id, kind: 'color', label, color: r.color }, r);
     } else if (r.kind === 'brush' && typeof r.brushPresetId === 'string' && r.brushPresetId.trim()) {
-      items.push({
+      push({
         id,
         kind: 'brush',
         label,
         brushPresetId: migrateLegacyPresetId(r.brushPresetId.trim()),
-      });
+      }, r);
+    } else if (
+      r.kind === 'brush-setup' &&
+      typeof r.brushPresetId === 'string' &&
+      r.brushPresetId.trim() &&
+      typeof r.brushSize === 'number' &&
+      Number.isFinite(r.brushSize) &&
+      typeof r.brushOpacity === 'number' &&
+      Number.isFinite(r.brushOpacity)
+    ) {
+      push({
+        id,
+        kind: 'brush-setup',
+        label,
+        brushPresetId: migrateLegacyPresetId(r.brushPresetId.trim()),
+        brushSize: Math.max(0.1, Math.min(MAX_SETUP_BRUSH_SIZE, r.brushSize)),
+        brushOpacity: Math.max(0, Math.min(1, r.brushOpacity)),
+      }, r);
     } else if (
       r.kind === 'panel' &&
       typeof r.panelId === 'string' &&
       (VALID_PANEL_SET.has(r.panelId) ||
         (EXTRA_QUICK_ACCESS_PANEL_IDS as readonly string[]).includes(r.panelId))
     ) {
-      items.push({
+      push({
         id,
         kind: 'panel',
         label,
         panelId: r.panelId as QuickAccessPanelTargetId,
-      });
+      }, r);
     } else if (r.kind === 'menu' && typeof r.menuItemId === 'string' && r.menuItemId.trim()) {
       const menuCategory =
         typeof r.menuCategory === 'string' && r.menuCategory.trim()
           ? r.menuCategory.trim().slice(0, 32)
           : undefined;
-      items.push({
+      push({
         id,
         kind: 'menu',
         label,
         menuItemId: r.menuItemId.trim(),
         ...(menuCategory ? { menuCategory } : {}),
-      });
+      }, r);
     }
   }
   return items;
@@ -2762,6 +2837,43 @@ export function sanitizeFocusHudConfig(
   };
 }
 
+/**
+ * Reads the interface settings of a saved workspace or file. A setting that is not there stays
+ * out of the result, so an older workspace changes only what it knew about.
+ */
+export function sanitizeInterfaceSetup(raw: object): WorkspaceInterfaceSetup {
+  const r = raw as Record<string, unknown>;
+  const setup: WorkspaceInterfaceSetup = {};
+  if (isRecord(r.toolStrip)) setup.toolStrip = sanitizeToolStripConfig(r.toolStrip);
+  if (Array.isArray(r.commandBarIds)) setup.commandBarIds = sanitizeCommandBarIds(r.commandBarIds);
+  if (typeof r.commandBarLabels === 'boolean') setup.commandBarLabels = r.commandBarLabels;
+  if (isRecord(r.commandLooks)) {
+    setup.commandLooks = sanitizeItemLooks(r.commandLooks, VALID_COMMAND_SET);
+  }
+  if (Array.isArray(r.headerButtonIds)) {
+    setup.headerButtonIds = sanitizeHeaderButtonIds(r.headerButtonIds);
+  }
+  if (Array.isArray(r.quickAccessItems)) {
+    setup.quickAccessItems = sanitizeQuickAccessItems(r.quickAccessItems);
+  }
+  if (r.quickAccessViewMode === 'grid' || r.quickAccessViewMode === 'list') {
+    setup.quickAccessViewMode = r.quickAccessViewMode;
+  }
+  if (isQuickAccessTileSize(r.quickAccessTileSize)) {
+    setup.quickAccessTileSize = r.quickAccessTileSize;
+  }
+  if (isRecord(r.quickBrushPanel)) {
+    setup.quickBrushPanel = sanitizeQuickBrushPanelState(r.quickBrushPanel);
+  }
+  if (isRecord(r.focusHud)) setup.focusHud = sanitizeFocusHudConfig(r.focusHud);
+  if (r.layerActionBarPosition === 'top' || r.layerActionBarPosition === 'bottom') {
+    setup.layerActionBarPosition = r.layerActionBarPosition;
+  }
+  if (isLayerThumbSize(r.layerThumbSize)) setup.layerThumbSize = r.layerThumbSize;
+  if (isRecord(r.panelLooks)) setup.panelLooks = sanitizeItemLooks(r.panelLooks, VALID_PANEL_SET);
+  return setup;
+}
+
 export function sanitizeWorkspaceLocks(raw: unknown): WorkspaceLocks {
   if (!raw || typeof raw !== 'object') {
     return { ...DEFAULT_WORKSPACE_LOCKS };
@@ -2841,6 +2953,7 @@ export function sanitizeSavedWorkspaces(raw: unknown): SavedWorkspaceProfile[] {
       showCommandBar: typeof r.showCommandBar === 'boolean' ? r.showCommandBar : true,
       ...(r.statusBarModules ? { statusBarModules: sanitizeStatusBarModules(r.statusBarModules) } : {}),
       ...(r.workspaceLocks ? { workspaceLocks: sanitizeWorkspaceLocks(r.workspaceLocks) } : {}),
+      ...sanitizeInterfaceSetup(r),
       ...(appearance ? { appearance } : {}),
     });
   }
@@ -2849,7 +2962,7 @@ export function sanitizeSavedWorkspaces(raw: unknown): SavedWorkspaceProfile[] {
 
 const MAX_WORKSPACE_BUNDLE_BYTES = 256 * 1024;
 
-export interface SerializeWorkspaceBundleInput {
+export interface SerializeWorkspaceBundleInput extends WorkspaceInterfaceSetup {
   name: string;
   author?: string;
   createdAt?: string;
@@ -2898,6 +3011,7 @@ export function serializeWorkspaceBundle(input: SerializeWorkspaceBundleInput): 
     ...(input.workspaceLocks
       ? { workspaceLocks: sanitizeWorkspaceLocks(input.workspaceLocks) }
       : {}),
+    ...sanitizeInterfaceSetup(input),
     ...(input.appearance ? { appearance: sanitizeAppearanceConfig(input.appearance) } : {}),
   };
   return JSON.stringify(payload, null, 2);
@@ -3000,6 +3114,7 @@ export function parseWorkspaceBundle(rawJson: string): ParseWorkspaceBundleResul
     ...(root.workspaceLocks
       ? { workspaceLocks: sanitizeWorkspaceLocks(root.workspaceLocks) }
       : {}),
+    ...sanitizeInterfaceSetup(root),
     ...(appearance ? { appearance } : {}),
   };
 
@@ -3017,6 +3132,11 @@ export function createDefaultPersistedWorkspace(): PersistedWorkspaceState {
     leftHandedMode: false,
     quickAccessItems: DEFAULT_QUICK_ACCESS_ITEMS.map((x) => ({ ...x })),
     quickAccessViewMode: 'grid',
+    quickAccessTileSize: 'small',
+    toolStrip: createDefaultToolStripConfig(),
+    commandBarLabels: false,
+    commandLooks: {},
+    panelLooks: {},
     quickBrushPanel: createDefaultQuickBrushPanelState(),
     focusHud: createDefaultFocusHudConfig(),
     commandBarIds: [...DEFAULT_COMMAND_BAR_IDS],
@@ -3160,6 +3280,13 @@ export function loadWorkspaceState(): PersistedWorkspaceState {
       leftHandedMode,
       quickAccessItems,
       quickAccessViewMode,
+      quickAccessTileSize: isQuickAccessTileSize(parsed.quickAccessTileSize)
+        ? parsed.quickAccessTileSize
+        : 'small',
+      toolStrip: sanitizeToolStripConfig(parsed.toolStrip),
+      commandBarLabels: parsed.commandBarLabels === true,
+      commandLooks: sanitizeItemLooks(parsed.commandLooks, VALID_COMMAND_SET),
+      panelLooks: sanitizeItemLooks(parsed.panelLooks, VALID_PANEL_SET),
       quickBrushPanel,
       focusHud,
       commandBarIds,

@@ -316,7 +316,7 @@
   }
 
   [data-testid^='dock-column-'],
-  [data-testid='bottom-dock-zone'] {
+  [data-horizontal-dock] {
     border-color: var(--old-dark);
   }
 
@@ -552,7 +552,7 @@
   [data-testid='dock-workspace'],
   [data-testid^='dock-column-'],
   [data-testid^='dock-group-'],
-  [data-testid='bottom-dock-zone'] {
+  [data-horizontal-dock] {
     background: var(--ui-bg-panel);
   }
 

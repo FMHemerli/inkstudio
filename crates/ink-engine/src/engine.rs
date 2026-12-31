@@ -39,7 +39,7 @@ use crate::types::{
 use crossbeam_channel::{Receiver, Sender};
 use parking_lot::RwLock;
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
@@ -975,6 +975,21 @@ struct ActiveGpuStroke {
     before_epochs: HashMap<TileCoord, u64>,
 }
 
+/// Longest side of layer thumbnails when the app has not asked for larger ones.
+pub const DEFAULT_THUMBNAIL_DIM: u32 = 64;
+const MAX_THUMBNAIL_DIM: u32 = 512;
+static THUMBNAIL_DIM: AtomicU32 = AtomicU32::new(DEFAULT_THUMBNAIL_DIM);
+
+/// Longest side in pixels of the layer and mask thumbnails that are rendered from now on.
+pub fn thumbnail_dim() -> u32 {
+    THUMBNAIL_DIM.load(Ordering::Relaxed)
+}
+
+/// Sets [`thumbnail_dim`], for layer lists that show large previews.
+pub fn set_thumbnail_dim(dim: u32) {
+    THUMBNAIL_DIM.store(dim.clamp(DEFAULT_THUMBNAIL_DIM, MAX_THUMBNAIL_DIM), Ordering::Relaxed);
+}
+
 /// Lightweight metadata-only thumbnail job (ZERO `layer.grid.tiles` HashMap clone on pen-up!).
 struct ThumbnailJob {
     doc_id: String,
@@ -1037,14 +1052,15 @@ fn spawn_thumbnail_worker(
                         continue;
                     };
 
+                    let thumb_dim = thumbnail_dim();
                     let encoded = if job.is_mask {
                         crate::io::compositor_cpu::render_mask_thumbnail_rgba_from_tiles(
                             &tiles,
                             mask_default_value,
                             job.doc_w,
                             job.doc_h,
-                            64,
-                            64,
+                            thumb_dim,
+                            thumb_dim,
                             Some(scratch.as_ref()),
                         )
                         .and_then(|(tw, th, rgba)| {
@@ -1058,8 +1074,8 @@ fn spawn_thumbnail_worker(
                             tint,
                             job.doc_w,
                             job.doc_h,
-                            64,
-                            64,
+                            thumb_dim,
+                            thumb_dim,
                             Some(scratch.as_ref()),
                         )
                         .and_then(|(tw, th, rgba)| {

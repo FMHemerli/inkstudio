@@ -1,4 +1,4 @@
-import { BrushPresetId, CspBrush, ToolType } from '../types/editor';
+import { BrushPresetId, BrushSettings, CspBrush, ToolType } from '../types/editor';
 import {
   ALL_BUILTIN_BRUSHES,
   BUILTIN_BRUSH_SECTIONS,
@@ -123,7 +123,9 @@ export function resolveSubToolDisplayName(
  */
 export function activateSubToolPreset(
   presetId: BrushPresetId,
-  customBrushesInput?: readonly CspBrush[]
+  customBrushesInput?: readonly CspBrush[],
+  /** Size and opacity to use instead of the ones the brush had last */
+  setup?: Pick<BrushSettings, 'size' | 'opacity'>
 ): SubToolActivationResult | null {
   const norm = migrateLegacyPresetId(presetId);
   if (!norm) return null;
@@ -141,6 +143,7 @@ export function activateSubToolPreset(
     isEraserSubTool(targetId, groupState.groups, groupState.brushGroupOverrides, customBrushes)
   ) {
     toolStoreActions.selectEraserPreset(targetId);
+    if (setup) toolStoreActions.updateBrushSettings(setup);
     subToolGroupStoreActions.recordActiveBrush(targetId, customBrushes);
     return { presetId: targetId, name: displayName };
   }
@@ -169,6 +172,7 @@ export function activateSubToolPreset(
   toolStoreActions.updateBrushSettings({
     ...NEUTRAL_BRUSH_DEFAULTS,
     ...effective,
+    ...setup,
     preset: targetId,
   });
   subToolGroupStoreActions.recordActiveBrush(targetId, customBrushes);
@@ -179,6 +183,8 @@ export function activateSubToolPreset(
       // Only apply if user hasn't already switched away to another preset
       if (useToolStore.getState().activePresetId !== targetId) return;
       const saved = getSavedBrushSettings(targetId);
+      // The saved settings do not have the size and opacity of the setup yet
+      const { size, opacity } = useToolStore.getState().brushSettings;
       const mergedDual = mergeDualBrushConfigPreservingAssets(
         prepared.dualBrushConfig,
         saved?.dualBrushConfig
@@ -188,6 +194,7 @@ export function activateSubToolPreset(
         ...prepared,
         ...saved,
         ...(mergedDual !== undefined ? { dualBrushConfig: mergedDual } : {}),
+        ...(setup ? { size, opacity } : {}),
         preset: targetId,
       });
     });

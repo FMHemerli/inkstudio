@@ -1,5 +1,5 @@
 import { BrushPresetId, ToolType } from './editor';
-import type { AppearanceConfig } from './appearance';
+import type { AppearanceConfig, LayerThumbSize } from './appearance';
 
 export type DockPanelId =
   | 'tools'
@@ -22,9 +22,12 @@ export type DockPanelId =
   | 'auto-actions'
   | 'pages';
 
-export type DockSide = 'left' | 'right' | 'bottom';
+/** Docks that run along the canvas and lay their panels out side by side */
+export type HorizontalDockSide = 'top' | 'bottom';
+export type DockSide = 'left' | 'right' | HorizontalDockSide;
 
 export const BOTTOM_DOCK_COL_ID = 'dock-bottom' as const;
+export const TOP_DOCK_COL_ID = 'dock-top' as const;
 export const BOTTOM_DOCK_MIN_HEIGHT = 96;
 export const BOTTOM_DOCK_MAX_HEIGHT = 420;
 export const BOTTOM_DOCK_DEFAULT_HEIGHT = 184;
@@ -102,7 +105,57 @@ export const QUIET_HIDDEN_MODULES: StatusBarModuleId[] = [
   'pressureMeter',
 ];
 
-export interface SavedWorkspaceProfile {
+export type UiTint = 'red' | 'orange' | 'yellow' | 'green' | 'teal' | 'blue' | 'purple' | 'pink';
+
+/** What the user changed about one button or panel tab: its name, icon, and icon color */
+export interface ItemLook {
+  label?: string;
+  /** An id of the icon registry in `components/customize/iconRegistry` */
+  icon?: string;
+  tint?: UiTint;
+}
+
+export type ToolButtonSize = 'compact' | 'standard' | 'large' | 'huge';
+export type ToolLabelMode = 'off' | 'below' | 'beside';
+
+export interface ToolStripConfig {
+  /** Tools in the order the user gave them. A tool that is missing here keeps its default place. */
+  order: string[];
+  hidden: string[];
+  size: ToolButtonSize;
+  labels: ToolLabelMode;
+  /** Shows the shortcut next to the name */
+  showShortcuts: boolean;
+  /** Tools with a dividing line after them */
+  dividers: string[];
+  /** Shows the color swatches */
+  showColors: boolean;
+  looks: Record<string, ItemLook>;
+}
+
+export type QuickAccessTileSize = 'small' | 'medium' | 'large';
+
+/**
+ * Everything the user arranged besides the dock layout. Files and workspaces from before these
+ * settings do not have them, and opening one of those leaves the current settings alone.
+ */
+export interface WorkspaceInterfaceSetup {
+  toolStrip?: ToolStripConfig;
+  commandBarIds?: CommandActionId[];
+  commandBarLabels?: boolean;
+  commandLooks?: Record<string, ItemLook>;
+  headerButtonIds?: HeaderButtonId[];
+  quickAccessItems?: QuickAccessItem[];
+  quickAccessViewMode?: QuickAccessViewMode;
+  quickAccessTileSize?: QuickAccessTileSize;
+  quickBrushPanel?: QuickBrushPanelState;
+  focusHud?: FocusHudConfig;
+  layerActionBarPosition?: LayerActionBarPosition;
+  layerThumbSize?: LayerThumbSize;
+  panelLooks?: Partial<Record<DockPanelId, ItemLook>>;
+}
+
+export interface SavedWorkspaceProfile extends WorkspaceInterfaceSetup {
   id: string;
   name: string;
   createdAt: string;
@@ -124,7 +177,7 @@ export interface SavedWorkspaceProfile {
 export const INK_WORKSPACE_FORMAT_ID = 'ink-studio-workspace' as const;
 export const INK_WORKSPACE_SCHEMA_VERSION = 1 as const;
 
-export interface InkWorkspaceBundleFile {
+export interface InkWorkspaceBundleFile extends WorkspaceInterfaceSetup {
   format: typeof INK_WORKSPACE_FORMAT_ID;
   version: typeof INK_WORKSPACE_SCHEMA_VERSION;
   name: string;
@@ -212,6 +265,8 @@ export interface WorkspaceLayout {
   rightDocks: DockColumn[];
   /** Optional bottom dock zone beneath the canvas viewport (supports side-by-side split palettes) */
   bottomDock?: DockBottomZone;
+  /** Optional dock zone above the canvas viewport, built the same way as the bottom one */
+  topDock?: DockBottomZone;
   floatingPanels?: FloatingPanelState[];
 }
 
@@ -299,7 +354,14 @@ export const EXTRA_QUICK_ACCESS_PANEL_IDS: readonly Exclude<
   DockPanelId
 >[] = ['quick-brush', 'appearance-studio', 'brush-studio'] as const;
 
-export type QuickAccessItemKind = 'command' | 'tool' | 'color' | 'brush' | 'panel' | 'menu';
+export type QuickAccessItemKind =
+  | 'command'
+  | 'tool'
+  | 'color'
+  | 'brush'
+  | 'brush-setup'
+  | 'panel'
+  | 'menu';
 
 export interface QuickAccessItem {
   id: string;
@@ -312,6 +374,12 @@ export interface QuickAccessItem {
   panelId?: QuickAccessPanelTargetId;
   menuItemId?: string;
   menuCategory?: string;
+  /** Size and opacity that a `brush-setup` button puts on its brush */
+  brushSize?: number;
+  brushOpacity?: number;
+  /** Icon and icon color chosen by the user */
+  icon?: string;
+  tint?: UiTint;
 }
 
 export type QuickAccessViewMode = 'grid' | 'list';
@@ -353,6 +421,11 @@ export interface PersistedWorkspaceState {
   leftHandedMode?: boolean;
   quickAccessItems: QuickAccessItem[];
   quickAccessViewMode: QuickAccessViewMode;
+  quickAccessTileSize?: QuickAccessTileSize;
+  toolStrip?: ToolStripConfig;
+  commandBarLabels?: boolean;
+  commandLooks?: Record<string, ItemLook>;
+  panelLooks?: Partial<Record<DockPanelId, ItemLook>>;
   quickBrushPanel?: QuickBrushPanelState;
   focusHud?: FocusHudConfig;
   commandBarIds: CommandActionId[];

@@ -3407,6 +3407,15 @@ export function requestNativeThumbnails(docId: string, layerIds?: string[]): Pro
   });
 }
 
+/** Renders the thumbnails of a document again, and all later ones, with this longest side. */
+export function setNativeThumbnailSize(docId: string, maxDim: number): Promise<void> {
+  return invokeFireAndForget('native_engine_request_thumbnails', {
+    docId,
+    layerIds: null,
+    maxDim,
+  });
+}
+
 export async function captureNativeTimelapseFrame(params: {
   docId: string;
   sessionId: string;

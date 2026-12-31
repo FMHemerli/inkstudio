@@ -1,4 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { CustomizeMenu, MenuAnchor, MenuHeading, MenuToggle } from './customize/CustomizeMenu';
+import { HEADER_BUTTONS } from '../utils/workspacePresets';
 import {
   Minus,
   Plus,
@@ -32,7 +34,7 @@ import { WindowControls } from './WindowControls';
 import { CommandBar, WorkspaceCommandHandlers } from './CommandBar';
 import { isMacWkWebViewRuntime } from '../utils/interfaceScale';
 import { useI18n } from '../i18n';
-import { useWorkspaceStore } from '../stores';
+import { useWorkspaceStore, workspaceStoreActions } from '../stores';
 
 export {
   SYMMETRY_RULER_STORAGE_KEY,
@@ -132,12 +134,13 @@ export const Header: React.FC<HeaderProps> = React.memo(({
   isTransformActive = false,
   onTransformBlocked,
 }) => {
-  const { t } = useI18n();
+  const { t, td } = useI18n();
   const useNativeMacMenuBar = isMacWkWebViewRuntime();
   // The status bar has the zoom as well
   const isZoomHidden = useWorkspaceStore(
     (s) => s.quietPanels && s.showStatusBar && s.statusBarModules.rotationZoom && !s.palettesHidden
   );
+  const [buttonMenu, setButtonMenu] = useState<MenuAnchor | null>(null);
   const headerButtonIds = useWorkspaceStore((s) => s.headerButtonIds);
   // A button the user left off still shows while its mode is on, so it can be turned off.
   const showValueCheckBtn = Boolean(onToggleValueCheck) && headerButtonIds.includes('value-check');
@@ -313,6 +316,11 @@ export const Header: React.FC<HeaderProps> = React.memo(({
         style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
       >
         <div
+          data-testid="header-right-buttons"
+          onContextMenu={(e) => {
+            e.preventDefault();
+            setButtonMenu({ x: e.clientX, y: e.clientY });
+          }}
           className={`flex items-center gap-1.5 shrink-0 transition-opacity ${
             isTransformActive ? 'opacity-45 cursor-not-allowed' : ''
           }`}
@@ -577,6 +585,26 @@ export const Header: React.FC<HeaderProps> = React.memo(({
           </button>
         )}
         </div>
+
+        {buttonMenu && (
+          <CustomizeMenu
+            anchor={buttonMenu}
+            label={t('Right Side Buttons')}
+            testId="header-buttons-menu"
+            onClose={() => setButtonMenu(null)}
+          >
+            <MenuHeading>{t('Right Side Buttons')}</MenuHeading>
+            {HEADER_BUTTONS.map((entry) => (
+              <MenuToggle
+                key={entry.id}
+                label={td(entry.label)}
+                checked={headerButtonIds.includes(entry.id)}
+                testId={`header-menu-${entry.id}`}
+                onChange={() => workspaceStoreActions.toggleHeaderButton(entry.id)}
+              />
+            ))}
+          </CustomizeMenu>
+        )}
 
         <WindowControls themePreset={themePreset} />
       </div>
