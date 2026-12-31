@@ -187,6 +187,7 @@ const NON_REPEATABLE_COMMANDS = new Set<string>([
   'view.flipHorizontal',
   'view.flipVertical',
   'view.valueCheck',
+  'tool.quickShape',
   'view.navigatorValueMode',
   'view.togglePalettes',
   'view.toggleQuickBrushPanel',
@@ -758,6 +759,11 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
         'tool.lassoErase': () => {
           toolStoreActions.selectTool('fill');
           toolStoreActions.updateFillSettings({ method: 'lasso-erase' });
+        },
+        'tool.quickShape': () => {
+          const isEnabled = !useUiStore.getState().appSettings.quickShapeEnabled;
+          uiStoreActions.setQuickShapeEnabled(isEnabled);
+          propsRef.current.showToast(isEnabled ? t('QuickShape: ON') : t('QuickShape: OFF'));
         },
         'tool.3d': () => {
           if (propsRef.current.hasOpenDocument) {

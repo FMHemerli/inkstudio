@@ -448,6 +448,12 @@ input[type="checkbox"] {
   background-position: 0 0, 0 3px, 3px -3px, -3px 0;
 }
 
+/* White like paper, so dark lines stay visible in dark themes */
+.ui-layer-thumb-checker.is-light {
+  --ui-bg-input: #ffffff;
+  --ui-border-subtle: #d4d4d4;
+}
+
 /* Ultra-subtle drafting dot-grid for Welcome Atelier Hub (adapts to every theme) */
 .ui-drafting-grid {
   background-image: radial-gradient(var(--ui-border-subtle) 1px, transparent 1px);

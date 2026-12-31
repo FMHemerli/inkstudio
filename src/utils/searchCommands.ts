@@ -460,6 +460,12 @@ export function buildSearchCommandCatalog(params: BuildSearchCatalogParams): Sea
       keywords: ['eraser', 'freehand', 'enclose'],
     },
     {
+      id: 'tool.quickShape',
+      category: t('Tool'),
+      englishCategory: 'Tool',
+      keywords: ['smart shape', 'snap', 'straight', 'line', 'circle', 'rectangle'],
+    },
+    {
       id: 'tool.prevTool',
       category: t('Tool'),
       englishCategory: 'Tool',

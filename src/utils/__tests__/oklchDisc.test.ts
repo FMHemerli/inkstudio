@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   discColorToHex,
   hexToDiscColor,
+  hexToStableOklch,
   locateOnDisc,
   maxSrgbChroma,
+  oklchToHexInSrgb,
   paintDiscPixels,
   sampleDisc,
 } from '../oklchDisc';
@@ -78,5 +80,24 @@ describe('OKLCH disc', () => {
         );
       }
     }
+  });
+});
+
+describe('OKLCH sliders', () => {
+  const black = { l: 0, c: 0, h: 0 };
+
+  it('give back every color they are set from', () => {
+    for (const hex of ['#ff0000', '#00ff00', '#0000ff', '#ffff00', '#123456', '#c08a5e', '#ffffff', '#000000']) {
+      const back = channels(oklchToHexInSrgb(hexToStableOklch(hex, black)));
+      channels(hex).forEach((value, i) => expect(Math.abs(back[i] - value)).toBeLessThanOrEqual(1));
+    }
+  });
+
+  it('keep the hue of grays and lower a chroma that sRGB cannot show', () => {
+    expect(hexToStableOklch('#808080', { l: 0.5, c: 0.1, h: 210 })).toMatchObject({ c: 0, h: 210 });
+    const tooStrong = { l: 0.6, c: 0.33, h: 200 };
+    const kept = hexToStableOklch(oklchToHexInSrgb(tooStrong), tooStrong);
+    expect(kept).toMatchObject({ l: 0.6, h: 200 });
+    expect(kept.c).toBeCloseTo(maxSrgbChroma(0.6, 200));
   });
 });

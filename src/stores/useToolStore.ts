@@ -120,6 +120,10 @@ export interface ToolStoreState {
   lineToolSettings: LineToolSettings;
   /** What the eraser takes from the lines of vector layers. */
   vectorEraserMode: VectorEraserMode;
+  /** Lasso Fill and Lasso Erase show their result while the outline is drawn */
+  lassoLivePreview: boolean;
+  /** A click with the Move tool selects the layer under the pointer */
+  moveClickSelectsLayer: boolean;
   activeGradientMesh: GradientMeshState | null;
   isPickingCloneSource: boolean;
   cloneSourceAnchor: Point2D | null;
@@ -389,6 +393,9 @@ function loadInitialVectorEraserMode(): VectorEraserMode {
   return saved === 'portion' || saved === 'touch' ? saved : 'intersection';
 }
 
+const LASSO_LIVE_PREVIEW_KEY = 'ink_studio_lasso_live_preview';
+const MOVE_CLICK_SELECTS_LAYER_KEY = 'ink_studio_move_click_selects_layer';
+
 const createInitialToolState = (): ToolStoreState => {
   const { presetId, brushSettings } = createInitialBrushSettings();
   const decorationPresetId = getActiveDecorationPresetId();
@@ -452,6 +459,8 @@ const createInitialToolState = (): ToolStoreState => {
     penSettings: loadInitialPenSettings(),
     lineToolSettings: loadInitialLineToolSettings(),
     vectorEraserMode: loadInitialVectorEraserMode(),
+    lassoLivePreview: safeLocalStorageGetItem(LASSO_LIVE_PREVIEW_KEY) !== 'false',
+    moveClickSelectsLayer: safeLocalStorageGetItem(MOVE_CLICK_SELECTS_LAYER_KEY) !== 'false',
     activeGradientMesh: null,
     isPickingCloneSource: false,
     cloneSourceAnchor: null,
@@ -1488,6 +1497,16 @@ export const toolStoreActions = {
   setVectorEraserMode(mode: VectorEraserMode): void {
     safeLocalStorageSetItem('ink_studio_vector_eraser_mode', mode, 'vector eraser mode');
     useToolStore.setState({ vectorEraserMode: mode });
+  },
+
+  setLassoLivePreview(lassoLivePreview: boolean): void {
+    safeLocalStorageSetItem(LASSO_LIVE_PREVIEW_KEY, String(lassoLivePreview), 'lasso preview');
+    useToolStore.setState({ lassoLivePreview });
+  },
+
+  setMoveClickSelectsLayer(moveClickSelectsLayer: boolean): void {
+    safeLocalStorageSetItem(MOVE_CLICK_SELECTS_LAYER_KEY, String(moveClickSelectsLayer), 'move tool click');
+    useToolStore.setState({ moveClickSelectsLayer });
   },
 
   updatePenSettings(patch: Partial<PenToolSettings>): void {

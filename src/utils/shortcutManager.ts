@@ -271,6 +271,13 @@ export const DEFAULT_COMMANDS: readonly CommandDefinition[] = [
     defaultShortcut: '',
   },
   {
+    id: 'tool.quickShape',
+    label: 'QuickShape',
+    description: 'Turn QuickShape on or off: hold the pen still at the end of a stroke to get a clean shape',
+    category: 'Tools',
+    defaultShortcut: '',
+  },
+  {
     id: 'tool.gradient',
     label: 'Gradient Tool',
     description: 'Draw linear, radial, and interactive mesh gradients',

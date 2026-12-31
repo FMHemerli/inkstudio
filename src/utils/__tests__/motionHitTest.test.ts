@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AnimationTimeline, LayerItem } from '../../types/editor';
 import { createDefaultAnimationTimeline } from '../animationEngine';
 import { applyMotionPose, createLayerMotion, setMotionKey, undoMotionPose } from '../layerMotion';
-import { findMotionAt } from '../motionHitTest';
+import { findLayerAt, findMotionAt } from '../motionHitTest';
 import type { NativeLayerPoint } from '../nativeEngineBridge';
 
 const getPainted = vi.hoisted(() => vi.fn());
@@ -83,6 +83,22 @@ describe('clicking a moving part', () => {
   it('finds clipped paint only where it can be seen', async () => {
     expect(await click('pupil')).toBeNull();
     expect(await click('pupil', 'eye')).toBe('pupil');
+  });
+
+  it('finds the topmost layer without an animation, but not what a folder mask hides', async () => {
+    const masked = layers.map((l) => (l.id === 'arm' ? { ...l, hasMask: true } : l));
+    const pick = (list: LayerItem[], ...painted: string[]) => {
+      getPainted.mockImplementation(async (points: NativeLayerPoint[]) =>
+        points.map((p) => p.layerId).filter((id) => painted.includes(id))
+      );
+      return findLayerAt(null, list, 'doc', at, 4, (l) => l.visible);
+    };
+    expect(await pick(layers, 'sleeve', 'eye')).toBe('sleeve');
+    expect(await pick(masked, 'sleeve', 'eye')).toBe('eye');
+    expect(await pick(masked, 'arm', 'sleeve', 'eye')).toBe('sleeve');
+    expect(await pick(layers)).toBeNull();
+    const hidden = layers.map((l) => (l.id === 'arm' ? { ...l, visible: false } : l));
+    expect(await pick(hidden, 'sleeve', 'eye')).toBe('eye');
   });
 
   it('reverses a pose', () => {

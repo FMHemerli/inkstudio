@@ -11,7 +11,7 @@ vi.mock('react', async (importOriginal) => {
   return { ...actual, ...overrides, default: { ...actual, ...overrides } };
 });
 
-const engine = vi.hoisted(() => ({ calls: [] as unknown[][], isEmpty: false }));
+const engine = vi.hoisted(() => ({ calls: [] as unknown[][], isEmpty: false, painted: [] as string[] }));
 const drawnText = vi.hoisted(() => ({ bounds: null as unknown }));
 
 vi.mock('../nativeEngineBridge', async (importOriginal) => {
@@ -39,6 +39,8 @@ vi.mock('../nativeEngineBridge', async (importOriginal) => {
       floating: { layerId: 'ink', ...bounds },
     })),
     nativeSelectionMoveFloating: log('float'),
+    getPaintedNativeLayers: async (points: { layerId: string; radius: number }[]) =>
+      points.filter((p) => p.radius === 6 && engine.painted.includes(p.layerId)).map((p) => p.layerId),
   };
 });
 
@@ -54,7 +56,7 @@ vi.mock('../vectorLayerRenderer', async (importOriginal) => ({
 
 import { computeMoveOffset, useMoveTool } from '../../hooks/drawing/useMoveTool';
 import { startLayerMoveDrag, whenLayerMoveIsDone } from '../layerMoveDrag';
-import { documentStoreActions } from '../../stores';
+import { documentStoreActions, toolStoreActions, useDocumentStore } from '../../stores';
 
 const layer = (over: Partial<LayerItem> = {}) =>
   ({ id: 'ink', name: 'ink', type: 'raster', visible: true, locked: false, parentId: null, ...over }) as LayerItem;
@@ -66,9 +68,10 @@ function setup(
 ) {
   const upsertTextLayer = vi.fn();
   const showToast = vi.fn();
+  const setActiveLayerId = vi.fn();
   const tool = useMoveTool({
     dimensions: { width: 512, height: 512, dpi: 72 },
-    layers: [active],
+    layers: [layer({ id: 'layer-bg' }), layer({ id: 'other' }), active],
     activeLayer: active,
     activeLayerId: active.id,
     selectedLayerIds: [active.id],
@@ -78,6 +81,9 @@ function setup(
     updateLayerThumbnail: vi.fn(),
     upsertTextLayer,
     showToast,
+    isLayerEffectivelyVisible: () => true,
+    setActiveLayerId,
+    zoomRef: { current: 0.5 },
   });
   const at = (x: number, y: number, shiftKey = false) =>
     ({ clientX: x, clientY: y, shiftKey, preventDefault: () => {} }) as never;
@@ -87,7 +93,7 @@ function setup(
     tool.handleMovePointerUp();
     await whenLayerMoveIsDone();
   };
-  return { drag, upsertTextLayer, showToast };
+  return { drag, upsertTextLayer, showToast, setActiveLayerId };
 }
 
 const names = () => engine.calls.map((c) => c[0]);
@@ -96,6 +102,8 @@ describe('Move tool', () => {
   beforeEach(() => {
     engine.calls = [];
     engine.isEmpty = false;
+    engine.painted = [];
+    toolStoreActions.setMoveClickSelectsLayer(true);
     drawnText.bounds = null;
     documentStoreActions.setActiveEditTarget('layer');
   });
@@ -114,6 +122,30 @@ describe('Move tool', () => {
 
   it('does nothing on a click', async () => {
     await setup(layer()).drag(1, 1);
+    expect(engine.calls).toEqual([]);
+  });
+
+  it('selects the layer under a click, also when the active one is locked', async () => {
+    const click = async (active = layer(), selection: CanvasSelection | null = null) => {
+      const tool = setup(active, selection);
+      await tool.drag(1, 1);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(tool.showToast).not.toHaveBeenCalled();
+      return tool.setActiveLayerId.mock.calls.flat();
+    };
+    engine.painted = ['layer-bg', 'other'];
+    documentStoreActions.setActiveEditTarget('mask');
+    expect(await click()).toEqual(['other']);
+    expect(useDocumentStore.getState().activeEditTarget).toBe('layer');
+    expect(await click(layer({ locked: true }))).toEqual(['other']);
+
+    const floating = { type: 'rect', bounds: {}, floating: { layerId: 'ink', x: 0, y: 0 } };
+    expect(await click(layer(), floating as never)).toEqual([]);
+    engine.painted = ['layer-bg'];
+    expect(await click()).toEqual([]);
+    engine.painted = ['other'];
+    toolStoreActions.setMoveClickSelectsLayer(false);
+    expect(await click()).toEqual([]);
     expect(engine.calls).toEqual([]);
   });
 

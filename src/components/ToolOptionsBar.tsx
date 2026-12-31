@@ -753,6 +753,7 @@ const FillOptionsSegment: React.FC<{ tool: ToolType }> = React.memo(({ tool }) =
   const { t, tc } = useI18n();
   const fillSettings = useToolStore((s) => s.fillSettings);
   const isTransparentColor = useToolStore((s) => s.isTransparentColor);
+  const lassoLivePreview = useToolStore((s) => s.lassoLivePreview);
   const isEasyFill = tool === 'easy-fill';
   const method = isEasyFill ? null : (fillSettings.method ?? 'refer-all');
   const isSmart = isEasyFill || method === 'enclose-and-fill' || method === 'paint-unfilled';
@@ -886,6 +887,15 @@ const FillOptionsSegment: React.FC<{ tool: ToolType }> = React.memo(({ tool }) =
           toolStoreActions.updateFillSettings({ antiAlias: !(fillSettings.antiAlias ?? true) })
         }
       />
+
+      {(method === 'lasso' || method === 'lasso-erase') && (
+        <ToggleChip
+          active={lassoLivePreview}
+          label={t('Live Preview')}
+          title={t('Show the result while you draw the outline')}
+          onClick={() => toolStoreActions.setLassoLivePreview(!lassoLivePreview)}
+        />
+      )}
 
       {(isEasyFill || method === 'lasso' || method === 'enclose-and-fill') && (
         <ToggleChip
@@ -1176,6 +1186,7 @@ GradientOptionsSegment.displayName = 'GradientOptionsSegment';
 const MoveOptionsSegment: React.FC<{ onTransformSelection?: () => void }> = React.memo(
   ({ onTransformSelection }) => {
     const { t } = useI18n();
+    const clickSelectsLayer = useToolStore((s) => s.moveClickSelectsLayer);
     return (
       <>
         <ToolLabelBadge icon={<Move className="w-3 h-3" />} label={t('Move')} />
@@ -1184,6 +1195,12 @@ const MoveOptionsSegment: React.FC<{ onTransformSelection?: () => void }> = Reac
           label={t('Free Transform')}
           title={t('Start Free Transform (Ctrl+T)')}
           onClick={onTransformSelection ? () => onTransformSelection() : undefined}
+        />
+        <ToggleChip
+          active={clickSelectsLayer}
+          label={t('Click Selects Layer')}
+          title={t('Click a drawing on the canvas to select its layer')}
+          onClick={() => toolStoreActions.setMoveClickSelectsLayer(!clickSelectsLayer)}
         />
         <span className="text-[10px] text-ui-muted pl-1">
           {t('Drag to move the layer, or only the selected pixels · Shift: straight line · Esc: put back')}

@@ -868,6 +868,8 @@ export const JA_WORKSPACE: TranslationDictionary = {
   'XL': '特大',
   'Add Current Brush, Size, and Opacity': '現在のブラシ、サイズ、不透明度を追加',
   'Add Buttons...': 'ボタンを追加...',
+  'Layer Thumbnail Background': 'レイヤーサムネイルの背景',
+  'Theme Colors': 'テーマの色',
   'Layer Thumbnail Size': 'レイヤーサムネイルのサイズ',
   '3D Object': '3Dオブジェクト',
   'Add Tools': 'ツールを追加',

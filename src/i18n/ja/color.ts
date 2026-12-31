@@ -36,6 +36,7 @@ export const JA_COLOR: TranslationDictionary = {
   'Swap Primary & Secondary Colors (X)': '描画色と背景色を入れ替え (X)',
   'RGB Color Model': 'RGB カラーモデル',
   'HSV Color Model': 'HSV カラーモデル',
+  'OKLCH Color Model': 'OKLCH カラーモデル',
   'CMYK Color Model': 'CMYK カラーモデル',
   'Increment (+1)': '増やす (+1)',
   'Decrement (-1)': '減らす (-1)',

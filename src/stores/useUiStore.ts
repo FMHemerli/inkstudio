@@ -500,6 +500,10 @@ export const uiStoreActions = {
     }
   },
 
+  setQuickShapeEnabled(quickShapeEnabled: boolean): void {
+    uiStoreActions.updateAppSettings({ ...useUiStore.getState().appSettings, quickShapeEnabled });
+  },
+
   updateAppearance(
     patch: Partial<AppearanceConfig>,
     options: { persist?: boolean } = {}

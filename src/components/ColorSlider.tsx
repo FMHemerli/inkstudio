@@ -17,6 +17,7 @@ import {
   cmykToHex,
   isValidHex,
 } from '../utils/colorUtils';
+import { MAX_SRGB_CHROMA, hexToStableOklch, oklchToHexInSrgb } from '../utils/oklchDisc';
 import { safeLocalStorageGetItem, safeLocalStorageSetItem } from '../utils/safeStorage';
 import { acquireWorkspaceInteractionLock } from '../utils/workspacePointerGuard';
 import { toolStoreActions, useToolStore } from '../stores';
@@ -42,7 +43,13 @@ export interface ColorSliderProps {
   compact?: boolean;
 }
 
-type SliderMode = 'rgb' | 'hsv' | 'cmyk';
+type SliderMode = 'rgb' | 'hsv' | 'cmyk' | 'oklch';
+
+/** A track of OKLCH colors. They don't mix evenly in sRGB, so it needs many stops. */
+function oklchGradient(toColor: (at: number) => { l: number; c: number; h: number }): string {
+  const stops = Array.from({ length: 25 }, (_, i) => oklchToHexInSrgb(toColor(i / 24)));
+  return `linear-gradient(to right, ${stops.join(', ')})`;
+}
 
 interface ChannelDef {
   id: string;
@@ -52,6 +59,8 @@ interface ChannelDef {
   max: number;
   percent: number;
   gradient: string;
+  /** Smallest step, 1 if missing */
+  step?: number;
 }
 
 export const ColorSlider: React.FC<ColorSliderProps> = ({
@@ -87,10 +96,10 @@ export const ColorSlider: React.FC<ColorSliderProps> = ({
     }
   };
 
-  // Color slider mode: 'rgb' | 'hsv' | 'cmyk' (persisted across sessions)
+  // Color slider mode (persisted across sessions)
   const [mode, setModeState] = useState<SliderMode>(() => {
     const saved = safeLocalStorageGetItem('ink_color_slider_mode');
-    if (saved === 'rgb' || saved === 'hsv' || saved === 'cmyk') return saved;
+    if (saved === 'rgb' || saved === 'hsv' || saved === 'cmyk' || saved === 'oklch') return saved;
     return 'rgb';
   });
   const setMode = useCallback((next: SliderMode) => {
@@ -112,6 +121,10 @@ export const ColorSlider: React.FC<ColorSliderProps> = ({
   const [rgbValues, setRgbValues] = useState(() => hexToRgb(activeColor));
   const [hsvValues, setHsvValues] = useState(() => hexToHsv(activeColor));
   const [cmykValues, setCmykValues] = useState(() => hexToCmyk(activeColor));
+  const [oklchValues, setOklchValues] = useState(() =>
+    hexToStableOklch(activeColor, { l: 0, c: 0, h: 0 })
+  );
+  const latestOklchRef = useRef(oklchValues);
   const latestRgbRef = useRef(rgbValues);
   const latestHsvRef = useRef(hsvValues);
   const latestCmykRef = useRef(cmykValues);
@@ -152,6 +165,11 @@ export const ColorSlider: React.FC<ColorSliderProps> = ({
         ? 'space-y-2'
         : 'space-y-1';
 
+  const syncOklch = (hex: string) => {
+    latestOklchRef.current = hexToStableOklch(hex, latestOklchRef.current);
+    setOklchValues(latestOklchRef.current);
+  };
+
   // Sync color representation when external activeColor changes (if not dragging)
   useEffect(() => {
     if (draggingChannelRef.current) return;
@@ -165,6 +183,7 @@ export const ColorSlider: React.FC<ColorSliderProps> = ({
     setRgbValues(rgb);
     setHsvValues(hsv);
     setCmykValues(cmyk);
+    syncOklch(cleanHex);
     setHexDraft(cleanHex.replace('#', '').toUpperCase());
   }, [activeColor]);
 
@@ -196,6 +215,7 @@ export const ColorSlider: React.FC<ColorSliderProps> = ({
       setRgbValues(nextRgb);
       setHsvValues(nextHsv);
       setCmykValues(nextCmyk);
+      syncOklch(nextHex);
       const emittedHex = commitHexColor(nextHex, commit);
       setHexDraft(emittedHex.replace('#', '').toUpperCase());
     } else if (mode === 'hsv') {
@@ -221,6 +241,7 @@ export const ColorSlider: React.FC<ColorSliderProps> = ({
       setHsvValues(nextHsv);
       setRgbValues(nextRgb);
       setCmykValues(nextCmyk);
+      syncOklch(nextHex);
       const emittedHex = commitHexColor(nextHex, commit);
       setHexDraft(emittedHex.replace('#', '').toUpperCase());
     } else if (mode === 'cmyk') {
@@ -236,8 +257,35 @@ export const ColorSlider: React.FC<ColorSliderProps> = ({
       setCmykValues(nextCmyk);
       setRgbValues(nextRgb);
       setHsvValues(nextHsv);
+      syncOklch(nextHex);
       const emittedHex = commitHexColor(nextHex, commit);
       setHexDraft(emittedHex.replace('#', '').toUpperCase());
+    } else {
+      const next = { ...latestOklchRef.current };
+      let storedVal = newValue;
+      if (channelId === 'l') {
+        storedVal = Math.max(0, Math.min(100, Math.round(newValue)));
+        next.l = storedVal / 100;
+      } else if (channelId === 'c') {
+        storedVal = Math.max(0, Math.min(MAX_SRGB_CHROMA, Math.round(newValue * 1000) / 1000));
+        next.c = storedVal;
+      } else {
+        storedVal = Math.max(0, Math.min(359, Math.round(newValue)));
+        next.h = storedVal;
+      }
+      const nextHex = oklchToHexInSrgb(next);
+      latestDraggedValueRef.current = { channelId, value: storedVal };
+      latestRgbRef.current = hexToRgb(nextHex);
+      latestHsvRef.current = hexToHsv(nextHex);
+      latestCmykRef.current = hexToCmyk(nextHex);
+      // While dragging, the chroma comes back when the other sliders make room for it again
+      latestOklchRef.current = commit ? hexToStableOklch(nextHex, next) : next;
+      setRgbValues(latestRgbRef.current);
+      setHsvValues(latestHsvRef.current);
+      setCmykValues(latestCmykRef.current);
+      setOklchValues(latestOklchRef.current);
+      commitHexColor(nextHex, commit);
+      setHexDraft(nextHex.replace('#', '').toUpperCase());
     }
   };
 
@@ -308,6 +356,38 @@ export const ColorSlider: React.FC<ColorSliderProps> = ({
           gradient: `linear-gradient(to right, #000000, ${hsvToHex(h, s, 1)})`,
         },
       ];
+    } else if (mode === 'oklch') {
+      const { l, c, h } = oklchValues;
+      return [
+        {
+          id: 'l',
+          label: 'L',
+          value: Math.round(l * 100),
+          min: 0,
+          max: 100,
+          percent: l * 100,
+          gradient: oklchGradient((at) => ({ l: at, c, h })),
+        },
+        {
+          id: 'c',
+          label: 'C',
+          value: Math.round(c * 1000) / 1000,
+          min: 0,
+          max: MAX_SRGB_CHROMA,
+          percent: (c / MAX_SRGB_CHROMA) * 100,
+          gradient: oklchGradient((at) => ({ l, c: at * MAX_SRGB_CHROMA, h })),
+          step: 0.01,
+        },
+        {
+          id: 'h',
+          label: 'H',
+          value: Math.min(359, Math.round(h)),
+          min: 0,
+          max: 359,
+          percent: (Math.min(359, h) / 359) * 100,
+          gradient: oklchGradient((at) => ({ l, c, h: at * 359 })),
+        },
+      ];
     } else {
       const { c, m, y, k } = cmykValues;
       return [
@@ -349,7 +429,14 @@ export const ColorSlider: React.FC<ColorSliderProps> = ({
         },
       ];
     }
-  }, [mode, rgbValues, hsvValues, cmykValues]);
+  }, [mode, rgbValues, hsvValues, cmykValues, oklchValues]);
+
+  const colorModels: { id: SliderMode; title: string }[] = [
+    { id: 'rgb', title: t('RGB Color Model') },
+    { id: 'hsv', title: t('HSV Color Model') },
+    { id: 'cmyk', title: t('CMYK Color Model') },
+    { id: 'oklch', title: t('OKLCH Color Model') },
+  ];
 
   // Pointer dragging on slider tracks
   const trackRefs = useRef<{ [key: string]: HTMLDivElement | null }>({});
@@ -444,7 +531,7 @@ export const ColorSlider: React.FC<ColorSliderProps> = ({
   const handleStep = (channelId: string, delta: number) => {
     const ch = channels.find((c) => c.id === channelId);
     if (!ch) return;
-    const nextVal = Math.max(ch.min, Math.min(ch.max, ch.value + delta));
+    const nextVal = Math.max(ch.min, Math.min(ch.max, ch.value + delta * (ch.step ?? 1)));
     handleChannelChange(channelId, nextVal, true);
   };
 
@@ -529,54 +616,26 @@ export const ColorSlider: React.FC<ColorSliderProps> = ({
         {/* Color models beside the sliders. In a narrow panel they lie above, and each track has a row of its own */}
         <div className="flex @max-[9rem]:flex-col items-stretch">
           {/* Vertical Color Model Selector */}
-          <div className="flex flex-col @max-[9rem]:flex-row w-[22px] @max-[9rem]:w-full shrink-0 border border-ui-default border-r-0 @max-[9rem]:border-r @max-[9rem]:border-b-0 rounded-l-ui-sm @max-[9rem]:rounded-none bg-ui-input overflow-hidden">
-            {/* RGB Mode */}
-            <button
-              type="button"
-              onClick={() => setMode('rgb')}
-              title={t('RGB Color Model')}
-              className={`flex-1 py-1 flex items-center justify-center cursor-pointer transition-colors relative ${
-                mode === 'rgb'
-                  ? 'bg-ui-control-active text-ui-primary font-semibold'
-                  : 'text-ui-muted hover:text-ui-primary hover:bg-ui-control-hover'
-              }`}
-            >
-              <span className="-rotate-90 @max-[9rem]:rotate-0 whitespace-nowrap text-[9px] @max-[9rem]:text-[8px] @max-[9rem]:tracking-normal font-ui-mono tracking-wider">
-                RGB
-              </span>
-            </button>
-
-            {/* HSV Mode */}
-            <button
-              type="button"
-              onClick={() => setMode('hsv')}
-              title={t('HSV Color Model')}
-              className={`flex-1 py-1 flex items-center justify-center cursor-pointer transition-colors border-t border-ui-subtle relative ${
-                mode === 'hsv'
-                  ? 'bg-ui-control-active text-ui-primary font-semibold'
-                  : 'text-ui-muted hover:text-ui-primary hover:bg-ui-control-hover'
-              }`}
-            >
-              <span className="-rotate-90 @max-[9rem]:rotate-0 whitespace-nowrap text-[9px] @max-[9rem]:text-[8px] @max-[9rem]:tracking-normal font-ui-mono tracking-wider">
-                HSV
-              </span>
-            </button>
-
-            {/* CMYK Mode */}
-            <button
-              type="button"
-              onClick={() => setMode('cmyk')}
-              title={t('CMYK Color Model')}
-              className={`flex-1 py-1 flex items-center justify-center cursor-pointer transition-colors border-t border-ui-subtle relative ${
-                mode === 'cmyk'
-                  ? 'bg-ui-control-active text-ui-primary font-semibold'
-                  : 'text-ui-muted hover:text-ui-primary hover:bg-ui-control-hover'
-              }`}
-            >
-              <span className="-rotate-90 @max-[9rem]:rotate-0 whitespace-nowrap text-[8.5px] @max-[9rem]:text-[8px] @max-[9rem]:tracking-normal font-ui-mono tracking-wider">
-                CMYK
-              </span>
-            </button>
+          <div className="flex flex-col @max-[9rem]:flex-row w-[30px] @max-[9rem]:w-full shrink-0 border border-ui-default border-r-0 @max-[9rem]:border-r @max-[9rem]:border-b-0 rounded-l-ui-sm @max-[9rem]:rounded-none bg-ui-input overflow-hidden">
+            {colorModels.map(({ id, title }, i) => (
+              <button
+                key={id}
+                type="button"
+                data-testid={`color-slider-mode-${id}`}
+                onClick={() => setMode(id)}
+                title={title}
+                aria-pressed={mode === id}
+                className={`flex-1 py-0.5 flex items-center justify-center cursor-pointer transition-colors font-ui-mono text-[8px] leading-none uppercase ${
+                  i > 0 ? 'border-t border-ui-subtle' : ''
+                } ${
+                  mode === id
+                    ? 'bg-ui-control-active text-ui-primary font-semibold'
+                    : 'text-ui-muted hover:text-ui-primary hover:bg-ui-control-hover'
+                }`}
+              >
+                {id}
+              </button>
+            ))}
           </div>
 
           {/* Main Slider Box */}
@@ -635,14 +694,15 @@ export const ColorSlider: React.FC<ColorSliderProps> = ({
                     type="number"
                     min={channel.min}
                     max={channel.max}
+                    step={channel.step ? 'any' : 1}
                     value={channel.value}
                     onChange={(e) => {
-                      const val = parseInt(e.target.value, 10);
+                      const val = parseFloat(e.target.value);
                       if (!isNaN(val)) {
                         handleChannelChange(channel.id, val, true);
                       }
                     }}
-                    className="w-7 bg-transparent text-right font-ui-mono tabular-nums text-[11px] text-ui-primary outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                    className={`${mode === 'oklch' ? 'w-9' : 'w-7'} bg-transparent text-right font-ui-mono tabular-nums text-[11px] text-ui-primary outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none`}
                   />
                   {/* Stepper Chevrons */}
                   <div className="flex flex-col justify-center -space-y-1">

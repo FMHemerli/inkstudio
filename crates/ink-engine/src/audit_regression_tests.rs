@@ -2159,3 +2159,45 @@ fn test_layer_mask_fill_gradient_shape_bezier_and_block_retouch_easy_fill() {
     )
     .is_err());
 }
+
+#[test]
+fn test_straight_line_key_connects_on_a_click_and_draws_straight_on_a_drag() {
+    use crate::stroke::{NativeStrokePipeline, ShiftLine, StrokePipelineConfig, StrokePoint};
+    let last_end = StrokePoint { x: 20.0, y: 30.0, pressure: 0.7, width: 5.0, ..Default::default() };
+    let draw = |from: Option<StrokePoint>, zoom: f64, to: &[(f64, f64)]| {
+        let mut pipeline = NativeStrokePipeline::new();
+        let config =
+            StrokePipelineConfig { zoom, enable_flick_taper: true, ..Default::default() };
+        let line = Some(ShiftLine { from });
+        pipeline.begin(100.0, 50.0, 0.1, 0.0, 0.0, 0.0, 0.0, false, line, config);
+        for (i, &(x, y)) in to.iter().enumerate() {
+            pipeline.push_move(x, y, 0.7, 0.0, 0.0, 0.0, 8.0 * (i + 1) as f64, false);
+        }
+        pipeline.end(8.0 * (to.len() + 1) as f64).finalized_points.unwrap()
+    };
+    // A click, also with a slightly moving pen, joins the last stroke
+    let joined = draw(Some(last_end), 1.0, &[(101.0, 51.0), (103.0, 50.0)]);
+    let ends = [joined[0], *joined.last().unwrap()].map(|p| (p.x, p.y));
+    assert_eq!(ends, [(20.0, 30.0), (100.0, 50.0)]);
+    assert!(joined.last().unwrap().pressure > 0.5);
+    // Without a last stroke it is a dot
+    assert!(draw(None, 1.0, &[]).iter().all(|p| (p.x, p.y) == (100.0, 50.0)));
+
+    // A drag starts at the pen and keeps its first direction
+    let path = |dx: f64, dy: f64| -> Vec<_> {
+        (1..=20)
+            .map(|i| (100.0 + dx * i as f64, 50.0 + dy * i as f64 + if i > 5 { 6.0 } else { 0.0 }))
+            .collect()
+    };
+    for from in [None, Some(last_end)] {
+        let flat = draw(from, 1.0, &path(10.0, 1.0));
+        assert!(flat.iter().all(|p| (p.y - 50.0).abs() < 1e-6 && p.x > 99.0));
+        assert!((flat.last().unwrap().x - 300.0).abs() < 1.0);
+        assert!(draw(from, 1.0, &path(-1.0, 10.0)).iter().all(|p| (p.x - 100.0).abs() < 1e-6));
+        let diagonal = draw(from, 1.0, &path(9.0, 10.0));
+        assert!(diagonal.iter().all(|p| ((p.x - 100.0) - (p.y - 50.0)).abs() < 1e-6));
+    }
+    // The way from a click to a drag is measured on the screen
+    assert_eq!(draw(Some(last_end), 0.25, &[(120.0, 50.0)])[0].x, 20.0);
+    assert_eq!(draw(Some(last_end), 4.0, &[(103.0, 50.0)])[0].x, 100.0);
+}

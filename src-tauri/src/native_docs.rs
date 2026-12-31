@@ -2293,7 +2293,8 @@ pub struct LayerPoint {
     pub radius: f64,
 }
 
-/// The layers of these places that have something painted there.
+/// The layers of these places that have something painted there that their mask does not hide.
+/// A folder counts wherever its mask shows something.
 pub fn painted_layers(doc_id: &str, points: &[LayerPoint]) -> Result<Vec<String>, String> {
     const MAX_RADIUS: f64 = 32.0;
     let docs = documents_handle();
@@ -2316,8 +2317,19 @@ pub fn painted_layers(doc_id: &str, points: &[LayerPoint]) -> Result<Vec<String>
         if area.is_empty() {
             continue;
         }
-        let rgba = node.grid.read_rgba8_rect(area, false, Some(scratch.as_ref()))?;
-        if rgba.chunks_exact(4).any(|px| px[3] > 0) {
+        let is_folder = node.meta.layer_type.is_folder_like();
+        let has_mask = node.grid.has_mask && node.meta.mask_enabled.unwrap_or(true);
+        let mask = has_mask
+            .then(|| node.grid.read_mask8_rect(area, Some(scratch.as_ref())))
+            .transpose()?;
+        let shows = |i: usize| mask.as_ref().is_none_or(|m| m[i] > 0);
+        let is_painted = if is_folder {
+            (0..area.width as usize * area.height as usize).any(shows)
+        } else {
+            let rgba = node.grid.read_rgba8_rect(area, false, Some(scratch.as_ref()))?;
+            rgba.chunks_exact(4).enumerate().any(|(i, px)| px[3] > 0 && shows(i))
+        };
+        if is_painted {
             painted.push(point.layer_id.clone());
         }
     }
@@ -2824,6 +2836,20 @@ mod tests {
         assert!(at(18.5, 0.0).is_empty());
         assert_eq!(at(18.5, 3.0), ["arm"]);
         assert!(at(-500.0, 1e9).is_empty());
+
+        // A mask hides the paint only while it is on
+        let set_mask = |enabled: bool| {
+            let docs = documents_handle();
+            let mut mgr = docs.write();
+            let arm = mgr.get_document_mut(doc_id).unwrap().layer_mut("arm").unwrap();
+            arm.grid.init_mask(0);
+            arm.meta.has_mask = true;
+            arm.meta.mask_enabled = Some(enabled);
+        };
+        set_mask(true);
+        assert_eq!(at(13.5, 0.0), ["hand"]);
+        set_mask(false);
+        assert_eq!(at(13.5, 0.0), ["hand", "arm"]);
         close_document(doc_id);
     }
 

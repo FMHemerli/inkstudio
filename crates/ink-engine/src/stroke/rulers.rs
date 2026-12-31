@@ -328,9 +328,19 @@ pub enum ActiveRulerSession {
     Straight(StraightRulerSnapSession),
     Perspective(PerspectiveSnapSession),
     Layer(LayerRulerPath),
+    /// Straight line key: through `origin` in the unit direction `dir`.
+    Line { origin: (f64, f64), dir: (f64, f64) },
 }
 
 impl ActiveRulerSession {
+    /// A line from `start` that is horizontal, vertical or diagonal, whichever is closest to `toward`.
+    pub fn line_toward(start: (f64, f64), toward: (f64, f64)) -> Self {
+        use std::f64::consts::FRAC_PI_4;
+        let angle = (toward.1 - start.1).atan2(toward.0 - start.0);
+        let (sin, cos) = ((angle / FRAC_PI_4).round() * FRAC_PI_4).sin_cos();
+        Self::Line { origin: start, dir: (cos, sin) }
+    }
+
     pub fn begin(
         straight: Option<&StraightRulerConfig>,
         perspective: Option<&PerspectiveRulerConfig>,
@@ -362,6 +372,10 @@ impl ActiveRulerSession {
             Self::Perspective(p) => p.snap(x, y, alt_override),
             Self::Layer(_) if alt_override => (x, y),
             Self::Layer(l) => l.snap(x, y),
+            Self::Line { origin, dir } => {
+                let along = (x - origin.0) * dir.0 + (y - origin.1) * dir.1;
+                (origin.0 + along * dir.0, origin.1 + along * dir.1)
+            }
         }
     }
 

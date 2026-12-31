@@ -58,6 +58,8 @@ export type SliderStyle = 'scrubber' | 'track';
 export type BrushListStyle = 'stroke' | 'compact' | 'grid' | 'tips';
 
 /** `huge` fills the width of the panel and puts the name under the picture */
+/** Behind the transparent parts of layer thumbnails: the colors of the theme, or white like paper */
+export type LayerThumbBackground = 'theme' | 'light';
 export type LayerThumbSize = 'compact' | 'standard' | 'large' | 'xlarge' | 'huge';
 
 export type ScrollbarSize = 'slim' | 'standard' | 'tablet' | 'large';
@@ -135,6 +137,7 @@ export interface AppearanceConfig {
   sliderStyle: SliderStyle;
   brushListStyle: BrushListStyle;
   layerThumbSize: LayerThumbSize;
+  layerThumbBackground: LayerThumbBackground;
   scrollbarSize: ScrollbarSize;
 
   // Power-user semantic token overrides
@@ -528,6 +531,7 @@ export const DEFAULT_APPEARANCE_CONFIG: AppearanceConfig = {
   sliderStyle: 'scrubber',
   brushListStyle: 'stroke',
   layerThumbSize: 'standard',
+  layerThumbBackground: 'light',
   scrollbarSize: 'standard',
 };
 
@@ -667,6 +671,7 @@ export function createOldDesign(current: AppearanceConfig): AppearanceConfig {
     iconStrokeWidth: current.iconStrokeWidth,
     brushListStyle: current.brushListStyle,
     layerThumbSize: current.layerThumbSize,
+    layerThumbBackground: current.layerThumbBackground,
     scrollbarSize: current.scrollbarSize === 'slim' ? 'standard' : current.scrollbarSize,
   });
 }
@@ -683,6 +688,7 @@ export function createSimplifiedDesign(current: AppearanceConfig): AppearanceCon
     iconStrokeWidth: current.iconStrokeWidth,
     brushListStyle: current.brushListStyle,
     layerThumbSize: current.layerThumbSize,
+    layerThumbBackground: current.layerThumbBackground,
     scrollbarSize: current.scrollbarSize,
   });
 }
@@ -694,7 +700,7 @@ export function switchLookPreset(
 ): AppearanceConfig {
   const { design, iconPack, accent, customAccentHex, cornerRadius, chromeStyle } = current;
   const { floatingOpacity, density, fontProfile, iconStrokeWidth, sliderStyle } = current;
-  const { brushListStyle, layerThumbSize, scrollbarSize } = current;
+  const { brushListStyle, layerThumbSize, layerThumbBackground, scrollbarSize } = current;
   return createAppearanceFromPreset(presetId, {
     design,
     iconPack,
@@ -711,6 +717,7 @@ export function switchLookPreset(
     sliderStyle,
     brushListStyle,
     layerThumbSize,
+    layerThumbBackground,
     scrollbarSize,
   });
 }
@@ -934,6 +941,9 @@ export function sanitizeAppearanceConfig(
       ? (obj.layerThumbSize as LayerThumbSize)
       : DEFAULT_APPEARANCE_CONFIG.layerThumbSize;
 
+  const layerThumbBackground: LayerThumbBackground =
+    obj.layerThumbBackground === 'theme' ? 'theme' : 'light';
+
   const scrollbarSize: ScrollbarSize =
     typeof obj.scrollbarSize === 'string' &&
     VALID_SCROLLBAR_SIZES.has(obj.scrollbarSize as ScrollbarSize)
@@ -964,6 +974,7 @@ export function sanitizeAppearanceConfig(
     sliderStyle,
     brushListStyle,
     layerThumbSize,
+    layerThumbBackground,
     scrollbarSize,
   };
 

@@ -869,6 +869,8 @@ export const ES_WORKSPACE: TranslationDictionary = {
   'XL': 'XL',
   'Add Current Brush, Size, and Opacity': 'Añadir el pincel, el tamaño y la opacidad actuales',
   'Add Buttons...': 'Añadir botones...',
+  'Layer Thumbnail Background': 'Fondo de las miniaturas de capa',
+  'Theme Colors': 'Colores del tema',
   'Layer Thumbnail Size': 'Tamaño de las miniaturas de capa',
   '3D Object': 'Objeto 3D',
   'Add Tools': 'Añadir herramientas',

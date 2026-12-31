@@ -27,7 +27,7 @@ use crate::ring::{create_input_rings, InputConsumers, InputProducers, WakeSignal
 use crate::stroke::{
     polyline_to_bezier_segments, transform_screen_tilt_twist_to_doc, CommittedStrokePoint,
     CompiledCurveLut, CubicBezierSegment, DabInstance, GlobalPressureCurve, NativeStrokePipeline,
-    PerspectiveRulerConfig, StabilizerMode, StraightRulerConfig, StrokeDabGenerator,
+    PerspectiveRulerConfig, ShiftLine, StabilizerMode, StraightRulerConfig, StrokeDabGenerator,
     StrokePipelineConfig, StrokePoint, SymmetryBranch, SymmetryRulerConfig,
 };
 use crate::tiles::{RectI32, SparseLayerGrid, TileCoord, TileData, TileFormat, TileKind, TILE_SIZE};
@@ -2550,11 +2550,7 @@ impl EngineThreadState {
             layer_rulers: if replay.is_none() { layer_rulers } else { Vec::new() },
         };
 
-        let shift_anchor = if straight_line_anchor {
-            self.last_stroke_end_point
-        } else {
-            None
-        };
+        let shift_line = straight_line_anchor.then(|| ShiftLine { from: self.last_stroke_end_point });
 
         self.stroke_pipeline.set_stabilizer_mode(
             stroke_brush.stabilizer_mode,
@@ -2570,7 +2566,7 @@ impl EngineThreadState {
             doc_twist,
             sample.timestamp_ms,
             alt_held,
-            shift_anchor,
+            shift_line,
             pipe_cfg,
         );
         let step = match replay.as_ref() {

@@ -1370,6 +1370,10 @@ export function App() {
     updateLayerThumbnail: layerMgr.updateLayerThumbnail,
     upsertTextLayer: layerMgr.upsertTextLayer,
     showToast,
+    animationTimeline: activeAnimationTimeline,
+    isLayerEffectivelyVisible: layerMgr.isLayerEffectivelyVisible,
+    setActiveLayerId: layerMgr.setActiveLayerId,
+    zoomRef: nav.navigation.zoomRef,
   });
 
   // Modular Gradient Tool (Linear / Radial / Mesh)

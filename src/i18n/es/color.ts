@@ -36,6 +36,7 @@ export const ES_COLOR: TranslationDictionary = {
   'Swap Primary & Secondary Colors (X)': 'Intercambiar los colores principal y secundario (X)',
   'RGB Color Model': 'Modelo de color RGB',
   'HSV Color Model': 'Modelo de color HSV',
+  'OKLCH Color Model': 'Modelo de color OKLCH',
   'CMYK Color Model': 'Modelo de color CMYK',
   'Increment (+1)': 'Aumentar (+1)',
   'Decrement (-1)': 'Disminuir (-1)',

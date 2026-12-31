@@ -224,6 +224,9 @@ impl PipelineStepOutput {
     }
 }
 
+/// Screen pixels the pen must travel with the straight line key before a click becomes a drag.
+const SHIFT_LINE_LOCK_PX: f64 = 8.0;
+
 #[derive(Debug, Clone, Copy)]
 struct PenSample {
     x: f64,
@@ -236,10 +239,23 @@ struct PenSample {
     alt_override: bool,
 }
 
+/// A stroke drawn with the straight line key held: a click connects it to `from`, the end of the
+/// last stroke, and a drag draws a straight line of its own.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ShiftLine {
+    pub from: Option<StrokePoint>,
+}
+
+#[derive(Debug, Clone)]
+enum HeldChoice {
+    LayerRuler(LayerRulerChoice),
+    ShiftLine { line: ShiftLine, lock_distance: f64 },
+}
+
 /// Start of a stroke that nothing is drawn of before its direction picks a ruler.
 #[derive(Debug, Clone)]
 struct HeldStart {
-    choice: LayerRulerChoice,
+    choice: HeldChoice,
     start: PenSample,
     moves: Vec<PenSample>,
 }
@@ -463,7 +479,7 @@ impl NativeStrokePipeline {
         (cal_p, width)
     }
 
-    /// Starts a new stroke on pointer-down (optionally connecting from `shift_anchor` for Shift+Click straight lines).
+    /// Starts a new stroke on pointer-down (see [`ShiftLine`] for `shift_line`).
     #[allow(clippy::too_many_arguments)]
     pub fn begin(
         &mut self,
@@ -475,7 +491,7 @@ impl NativeStrokePipeline {
         twist: f32,
         timestamp_ms: f64,
         alt_override: bool,
-        shift_anchor: Option<StrokePoint>,
+        shift_line: Option<ShiftLine>,
         config: StrokePipelineConfig,
     ) -> PipelineStepOutput {
         self.config = config;
@@ -504,19 +520,29 @@ impl NativeStrokePipeline {
             alt_override,
         };
         self.held_start = None;
-        // A Shift+click line already has its direction
-        if !self.ruler.is_active() && !alt_override && shift_anchor.is_none() {
-            let rulers = &self.config.layer_rulers;
-            match LayerRulerStart::new(rulers, doc_x, doc_y, self.config.zoom) {
-                None => {}
-                Some(LayerRulerStart::Path(path)) => self.ruler = ActiveRulerSession::Layer(path),
-                Some(LayerRulerStart::Open(choice)) => {
-                    self.held_start = Some(HeldStart { choice, start, moves: Vec::new() });
-                    return PipelineStepOutput::default();
-                }
-            }
+        if self.ruler.is_active() {
+            return self.start_at(start, shift_line.and_then(|line| line.from));
         }
-        self.start_at(start, shift_anchor)
+        let choice = if let Some(line) = shift_line {
+            let lock_distance = (SHIFT_LINE_LOCK_PX / self.config.zoom.clamp(0.05, 64.0)).max(1.0);
+            Some(HeldChoice::ShiftLine { line, lock_distance })
+        } else if alt_override {
+            None
+        } else {
+            match LayerRulerStart::new(&self.config.layer_rulers, doc_x, doc_y, self.config.zoom) {
+                None => None,
+                Some(LayerRulerStart::Path(path)) => {
+                    self.ruler = ActiveRulerSession::Layer(path);
+                    None
+                }
+                Some(LayerRulerStart::Open(choice)) => Some(HeldChoice::LayerRuler(choice)),
+            }
+        };
+        if let Some(choice) = choice {
+            self.held_start = Some(HeldStart { choice, start, moves: Vec::new() });
+            return PipelineStepOutput::default();
+        }
+        self.start_at(start, None)
     }
 
     /// Nothing is drawn yet, because the ruler is not known.
@@ -530,6 +556,13 @@ impl NativeStrokePipeline {
     }
 
     fn replay(&mut self, held: HeldStart) -> PipelineStepOutput {
+        if let HeldChoice::ShiftLine { line: ShiftLine { from: Some(from) }, .. } = held.choice {
+            if !self.ruler.is_active() {
+                // The pen has only just touched down in the first sample, so the hardest one counts
+                let pressure = held.moves.iter().map(|m| m.pressure).fold(held.start.pressure, f32::max);
+                return self.start_at(PenSample { pressure, ..held.start }, Some(from));
+            }
+        }
         let mut out = self.start_at(held.start, None);
         for m in held.moves {
             let step = self.push_move(
@@ -650,7 +683,17 @@ impl NativeStrokePipeline {
             return PipelineStepOutput::default();
         }
         if let Some(mut held) = self.held_start.take() {
-            let Some(path) = held.choice.decide(doc_x, doc_y) else {
+            let decided = match &held.choice {
+                HeldChoice::LayerRuler(choice) => choice
+                    .decide(doc_x, doc_y)
+                    .map(|path| path.map_or(ActiveRulerSession::None, ActiveRulerSession::Layer)),
+                HeldChoice::ShiftLine { lock_distance, .. } => {
+                    let start = (held.start.x, held.start.y);
+                    let is_drag = (doc_x - start.0).hypot(doc_y - start.1) >= *lock_distance;
+                    is_drag.then(|| ActiveRulerSession::line_toward(start, (doc_x, doc_y)))
+                }
+            };
+            let Some(ruler) = decided else {
                 held.moves.push(PenSample {
                     x: doc_x,
                     y: doc_y,
@@ -664,7 +707,7 @@ impl NativeStrokePipeline {
                 self.held_start = Some(held);
                 return PipelineStepOutput::default();
             };
-            self.ruler = path.map_or(ActiveRulerSession::None, ActiveRulerSession::Layer);
+            self.ruler = ruler;
             let mut out = self.replay(held);
             let step = self.push_move(
                 doc_x, doc_y, raw_pressure, tilt_x, tilt_y, twist, timestamp_ms, alt_override,

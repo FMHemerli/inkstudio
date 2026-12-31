@@ -1,12 +1,13 @@
-import React, { useCallback, useEffect, useRef } from 'react';
+import React, { useEffect, useRef } from 'react';
 import type {
+  AnimationTimeline,
   CanvasDimensions,
   CanvasSelection,
   LayerItem,
   Point2D,
   TextLayerData,
 } from '../../types/editor';
-import { documentStoreActions, useDocumentStore } from '../../stores';
+import { documentStoreActions, useDocumentStore, useToolStore } from '../../stores';
 import { documentStore } from '../../utils/documentStore';
 import { guardCollabEdit } from '../../utils/collabEditGuard';
 import {
@@ -24,6 +25,7 @@ import {
   whenNativeVectorRasterIdle,
   type NativeTransformUpdatePayload,
 } from '../../utils/nativeEngineBridge';
+import { findLayerAt } from '../../utils/motionHitTest';
 import { selectionMetaToCanvasSelection } from '../../utils/selectionUtils';
 import { measureDrawnText } from '../../utils/vectorLayerRenderer';
 import {
@@ -35,6 +37,8 @@ import {
 } from '../layerManager/layerTreeOps';
 import { t } from '../../i18n';
 
+/** Screen pixels between a click and the paint it selects. */
+const CLICK_RADIUS_PX = 3;
 /** Screen pixels the pointer must travel before a press becomes a drag. */
 const DRAG_THRESHOLD_PX = 3;
 
@@ -55,6 +59,10 @@ export interface UseMoveToolParams {
     layerName?: string
   ) => LayerItem;
   showToast: (msg: string) => void;
+  animationTimeline?: AnimationTimeline | null;
+  isLayerEffectivelyVisible: (layer: LayerItem) => boolean;
+  setActiveLayerId: (id: string) => void;
+  zoomRef: React.RefObject<number>;
 }
 
 export interface UseMoveToolResult {
@@ -85,10 +93,16 @@ export function useMoveTool({
   updateLayerThumbnail,
   upsertTextLayer,
   showToast,
+  animationTimeline,
+  isLayerEffectivelyVisible,
+  setActiveLayerId,
+  zoomRef,
 }: UseMoveToolParams): UseMoveToolResult {
   // A drag may wait for the one before it, which changes both
   const layersRef = useRef(layers);
   layersRef.current = layers;
+  const activeLayerIdRef = useRef(activeLayerId);
+  activeLayerIdRef.current = activeLayerId;
   const selectionRef = useRef(selection);
   selectionRef.current = selection;
   const commitFloatingSelectionRef = useRef(handleCommitFloatingSelection);
@@ -97,7 +111,8 @@ export function useMoveTool({
     start: Point2D;
     clientX: number;
     clientY: number;
-    steps: LayerMoveSteps;
+    /** What the drag does, or null if it is not possible. Says why. */
+    getSteps: () => LayerMoveSteps | null;
     drag: LayerMoveDrag | null;
   } | null>(null);
 
@@ -205,13 +220,10 @@ export function useMoveTool({
     };
   };
 
-  const handleMovePointerDown = (e: React.PointerEvent<HTMLElement>, pt: Point2D) => {
-    e.preventDefault();
-    pressRef.current?.drag?.finish();
-    pressRef.current = null;
+  const getMoveSteps = (): LayerMoveSteps | null => {
     if (!activeLayer) {
       showToast(t('Select a layer to move'));
-      return;
+      return null;
     }
     const targetMask = isMaskEditTargetActive(
       useDocumentStore.getState().activeEditTarget,
@@ -231,20 +243,47 @@ export function useMoveTool({
     const lockReason = getEffectiveLockReason(layers, movesSelection ? targets[0] : activeLayerId);
     if (lockReason) {
       showToast(getLockToastMessage(lockReason));
-      return;
+      return null;
     }
     if (targetMask && isLayerMaskDisabled(activeLayer)) {
       showToast(t('Layer mask is disabled'));
-      return;
+      return null;
     }
-    if (!guardCollabEdit(targets)) return;
+    if (!guardCollabEdit(targets)) return null;
+    return movesSelection ? selectionSteps() : layerSteps(targets, targetMask);
+  };
+
+  const handleMovePointerDown = (e: React.PointerEvent<HTMLElement>, pt: Point2D) => {
+    e.preventDefault();
+    pressRef.current?.drag?.finish();
     pressRef.current = {
       start: pt,
       clientX: e.clientX,
       clientY: e.clientY,
-      steps: movesSelection ? selectionSteps() : layerSteps(targets, targetMask),
+      getSteps: getMoveSteps,
       drag: null,
     };
+  };
+
+  const selectLayerAt = async (point: Point2D) => {
+    // Floating pixels belong to the layer they were taken from
+    if (!useToolStore.getState().moveClickSelectsLayer || selectionRef.current?.floating) return;
+    const docId = documentStore.getActiveDocumentId();
+    const activeBefore = activeLayerIdRef.current;
+    const radius = CLICK_RADIUS_PX / Math.max(0.01, zoomRef.current ?? 1);
+    const found = await findLayerAt(
+      animationTimeline,
+      layersRef.current,
+      docId,
+      point,
+      radius,
+      isLayerEffectivelyVisible
+    ).catch(() => null);
+    // Another layer or document was selected in the meantime
+    if (activeLayerIdRef.current !== activeBefore || documentStore.getActiveDocumentId() !== docId) return;
+    if (!found) return;
+    documentStoreActions.setActiveEditTarget('layer');
+    setActiveLayerId(found);
   };
 
   const handleMovePointerMove = (e: React.PointerEvent<HTMLElement>, pt: Point2D) => {
@@ -253,17 +292,24 @@ export function useMoveTool({
     if (!press.drag) {
       const distance = Math.hypot(e.clientX - press.clientX, e.clientY - press.clientY);
       if (distance < DRAG_THRESHOLD_PX) return;
+      const steps = press.getSteps();
+      if (!steps) {
+        pressRef.current = null;
+        return;
+      }
       flushPendingHistoryTasks?.();
-      press.drag = startLayerMoveDrag(press.steps);
+      press.drag = startLayerMoveDrag(steps);
     }
     const offset = computeMoveOffset(press.start, pt, e.shiftKey);
     press.drag.setOffset(offset.x, offset.y);
   };
 
-  const handleMovePointerUp = useCallback(() => {
-    pressRef.current?.drag?.finish();
+  const handleMovePointerUp = () => {
+    const press = pressRef.current;
     pressRef.current = null;
-  }, []);
+    if (press?.drag) press.drag.finish();
+    else if (press) void selectLayerAt(press.start);
+  };
 
   // Escape puts everything back while the button is still down
   useEffect(() => {

@@ -15,6 +15,7 @@ import { FillAreaOverlay } from './FillAreaOverlay';
 import { RemotePeerCursorsOverlay } from './RemotePeerCursorsOverlay';
 import { CanvasAreaProps, formatArtboardTransform } from './types';
 import { useHeldCanvasAction } from '../../utils/heldCanvasAction';
+import { useToolStore } from '../../stores';
 
 const LazyTransformOverlay = React.lazy(() =>
   import('../TransformOverlay').then((m) => ({ default: m.TransformOverlay }))
@@ -112,6 +113,7 @@ export const CanvasArtboardOverlays: React.FC<CanvasArtboardOverlaysProps> = ({
     onUpdatePerspectiveRuler,
   } = canvasProps;
   const isCanvasKeyHeld = useHeldCanvasAction() !== 'none';
+  const lassoLivePreview = useToolStore((s) => s.lassoLivePreview);
 
   return (
     <div
@@ -567,7 +569,7 @@ export const CanvasArtboardOverlays: React.FC<CanvasArtboardOverlaysProps> = ({
               )}
             </defs>
 
-            {closedPathD && (
+            {closedPathD && (isEncloseMode || lassoLivePreview) && (
               <path
                 d={closedPathD}
                 fill={

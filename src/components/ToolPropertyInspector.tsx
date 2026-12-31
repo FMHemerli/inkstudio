@@ -362,6 +362,9 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
     const primaryColor = useToolStore((s) => s.primaryColor);
     const secondaryColor = useToolStore((s) => s.secondaryColor);
     const isTransparentColor = useToolStore((s) => s.isTransparentColor);
+    const lassoLivePreview = useToolStore((s) => s.lassoLivePreview);
+    const moveClickSelectsLayer = useToolStore((s) => s.moveClickSelectsLayer);
+    const quickShapeEnabled = useUiStore((s) => s.appSettings.quickShapeEnabled);
     const selectionMode = useToolStore((s) => s.selectionMode);
     const wandSettings = useToolStore((s) => s.wandSettings);
     const isHidden = useUiStore((s) => s.isLeftPanelHidden);
@@ -787,6 +790,14 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
                   onChange={(checked) =>
                     toolStoreActions.updateFillSettings({ antiAlias: checked })
                   }
+                />
+                <ToggleSwitch
+                  size="xs"
+                  label={t('Live Preview')}
+                  title={t('Show the result while you draw the outline')}
+                  checked={lassoLivePreview}
+                  onChange={toolStoreActions.setLassoLivePreview}
+                  data-testid="tool-property-lasso-live-preview"
                 />
                 {method === 'lasso' && (
                   <ToggleSwitch
@@ -2492,6 +2503,14 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
               <span>{t('Move Tool')}</span>
             </div>
             <FreeTransformButton onClick={onTransformSelection} />
+            <ToggleSwitch
+              size="xs"
+              label={t('Click Selects Layer')}
+              title={t('Click a drawing on the canvas to select its layer')}
+              checked={moveClickSelectsLayer}
+              onChange={toolStoreActions.setMoveClickSelectsLayer}
+              data-testid="tool-property-move-click-selects"
+            />
             <p className="text-[10px] text-ui-muted leading-relaxed">
               {t('Drag to move the layer, or only the selected pixels · Shift: straight line · Esc: put back')}
             </p>
@@ -2929,6 +2948,14 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
               data-testid="tool-property-transparent-toggle"
             />
           )}
+          <ToggleSwitch
+            size="xs"
+            label={t('QuickShape')}
+            title={t('Hold the pen still at the end of a stroke to turn it into a clean shape')}
+            checked={quickShapeEnabled}
+            onChange={uiStoreActions.setQuickShapeEnabled}
+            data-testid="tool-property-quick-shape"
+          />
           {currentTool === 'eraser' && <VectorEraserOption />}
           {currentTool === 'eraser' && (
             <button

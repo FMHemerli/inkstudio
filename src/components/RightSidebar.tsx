@@ -103,7 +103,7 @@ import {
   workspaceStoreActions,
 } from '../stores';
 import { toggleToneMove, useToneMoveStore } from '../stores/useToneMoveStore';
-import type { LayerThumbSize } from '../types/appearance';
+import type { LayerThumbBackground, LayerThumbSize } from '../types/appearance';
 import {
   HairlineTabs,
   IconButton,
@@ -344,6 +344,11 @@ const LAYER_THUMB_CHOICES: readonly { value: LayerThumbSize; label: string }[] =
   { value: 'large', label: 'Large' },
   { value: 'xlarge', label: 'Extra Large' },
   { value: 'huge', label: 'Full Width' },
+];
+
+const LAYER_THUMB_BACKGROUNDS: readonly { value: LayerThumbBackground; label: string }[] = [
+  { value: 'theme', label: 'Theme Colors' },
+  { value: 'light', label: 'White' },
 ];
 
 const LAYER_THUMB_METRICS: Record<
@@ -1029,6 +1034,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
 
   const layerThumbSize = useUiStore(
     (s) => s.appSettings.appearance.layerThumbSize ?? 'standard'
+  );
+  const layerThumbBackground = useUiStore(
+    (s) => s.appSettings.appearance.layerThumbBackground ?? 'light'
   );
   const density = useUiStore((s) => s.appSettings.appearance.density ?? 'balanced');
   const movingToneLayerId = useToneMoveStore((s) => s.layerId);
@@ -2861,7 +2869,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                                   isBackgroundLayerId(layer.id) &&
                                   layer.backgroundColor !== 'transparent'
                                     ? 'bg-white'
-                                    : 'ui-layer-thumb-checker'
+                                    : `ui-layer-thumb-checker ${
+                                        layerThumbBackground === 'light' ? 'is-light' : ''
+                                      }`
                                 } ${
                                   isActive && activeEditTarget !== 'mask'
                                     ? 'ring-1 ring-ui-accent'
@@ -4218,6 +4228,31 @@ export const RightSidebar: React.FC<RightSidebarProps> = React.memo(({
                 <Check
                   className={`w-3 h-3 shrink-0 text-ui-accent ${
                     layerThumbSize === choice.value ? '' : 'invisible'
+                  }`}
+                />
+                <span>{t(choice.label)}</span>
+              </button>
+            ))}
+            <div className="my-1 border-t border-ui-subtle" />
+            <div className="px-2.5 pt-0.5 pb-1 text-[10px] text-ui-muted">
+              {t('Layer Thumbnail Background')}
+            </div>
+            {LAYER_THUMB_BACKGROUNDS.map((choice) => (
+              <button
+                key={choice.value}
+                type="button"
+                role="menuitemradio"
+                aria-checked={layerThumbBackground === choice.value}
+                data-testid={`layer-thumb-background-${choice.value}`}
+                onClick={() => {
+                  uiStoreActions.updateAppearance({ layerThumbBackground: choice.value });
+                  setActionBarMenu(null);
+                }}
+                className="w-full flex items-center gap-2 text-left px-2.5 py-1 rounded-ui-xs hover:bg-ui-control-hover text-ui-secondary hover:text-ui-primary cursor-pointer"
+              >
+                <Check
+                  className={`w-3 h-3 shrink-0 text-ui-accent ${
+                    layerThumbBackground === choice.value ? '' : 'invisible'
                   }`}
                 />
                 <span>{t(choice.label)}</span>

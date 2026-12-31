@@ -1,3 +1,4 @@
+import type { OklchColor } from '../types/appearance';
 import { hexToRgb } from './colorUtils';
 import { oklchToLinearRgbRaw, rgbToHex, rgbToOklch } from './themeEngine';
 
@@ -13,7 +14,7 @@ export interface OklchDiscColor {
 
 /** Turns the disc so that yellow is on top and blue at the bottom. */
 const DISC_HUE_OFFSET = -187;
-const MAX_SRGB_CHROMA = 0.33;
+export const MAX_SRGB_CHROMA = 0.33;
 /** Below this chroma a color is gray and its hue is only rounding noise. */
 const GRAY_CHROMA = 0.002;
 const HUE_BINS = 720;
@@ -51,6 +52,21 @@ function linearToSrgbByte(linear: number): number {
 export function discColorToHex({ l, s, h }: OklchDiscColor): string {
   const { r, g, b } = oklchToLinearRgbRaw(l, s * maxSrgbChroma(l, h), h);
   return rgbToHex({ r: linearToSrgbByte(r), g: linearToSrgbByte(g), b: linearToSrgbByte(b) });
+}
+
+/** The color for a lightness, chroma and hue, with the chroma lowered to what sRGB can show. */
+export function oklchToHexInSrgb({ l, c, h }: OklchColor): string {
+  const limit = maxSrgbChroma(l, h);
+  return discColorToHex({ l, s: limit > 0 ? clamp01(c / limit) : 0, h });
+}
+
+/** The OKLCH values of a color. Those that still give the same color, and the hue of grays, are kept. */
+export function hexToStableOklch(hex: string, previous: OklchColor): OklchColor {
+  if (oklchToHexInSrgb(previous) === hex.toLowerCase()) {
+    return { ...previous, c: Math.min(previous.c, maxSrgbChroma(previous.l, previous.h)) };
+  }
+  const { l, c, h } = rgbToOklch(hexToRgb(hex));
+  return c < GRAY_CHROMA ? { l, c: 0, h: previous.h } : { l, c, h };
 }
 
 /** Grays have no hue and black and white no saturation either, so those are kept from `previous`. */
