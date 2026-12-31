@@ -19,6 +19,7 @@ import {
 } from '../../utils/nativeEngineBridge';
 import { documentStoreActions, uiStoreActions, useDocumentStore } from '../../stores';
 import { t } from '../../i18n';
+import { mergedRulers } from '../../utils/layerRulers';
 import {
   computeMergeFolderLayers,
   hasLockedAncestor,
@@ -173,7 +174,11 @@ export function useLayerDocumentOps(
       const dstLayer = currentLayers[dstIdx];
       if (isLayerEffectivelyLocked(currentLayers, dstLayer.id)) return null;
 
-      const nextLayers = currentLayers.filter((l) => l.id !== srcLayer.id);
+      const mergedIds = new Set([srcLayer.id, dstLayer.id]);
+      const rulers = mergedRulers(currentLayers, mergedIds, dstLayer.parentId, dstLayer.id);
+      const nextLayers = currentLayers
+        .filter((l) => l.id !== srcLayer.id)
+        .map((l) => (l.id === dstLayer.id && rulers ? { ...l, rulers } : l));
       layersRef.current = nextLayers;
       setLayers(nextLayers);
       setActiveLayerId(dstLayer.id);

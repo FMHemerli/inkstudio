@@ -12,7 +12,7 @@
 //!    single-submit GPU-to-GPU CoW tile commit across single or multiple layers!
 
 use crate::gpu_texture::EngineTextures;
-use crate::document::{Document, LayerId};
+use crate::document::{Document, LayerId, LayerType};
 use crate::memory::{GpuTileKey, GpuTilePool, ScratchBackend};
 use crate::selection::GpuSelectionOverlay;
 use crate::tiles::{allocate_tile_version, CowTileDelta, RectI32, TileCoord, TileData, TILE_SIZE};
@@ -922,6 +922,12 @@ pub struct GpuLiquifyEngine {
     layers: Vec<LayerWarpState>,
     last_step_instant: Option<Instant>,
     pub total_steps_dispatched: u64,
+}
+
+/// Lines of a vector layer are painted again after every edit, which would undo the warp.
+fn is_warpable(layer: &crate::document::LayerNode) -> bool {
+    let has_lines = layer.meta.layer_type == LayerType::Vector && layer.meta.vector_strokes.is_some();
+    layer.meta.layer_type.has_tiles() && !has_lines
 }
 
 impl GpuLiquifyEngine {
@@ -2811,7 +2817,7 @@ fn collect_folder_liquify_descendants(
                     );
                 }
                 stack.push(child.meta.id.clone());
-            } else if child.meta.layer_type.has_tiles() {
+            } else if is_warpable(child) {
                 let warp_mask = child.grid.has_mask
                     && child.meta.mask_linked.unwrap_or(true)
                     && !child.grid.mask_tiles.is_empty();
@@ -2885,7 +2891,7 @@ pub(crate) fn resolve_liquify_targets(
                 push_or_merge_liquify_spec(
                     &mut specs,
                     l.meta.id.clone(),
-                    l.meta.layer_type.has_tiles(),
+                    is_warpable(l),
                     warp_mask,
                     l.grid.mask_default_value,
                 );
@@ -2913,7 +2919,7 @@ pub(crate) fn resolve_liquify_targets(
                     );
                 }
                 collect_folder_liquify_descendants(doc, &l.meta.id, true, &mut specs);
-            } else if l.meta.layer_type.has_tiles() {
+            } else if is_warpable(l) {
                 let warp_mask = l.grid.has_mask
                     && l.meta.mask_linked.unwrap_or(true)
                     && !l.grid.mask_tiles.is_empty();
@@ -2945,7 +2951,7 @@ pub(crate) fn resolve_liquify_targets(
             {
                 continue;
             }
-            if l.meta.layer_type.has_tiles() {
+            if is_warpable(l) {
                 let warp_mask = l.grid.has_mask
                     && l.meta.mask_linked.unwrap_or(true)
                     && !l.grid.mask_tiles.is_empty();
@@ -2986,7 +2992,7 @@ pub(crate) fn resolve_liquify_targets(
                         );
                     }
                     collect_folder_liquify_descendants(doc, &l.meta.id, true, &mut specs);
-                } else if l.meta.layer_type.has_tiles() {
+                } else if is_warpable(l) {
                     let warp_mask = l.grid.has_mask
                         && l.meta.mask_linked.unwrap_or(true)
                         && !l.grid.mask_tiles.is_empty();

@@ -379,7 +379,6 @@ describe('Layer Mask Clear & Delete targeting', () => {
         layers,
         activeLayerId,
         selectedLayerIds,
-        pushHistoryStepRef: { current: null },
         selectiveUndoRef: { current: () => {} },
         resetZoomAndCenter: vi.fn(),
         navigation: {
@@ -621,6 +620,7 @@ describe('Layer Mask Clear & Delete targeting', () => {
         flipX: false,
         flipY: false,
         perspectiveRuler: null,
+        changeLayerRulers: vi.fn(),
         softProofSettings: {
           enabled: false,
           standard: 'japan-color-2001',
@@ -1075,6 +1075,7 @@ describe('Layer Mask Clear & Delete targeting', () => {
           flipX: false,
           flipY: false,
           perspectiveRuler: null,
+          changeLayerRulers: vi.fn(),
           softProofSettings: {
             enabled: false,
             standard: 'japan-color-2001',
@@ -1448,6 +1449,7 @@ describe('Layer Mask Clear & Delete targeting', () => {
         flipX: false,
         flipY: false,
         perspectiveRuler: null,
+        changeLayerRulers: vi.fn(),
         softProofSettings: {
           enabled: false,
           standard: 'japan-color-2001',

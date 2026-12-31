@@ -19,7 +19,7 @@ const {
   nativeRetouchStepMock,
   nativeRetouchCommitMock,
   nativeRasterizeBezierMock,
-  nativeRasterizeVectorLayerMock,
+  nativeEditVectorLayerMock,
 } = vi.hoisted(() => ({
   nativeFloodFillDocMock: vi.fn(),
   nativeEncloseFillDocMock: vi.fn(),
@@ -33,7 +33,7 @@ const {
   nativeRetouchStepMock: vi.fn(),
   nativeRetouchCommitMock: vi.fn(),
   nativeRasterizeBezierMock: vi.fn(),
-  nativeRasterizeVectorLayerMock: vi.fn(),
+  nativeEditVectorLayerMock: vi.fn(),
 }));
 
 vi.mock('../../../utils/nativeEngineBridge', async (importOriginal) => {
@@ -52,7 +52,7 @@ vi.mock('../../../utils/nativeEngineBridge', async (importOriginal) => {
     nativeRetouchStep: nativeRetouchStepMock,
     nativeRetouchCommit: nativeRetouchCommitMock,
     nativeRasterizeBezier: nativeRasterizeBezierMock,
-    nativeRasterizeVectorLayer: nativeRasterizeVectorLayerMock,
+    nativeEditVectorLayer: nativeEditVectorLayerMock,
     nativeClearToolPreview: vi.fn(async () => {}),
   };
 });
@@ -140,7 +140,7 @@ describe('Layer Mask routing (Fill, Gradient, Shape, Bézier) and hard block (Re
     nativeRetouchStepMock.mockResolvedValue({ x: 0, y: 0, width: 10, height: 10 });
     nativeRetouchCommitMock.mockResolvedValue({ modified: true, layerId: 'art', dirtyRect: { x: 0, y: 0, width: 10, height: 10 } });
     nativeRasterizeBezierMock.mockResolvedValue({ modified: true, layerId: 'vec-1', dirtyRect: { x: 0, y: 0, width: 10, height: 10 } });
-    nativeRasterizeVectorLayerMock.mockResolvedValue({ modified: true, layerId: 'vec-1', dirtyRect: { x: 0, y: 0, width: 10, height: 10 } });
+    nativeEditVectorLayerMock.mockResolvedValue({ modified: true, layerId: 'vec-1', dirtyRect: { x: 0, y: 0, width: 10, height: 10 } });
   });
 
   afterEach(() => {
@@ -421,7 +421,6 @@ describe('Layer Mask routing (Fill, Gradient, Shape, Bézier) and hard block (Re
           isLayerEffectivelyVisible: () => true,
           getCanvasCoords: (e) => ({ x: (e as PtEvent).x, y: (e as PtEvent).y }),
           updateLayerThumbnail: vi.fn(),
-          pushHistoryStep: vi.fn(),
           showToast: toast,
         })
       );
@@ -431,7 +430,7 @@ describe('Layer Mask routing (Fill, Gradient, Shape, Bézier) and hard block (Re
     renderPen().handleCommitPenPath();
 
     expect(showToast).not.toHaveBeenCalled();
-    expect(nativeRasterizeVectorLayerMock).not.toHaveBeenCalled();
+    expect(nativeEditVectorLayerMock).not.toHaveBeenCalled();
     expect(vecLayer.vectorStrokes).toHaveLength(0);
     expect(nativeRasterizeBezierMock).toHaveBeenCalledTimes(1);
     expect(nativeRasterizeBezierMock.mock.calls[0][0]).toMatchObject({

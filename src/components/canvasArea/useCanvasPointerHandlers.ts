@@ -1498,6 +1498,7 @@ export function useCanvasPointerHandlers({
           (tool === 'transform' ||
             (tool === 'retouch' && retouchSettings?.mode === 'clone-stamp') ||
             tool === 'pen' ||
+            tool === 'edit-lines' ||
             tool === '3d')
         ) {
           return false;

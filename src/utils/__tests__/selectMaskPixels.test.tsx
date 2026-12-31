@@ -626,6 +626,7 @@ describe('Select Mask Pixels across RightSidebar, Menus, useSelectionTools, and 
         flipX: false,
         flipY: false,
         perspectiveRuler: null,
+        changeLayerRulers: vi.fn(),
         softProofSettings: {
           enabled: false,
           gamutWarning: false,
@@ -1094,6 +1095,7 @@ describe('Select Mask Pixels across RightSidebar, Menus, useSelectionTools, and 
         flipX: false,
         flipY: false,
         perspectiveRuler: null,
+        changeLayerRulers: vi.fn(),
         softProofSettings: {
           enabled: false,
           gamutWarning: false,
