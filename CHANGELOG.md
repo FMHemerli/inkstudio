@@ -1,5 +1,78 @@
 # Changelog
 
+## v2.5.1
+
+### New
+- The interface can be rearranged much more freely, with no separate edit mode: drag buttons to a new place, and right-click or long-press a panel or a button to change it
+- The toolbar can be changed: drag tools to reorder them, hide the ones you do not need, choose from four button sizes, and show names below or beside the icons. Hidden tools come back from `Add Hidden Buttons` in the right-click menu. Each kind of selection can have its own button
+- Panels can be docked above the canvas: drag a panel to the top edge, or choose `Move to Top Dock` in its menu. `Tool` and `Quick Access` turn into a row of buttons there
+- `Quick Access` can keep a brush together with its size and opacity as one button with your own name. The buttons come in three sizes, and the two larger ones show the brush stroke
+- Tools, panel tabs, and the buttons of the command bar and `Quick Access` can have your own name, icon, and icon color
+- Brush groups can hold other groups. In the `Sub Tool` panel, drag a group onto the middle of another one to put it inside, and click the arrow of the outer group to fold or unfold it. To take a group out, drag it next to another group or choose `Take Out of` in its right-click menu
+- Two larger layer thumbnail sizes, `Extra Large` and `Full Width`. Right-click the button bar of the `Layer` panel to choose one
+- Brushes can have different cursors: a dot, a cross, a pen, an arrow, and more, or your own picture or Windows `.cur` file. Right-click a brush or a group in the `Sub Tool` panel and choose `Cursor...`, or click `Cursor` in `Tool Property`. A cursor can be set for one brush, a whole group, or all brushes, with or without the brush size around it. Exporting a brush to `.inkb` saves its cursor too, your own picture included. `Hide cursor` is now the `Hidden` choice there
+- `Undo Interface Change` in the new right-click menus takes back changes to the interface, up to 30 steps
+- Folders can have layer masks. Use the mask button in the `Layer` panel or `Layer` -> `Layer Mask`: the mask hides parts of everything inside the folder
+- Layer masks can be edited with more tools. Click the mask in the `Layer` panel, and `Move`, `Transform`, `Liquify`, `Gradient`, `Lasso Fill`, the shapes, the fill tools, and the Bezier pen change the mask instead of the picture. `Easy Fill Brush` and the `Retouch` tools do not work on masks
+- Filters and `Tonal Correction` work on layer masks, with a live preview. For example, blur a mask to make its edge soft
+- `Apply Mask` in the right-click menu of a mask, or `Apply Layer Mask` in `Layer` -> `Layer Mask`, erases the hidden parts of a raster layer for good and removes the mask. A shortcut for it can be set in `Preferences` -> `Shortcuts`
+- `Selection from Layer` in the `Select` menu and in the right-click menu makes a selection from a layer or its mask, and can add to the current selection, subtract from it, or intersect with it. `Ctrl+Click` on a mask selects its visible area, with `Shift` to add, `Alt` to subtract, and both to intersect
+- Time-lapse videos show the finished artwork for a second at the start and at the end, with a soft transition to the recording. `Show Finished Artwork` in `Time-lapse Studio` can keep it only at the start, only at the end, or turn it off. The length you choose for the video stays the same
+- The cels in the animation timeline show their drawings. Drag the top edge of the timeline or zoom in to see them larger. `Show drawings on cels` in the menu next to `+ Add Cel` turns them off
+- Cels can be dragged up and down between the tracks of the animation timeline. The layer moves into the folder of the new track
+- Bookmarks in the animation timeline: mark a frame with the bookmark button, or double-click the frame numbers to add one with a name. The arrows next to the button jump between bookmarks, and right-clicking the frame numbers renames or removes one
+- `F13`-`F24` keys can be used in shortcuts, alone or with `Ctrl`, `Shift`, and `Alt`, for programmable keypads and macro keyboards. Press the key while recording a shortcut in `Preferences` -> `Shortcuts`
+- `OKLCH` in the color sliders: lightness, chroma, and hue, next to `RGB`, `HSV`, and `CMYK`
+- Hold `Shift` and drag to draw a straight line: horizontal, vertical, or diagonal. `Shift`+click still connects to the end of the last stroke
+- Click with the `Move` tool to select the layer of the drawing under the pointer. `Click Selects Layer` in its options turns this off
+- `Live Preview` in the options of `Lasso Fill` and `Lasso Erase`: turn it off to see only the outline until you lift the pen
+- Layer thumbnails have a white background, so dark lines are easy to see in a dark theme. Right-click the button bar of the `Layer` panel and choose `Theme Colors` to get the old look back
+- `QuickShape` can be turned on and off in `Tool Property` or with your own shortcut
+- `Open Floating Panels at the Cursor` in `Preferences` -> `Shortcuts`: a floating panel or the `Quick Brush` panel shown with a shortcut opens at the cursor instead of its last place. Off by default
+- The `Sub Tool` panel lists the modes of the current tool, such as `Liquify`, `Fill`, or `Selection`, with icons and shortcuts. They are still in `Tool Property` too. The modes of `Bézier Pen`, `Frame`, and `Eyedropper` can have shortcuts
+- `Support Ink Studio` in the `Help` menu, on the start screen, and in `About Ink Studio` opens the Patreon page. Everything in the app stays free
+
+### Improvements
+- Lines follow the pen more closely on Windows: the canvas reads the pen just before the screen refreshes. On a 60 Hz laptop the delay went from about 15 to 11 ms
+- No more short freeze when you lift the pen after a long stroke. Only the part of the line that changes is drawn again, so the next stroke can start right away. On the same laptop the pause went from 25-50 to about 10-15 ms. It also works with symmetry, dual brushes, and Clip Studio brushes with an ending taper, where the pause could reach 150 ms
+- With smoothing off (`Direct`), a line keeps the shape you see while drawing when you lift the pen
+- A calmer default look: neutral gray panels that do not tint how your colors look, one solid highlight for whatever is picked, and larger small text. It replaces the old dark green `Ink Noir` look, which is gone. Sizes, icons, and lists you have set stay
+- Large circles in `Brush Size` are no longer cut off
+- Plain names for looks, accents, and the two `Focus Mode` presets, such as `Dark Gray` in place of `Graphite Atelier`, and shorter descriptions in `Preferences` and `Appearance Studio`
+- The `Atelier Neutrals & Values` color set is now `Neutrals`, and its `Atelier Cream` color is `Cream`. Color sets you already have keep their names
+- A simpler home screen: canvas sizes, recent files, and nothing twice
+- One button at the top left opens the home screen and brings you back to the canvas, in place of `Home` and `Workspace`
+- New app icon: a dip pen on a sheet of paper, sharp at every size
+- Brush stabilization now follows the path of your pen. Circles stay round and keep their size, sharp turns are no longer cut off with a straight line, and slow strokes are not pulled toward the pen
+- Saved workspaces and `.inkworkspace` files now also keep the toolbar, the command bar and the buttons on the right of the top bar, `Quick Access`, quick brushes, the Focus Mode panels, names and icons, and the layer thumbnail size. Older files work as before
+- The buttons of the command bar can be dragged to reorder them and can show their names
+- Right-click the buttons on the right of the top bar, or the status bar, to choose what they show
+- A linked mask now follows its layer when you move, transform, or liquify it. Click the chain between the layer and its mask to unlink them and move each one separately
+- Masks of text, vector, and adjustment layers can be painted with brushes
+- With a mask selected, `Delete Layer` becomes `Delete Layer Mask` and removes only the mask
+- A disabled mask can no longer be changed by accident: the cursor shows "not allowed", and a message says why. Masks of locked layers can still be turned on and off
+
+### Bug Fixes
+- The eyedropper set to the current layer picks transparent ink on an empty part of the layer, not black
+- Clicking outside the canvas with the eyedropper no longer picks black
+- The color preview of the eyedropper no longer stays on the canvas after quick clicks with `Alt`
+- On Linux with Wayland, sliding the pen on a color swatch or a quick brush no longer closes the app. Swatches and quick brushes can be reordered with the pen
+- Photoshop `Mixer Brush` presets no longer freeze the app, and fast strokes with them no longer lose paint
+- Large imported brushes with very tight spacing no longer slow down the whole window
+- `Invert` in the `Tip` section of `Brush Studio` no longer draws a frame around the tip. Tips already saved with a frame need to be imported again
+- The test sheet in `Brush Studio` now feels the pressure of tablets that work without Windows Ink (WinTab), so the pressure curve and the other pressure settings change the strokes there
+- Strokes on the test sheet in `Brush Studio` look the same while you draw them and after you lift the pen
+- The test sheet in `Brush Studio` no longer stretches the brush when the window has a different shape. Brushes on the canvas were never affected
+- Fixed importing many Procreate or Krita brushes filling up the app's storage (`Storage quota exceeded`) and using far too much memory, which could crash Ink Studio. Storage that is already full is cleaned up on the next launch, and the brushes stay
+- Deleting an imported brush now also removes its saved settings
+- Restoring a session after a crash no longer shows parts of the picture that were hidden by an inverted layer mask
+- Time-lapse videos exported without FFmpeg no longer come out longer than the chosen length because of slow frames, and no longer open on an empty frame
+
+### Contributors
+- @alexrayu (1 pull request)
+- @FMHemerli (1 pull request)
+- @gui-milky (1 pull request)
+
 ## v2.5.0
 
 ### New
