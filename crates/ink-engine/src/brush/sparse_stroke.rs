@@ -24,6 +24,7 @@ use crate::natural_paint::{
 };
 use crate::tiles::{RectI32, SparseLayerGrid, TileCoord, TILE_SIZE};
 use bytemuck::{Pod, Zeroable};
+use rayon::prelude::*;
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, OnceLock};
@@ -516,6 +517,8 @@ pub struct GpuBrushEngine {
     has_frozen_stroke_angle: bool,
     last_stroke_angle_rad: f32,
     avg_pressure: f32,
+    /// While set, dabs are stamped into these tiles only (see [`Self::restamp_changed_tiles`]).
+    only_tiles: Option<HashSet<TileCoord>>,
     dirty_post_tiles: HashSet<TileCoord>,
     use_resolved_output: bool,
     /// True while a Select Pen / Select Eraser stroke is active (disables clipping the live stroke preview to the old selection mask).
@@ -1070,6 +1073,7 @@ impl GpuBrushEngine {
             has_frozen_stroke_angle: false,
             last_stroke_angle_rad: 0.0,
             avg_pressure: 0.5,
+            only_tiles: None,
             dirty_post_tiles: HashSet::new(),
             use_resolved_output: false,
             is_selection_brush_stroke: false,
@@ -2382,6 +2386,82 @@ impl GpuBrushEngine {
         touched
     }
 
+    /// Turns the stroke drawn from `drawn` into the one `finished` describes by redrawing only the
+    /// tiles where the two lists differ. A tile whose dabs are all the same keeps its pixels, which
+    /// are the ones the artist has been looking at. Returns the redrawn tiles, or `None` when the
+    /// change reaches most of the stroke and stamping it again in full is as cheap.
+    pub fn restamp_changed_tiles(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        drawn: &[GpuBrushDab],
+        finished: &[GpuBrushDab],
+    ) -> Option<Vec<TileCoord>> {
+        if !self.active || drawn.is_empty() || finished.is_empty() {
+            return None;
+        }
+        let mut changed: HashSet<TileCoord> = HashSet::new();
+        for i in 0..drawn.len().max(finished.len()) {
+            let (old, new) = (drawn.get(i), finished.get(i));
+            if let (Some(a), Some(b)) = (old, new) {
+                if bytemuck::bytes_of(a) == bytemuck::bytes_of(b) {
+                    continue;
+                }
+            }
+            for dab in old.into_iter().chain(new) {
+                changed.extend(self.dab_tiles(dab));
+            }
+        }
+        let total = self.primary_pool.coord_to_slot.len();
+        if changed.len() * 4 > total * 3 {
+            return None;
+        }
+        if changed.is_empty() {
+            return Some(Vec::new());
+        }
+        // Dropped tiles get a fresh, cleared slot if the finished stroke still touches them.
+        for coord in &changed {
+            self.primary_pool.coord_to_slot.remove(coord);
+            self.mid_pool.coord_to_slot.remove(coord);
+            self.resolved_pool.coord_to_slot.remove(coord);
+        }
+        if self.use_resolved_output {
+            // The wet edge reads across tile borders: tiles next to a dropped one change too.
+            for c in &changed {
+                for (dx, dy) in (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (dx, dy))) {
+                    let near = TileCoord::new(c.tx + dx, c.ty + dy);
+                    if self.primary_pool.get_slot(&near).is_some() {
+                        self.dirty_post_tiles.insert(near);
+                    }
+                }
+            }
+        }
+        let dabs: Vec<GpuBrushDab> = finished
+            .iter()
+            .filter(|d| self.dab_tiles(d).any(|c| changed.contains(&c)))
+            .copied()
+            .collect();
+        self.only_tiles = Some(changed);
+        let touched = self.stamp_dabs(device, queue, &dabs, &[]);
+        self.only_tiles = None;
+        if self.use_resolved_output {
+            self.refresh_resolved_tiles(device, queue);
+        }
+        Some(touched)
+    }
+
+    /// Document tiles `dab` overlaps, the same ones `bin_and_alloc_stream` puts it into.
+    fn dab_tiles(&self, dab: &GpuBrushDab) -> impl Iterator<Item = TileCoord> {
+        let max_tx = (self.doc_width.saturating_sub(1) / TILE_SIZE as u32) as i32;
+        let max_ty = (self.doc_height.saturating_sub(1) / TILE_SIZE as u32) as i32;
+        let (min_x, min_y, max_x, max_y) = dab.doc_bounds();
+        let tx0 = (min_x.floor() as i32).div_euclid(TILE_SIZE as i32).max(0);
+        let ty0 = (min_y.floor() as i32).div_euclid(TILE_SIZE as i32).max(0);
+        let tx1 = (max_x.ceil() as i32).div_euclid(TILE_SIZE as i32).min(max_tx);
+        let ty1 = (max_y.ceil() as i32).div_euclid(TILE_SIZE as i32).min(max_ty);
+        (ty0..=ty1).flat_map(move |ty| (tx0..=tx1).map(move |tx| TileCoord::new(tx, ty)))
+    }
+
     /// Max (tile, dab) pairs per stamp submit: a GPU-time budget (well under the 2 s TDR even
     /// for 256×256 full-tile dabs on an iGPU) that also keeps the instance buffer within the
     /// device's storage-binding and buffer-size limits.
@@ -2827,6 +2907,9 @@ impl GpuBrushEngine {
             }
             for ty in ty0..=ty1 {
                 for tx in tx0..=tx1 {
+                    if self.only_tiles.as_ref().is_some_and(|t| !t.contains(&TileCoord::new(tx, ty))) {
+                        continue;
+                    }
                     pairs.push((tile_sort_key(tx, ty), i as u32));
                 }
             }
@@ -4505,18 +4588,20 @@ impl GpuBrushEngine {
                     return Err(format!("GPU tile commit get_mapped_range failed: {e}"));
                 }
             };
-            for (i, &(coord, _, _, _, new_ver)) in fl.resolved_jobs.iter().enumerate() {
-                let start = i * tile_bytes;
-                let src = &mapped[start..start + tile_bytes];
-                let bytes = match compact_solid_tiles
-                    .then(|| crate::tiles::uniform_rgba8_pixel(src))
-                    .flatten()
-                {
-                    Some(px) => px.to_vec(),
-                    None => src.to_vec(),
-                };
-                tiles.push((coord, bytes, new_ver));
-            }
+            // The pen waits for this copy: spread it over the cores.
+            let pixels: &[u8] = &mapped;
+            tiles.par_extend(
+                fl.resolved_jobs
+                    .par_iter()
+                    .zip(pixels.par_chunks_exact(tile_bytes))
+                    .with_min_len(4)
+                    .map(|(&(coord, _, _, _, new_ver), src)| {
+                        let solid = compact_solid_tiles
+                            .then(|| crate::tiles::uniform_rgba8_pixel(src))
+                            .flatten();
+                        (coord, solid.map_or_else(|| src.to_vec(), |px| px.to_vec()), new_ver)
+                    }),
+            );
             drop(mapped);
             readback_buf.unmap();
 

@@ -58,3 +58,7 @@ wayland-client = "0.31"
 [target.'cfg(target_os = "macos")'.dependencies]
 wgpu = { version = "30", default-features = false, features = ["metal"] }
 libc = "0.2"
+
+# A real window for the pen latency profile (`engine_frame_profile_window_latency`).
+[target.'cfg(target_os = "windows")'.dev-dependencies]
+windows-sys = { version = "0.59", features = ["Win32_UI_WindowsAndMessaging"] }

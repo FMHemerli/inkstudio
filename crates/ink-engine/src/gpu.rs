@@ -573,6 +573,7 @@ pub struct GpuRenderer {
     last_fatal_error: Arc<Mutex<Option<String>>>,
     /// Profiling: CPU nanoseconds spent encoding the last document frame's compositor passes.
     pub last_composite_encode_ns: u64,
+    last_frame_submission: Option<wgpu::SubmissionIndex>,
     /// Linux: reply for a requested viewport frame readback (`request_viewport_capture`).
     #[cfg(target_os = "linux")]
     pending_viewport_capture: Option<crate::types::ViewportFrameReply>,
@@ -880,6 +881,7 @@ impl GpuRenderer {
             device_error_flag: Arc::clone(&env.device_error_flag),
             last_fatal_error: Arc::new(Mutex::new(None)),
             last_composite_encode_ns: 0,
+            last_frame_submission: None,
             #[cfg(target_os = "linux")]
             pending_viewport_capture: None,
             #[cfg(target_os = "linux")]
@@ -1846,6 +1848,7 @@ impl GpuRenderer {
             device_error_flag,
             last_fatal_error,
             last_composite_encode_ns: 0,
+            last_frame_submission: None,
             #[cfg(target_os = "linux")]
             pending_viewport_capture: None,
             #[cfg(target_os = "linux")]
@@ -2032,6 +2035,38 @@ impl GpuRenderer {
             "no wgpu error reported and D3D12 device not removed".to_string()
         } else {
             parts.join("; ")
+        }
+    }
+
+    /// Newest refresh of the display that shows the swapchain. `None` while DXGI has no statistics
+    /// (first frames, mode change, hidden window) or there is no swapchain.
+    #[cfg(target_os = "windows")]
+    pub(crate) fn last_refresh(&self) -> Option<crate::frame_pacing::RefreshSample> {
+        let OutputTarget::Surface { surface, configured: true, .. } = &self.output else {
+            return None;
+        };
+        // SAFETY: read-only query on the live swapchain; the hal guard keeps it alive.
+        let swap_chain = unsafe { surface.as_hal::<wgpu::hal::api::Dx12>() }?.swap_chain()?;
+        let mut stats = windows::Win32::Graphics::Dxgi::DXGI_FRAME_STATISTICS::default();
+        unsafe { swap_chain.GetFrameStatistics(&mut stats) }.ok()?;
+        (stats.SyncQPCTime > 0).then(|| crate::frame_pacing::RefreshSample {
+            at_ms: crate::clock::qpc_to_ms(stats.SyncQPCTime),
+            count: stats.SyncRefreshCount,
+        })
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    pub(crate) fn last_refresh(&self) -> Option<crate::frame_pacing::RefreshSample> {
+        None
+    }
+
+    /// Waits until the GPU has finished the last document frame, at most `timeout`.
+    pub(crate) fn wait_last_frame(&self, timeout: std::time::Duration) {
+        if let Some(index) = self.last_frame_submission.clone() {
+            let _ = self.device.poll(wgpu::PollType::Wait {
+                submission_index: Some(index),
+                timeout: Some(timeout),
+            });
         }
     }
 
@@ -2894,6 +2929,15 @@ impl GpuRenderer {
     ) -> Vec<TileCoord> {
         self.brush_engine
             .stamp_dabs(&self.device, &self.queue, primary_dabs, secondary_dabs)
+    }
+
+    /// See [`SparseStrokeEngine::restamp_changed_tiles`](crate::brush).
+    pub(crate) fn restamp_changed_stroke_tiles(
+        &mut self,
+        drawn: &[GpuBrushDab],
+        finished: &[GpuBrushDab],
+    ) -> Option<Vec<TileCoord>> {
+        self.brush_engine.restamp_changed_tiles(&self.device, &self.queue, drawn, finished)
     }
 
     /// Commits all touched sparse GPU stroke tiles directly into `GpuTilePool` LOD 0 slots
@@ -6036,7 +6080,7 @@ impl GpuRenderer {
             ),
             None => None,
         };
-        self.queue.submit(Some(encoder.finish()));
+        self.last_frame_submission = Some(self.queue.submit(Some(encoder.finish())));
         #[cfg(target_os = "linux")]
         let acquired_surface_tex =
             self.discard_frame_rendered_offscreen(acquired_surface_tex, capture_offscreen.is_some());
@@ -6275,7 +6319,7 @@ impl GpuRenderer {
             ),
             None => None,
         };
-        self.queue.submit(Some(encoder.finish()));
+        self.last_frame_submission = Some(self.queue.submit(Some(encoder.finish())));
         #[cfg(target_os = "linux")]
         let acquired_surface_tex =
             self.discard_frame_rendered_offscreen(acquired_surface_tex, capture_offscreen.is_some());

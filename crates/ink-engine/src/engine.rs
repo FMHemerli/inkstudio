@@ -129,6 +129,18 @@ pub struct EnginePerfCounters {
     pub ns_commit_mipmaps: AtomicU64,
     /// Slowest single frame (acquire → present [→ GPU idle]).
     pub ns_frame_max: AtomicU64,
+    /// Age of the newest pen sample of each frame when the display took the frame, and how many
+    /// frames were measured.
+    pub ns_input_to_refresh: AtomicU64,
+    pub input_to_refresh_frames: AtomicU64,
+    /// Frames started late (see `frame_pacing`) that missed their refresh.
+    pub late_frames: AtomicU64,
+    /// Draws every frame right after the refresh instead of just before the next one.
+    pub no_late_start: AtomicBool,
+    /// Stamps every finished stroke again in full instead of only the tiles that changed.
+    pub no_partial_restamp: AtomicBool,
+    /// Strokes finished by redrawing only the changed tiles.
+    pub partial_restamps: AtomicU64,
     pub profiled_frames: AtomicU64,
     pub profiled_commits: AtomicU64,
     /// Frames slower than one 60 Hz refresh (16.7 ms).
@@ -158,6 +170,9 @@ pub struct EnginePerfStages {
     pub ns_commit_apply: u64,
     pub ns_commit_mipmaps: u64,
     pub ns_frame_max: u64,
+    pub ns_input_to_refresh: u64,
+    pub input_to_refresh_frames: u64,
+    pub late_frames: u64,
 }
 
 #[inline]
@@ -714,7 +729,25 @@ impl EngineHandle {
             ns_commit_apply: c.ns_commit_apply.load(Ordering::Relaxed),
             ns_commit_mipmaps: c.ns_commit_mipmaps.load(Ordering::Relaxed),
             ns_frame_max: c.ns_frame_max.load(Ordering::Relaxed),
+            ns_input_to_refresh: c.ns_input_to_refresh.load(Ordering::Relaxed),
+            input_to_refresh_frames: c.input_to_refresh_frames.load(Ordering::Relaxed),
+            late_frames: c.late_frames.load(Ordering::Relaxed),
         }
+    }
+
+    /// Turns the late frame start off or on, to compare pen latency with and without it.
+    pub fn set_late_frame_start(&self, enabled: bool) {
+        self.perf_counters.no_late_start.store(!enabled, Ordering::Relaxed);
+    }
+
+    /// Turns redrawing only the changed tiles at pen-up off or on, to compare both ways.
+    pub fn set_partial_restamp(&self, enabled: bool) {
+        self.perf_counters.no_partial_restamp.store(!enabled, Ordering::Relaxed);
+    }
+
+    /// Strokes finished by redrawing only the tiles that changed at pen-up.
+    pub fn partial_restamps(&self) -> u64 {
+        self.perf_counters.partial_restamps.load(Ordering::Relaxed)
     }
 
     pub fn reset_perf_stages(&self) {
@@ -735,6 +768,9 @@ impl EngineHandle {
             &c.ns_commit_apply,
             &c.ns_commit_mipmaps,
             &c.ns_frame_max,
+            &c.ns_input_to_refresh,
+            &c.input_to_refresh_frames,
+            &c.late_frames,
         ] {
             a.store(0, Ordering::Relaxed);
         }
@@ -967,6 +1003,9 @@ struct ActiveGpuStroke {
     secondary_emitter: Option<StrokeDabEmitter>,
     /// Mirrored / rotated secondary symmetry branches captured at stroke start (empty when off).
     symmetry_branches: Vec<SymmetryBranch>,
+    /// Dabs stamped so far, so the pen-up can redraw only what it changes. Kept when
+    /// [`Self::keeps_drawn_dabs`] says they describe the drawn pixels exactly.
+    drawn_dabs: Vec<GpuBrushDab>,
     /// Lazy Copy-on-Write tile snapshots captured BEFORE the first dab touches `(tx, ty)`.
     before_tiles: HashMap<TileCoord, Option<Arc<TileData>>>,
     /// Lazy Copy-on-Write mask tile snapshots when `is_mask_stroke == true`.
@@ -975,6 +1014,19 @@ struct ActiveGpuStroke {
     /// committed deltas record THIS epoch, so a peer tile that lands while the pen is down makes
     /// the tile count as contested for selective undo (instead of being wiped by Ctrl+Z).
     before_epochs: HashMap<TileCoord, u64>,
+}
+
+impl ActiveGpuStroke {
+    /// Batches with symmetry copies, a second tip or merged dabs depend on how the input was split
+    /// into frames, and a stroke that is not stamped again at pen-up has no use for the list.
+    fn keeps_drawn_dabs(&self) -> bool {
+        matches!(self.kind, ActiveStrokeKind::Stamp)
+            && self.brush.requires_finalize_reraster()
+            && !self.brush.csp_rules
+            && self.brush.wash().is_none()
+            && self.secondary_emitter.is_none()
+            && self.symmetry_branches.is_empty()
+    }
 }
 
 /// Longest side of layer thumbnails when the app has not asked for larger ones.
@@ -1447,6 +1499,9 @@ struct EngineThreadState {
     newest_input_timestamp_ms: f64,
     ema_frame_time_ms: f32,
     ema_input_latency_ms: f32,
+    frame_pacer: crate::frame_pacing::FramePacer,
+    /// Newest pen sample of the frame waiting for its refresh.
+    presented_input_ms: f64,
     ema_sync_readback_ms: f32,
     last_present_ms: f64,
     ema_active_frame_interval_ms: f32,
@@ -1624,6 +1679,8 @@ impl EngineThreadState {
             newest_input_timestamp_ms: 0.0,
             ema_frame_time_ms: 0.0,
             ema_input_latency_ms: 0.0,
+            frame_pacer: Default::default(),
+            presented_input_ms: 0.0,
             ema_sync_readback_ms: 0.0,
             last_present_ms: 0.0,
             ema_active_frame_interval_ms: 0.0,
@@ -2591,6 +2648,7 @@ impl EngineThreadState {
             primary_emitter,
             secondary_emitter,
             symmetry_branches,
+            drawn_dabs: Vec::new(),
             before_tiles: HashMap::with_capacity(32),
             before_mask_tiles: HashMap::with_capacity(16),
             before_epochs: HashMap::with_capacity(32),
@@ -2769,6 +2827,9 @@ impl EngineThreadState {
                     );
                 }
                 self.active_stroke_dabs += self.pending_stamp_primary_dabs.len() as u64;
+                if active.keeps_drawn_dabs() {
+                    active.drawn_dabs.extend_from_slice(&self.pending_stamp_primary_dabs);
+                }
                 let mut union_bounds: Option<(f32, f32, f32, f32)> = None;
                 for d in self
                     .pending_stamp_primary_dabs
@@ -3095,6 +3156,24 @@ impl EngineThreadState {
             .fetch_add(1, Ordering::Relaxed);
     }
 
+    /// Pen-up usually changes only the tip of a line: redraws the tiles where `finished` differs
+    /// from what is already drawn. `None` when the whole stroke must be stamped again.
+    fn restamp_changed_tiles(
+        &mut self,
+        active: &ActiveGpuStroke,
+        finished: &[GpuBrushDab],
+    ) -> Option<Vec<TileCoord>> {
+        if active.drawn_dabs.is_empty()
+            || self.perf_counters.no_partial_restamp.load(Ordering::Relaxed)
+        {
+            return None;
+        }
+        let redrawn = self.renderer.restamp_changed_stroke_tiles(&active.drawn_dabs, finished)?;
+        self.perf_counters.stamp_dispatches.fetch_add(1, Ordering::Relaxed);
+        self.perf_counters.partial_restamps.fetch_add(1, Ordering::Relaxed);
+        Some(redrawn)
+    }
+
     fn finish_and_commit_gpu_stroke_inner(&mut self, lift_timestamp_ms: f64) {
         if self.is_cpu_mode() || self.krita_stroke.is_some() {
             self.cpu_finish_and_commit_stroke(lift_timestamp_ms);
@@ -3240,6 +3319,9 @@ impl EngineThreadState {
                                 .fetch_add(1, Ordering::Relaxed);
                             self.capture_cow_before_tiles(&mut active, &newly_touched);
                         }
+                    } else if let Some(redrawn) = self.restamp_changed_tiles(&active, &p_dabs) {
+                        self.active_stroke_dabs = p_dabs.len() as u64;
+                        self.capture_cow_before_tiles(&mut active, &redrawn);
                     } else {
                         self.renderer.begin_gpu_stroke(
                             doc_w,
@@ -5774,6 +5856,46 @@ impl EngineThreadState {
         true
     }
 
+    /// Called with the swapchain buffer in hand: waits so the input drain that follows reads the
+    /// pen as late as the display allows.
+    fn start_frame_late(&mut self, blocked_ms: f64) {
+        let Some(renderer) = self.renderer.0.as_ref() else { return };
+        if renderer.is_software_adapter() {
+            return;
+        }
+        let now = clock::now_ms();
+        let input_ms = std::mem::take(&mut self.presented_input_ms);
+        // The buffer came free because the display took the previous frame.
+        if blocked_ms > 0.5 && input_ms > 0.0 && now > input_ms {
+            let c = &self.perf_counters;
+            c.ns_input_to_refresh.fetch_add(((now - input_ms) * 1e6) as u64, Ordering::Relaxed);
+            c.input_to_refresh_frames.fetch_add(1, Ordering::Relaxed);
+        }
+        if self.perf_counters.no_late_start.load(Ordering::Relaxed) {
+            return;
+        }
+        let late_before = self.frame_pacer.late_frames();
+        let delay_ms = self.frame_pacer.delay_ms(now, blocked_ms, renderer.last_refresh());
+        self.perf_counters
+            .late_frames
+            .fetch_add(self.frame_pacer.late_frames() - late_before, Ordering::Relaxed);
+        if delay_ms > 0.0 {
+            std::thread::sleep(Duration::from_secs_f64(delay_ms / 1000.0));
+        }
+    }
+
+    /// Measures how long the frame just presented took on the CPU and GPU. The wait costs nothing:
+    /// the next frame cannot start before the refresh anyway.
+    fn measure_frame_cost(&mut self, blocked_ms: f64, frame_start_ms: f64) {
+        if !self.frame_pacer.wants_cost(blocked_ms) {
+            return;
+        }
+        if let Some(renderer) = self.renderer.0.as_ref() {
+            renderer.wait_last_frame(Duration::from_millis(20));
+            self.frame_pacer.note_cost(clock::now_ms() - frame_start_ms);
+        }
+    }
+
     fn render_and_present(&mut self, _frame_start_ms: f64) {
         if self.is_cpu_mode() {
             self.cpu_render_and_present();
@@ -5822,7 +5944,8 @@ impl EngineThreadState {
             }
         };
 
-        add_elapsed_ns(&self.perf_counters.ns_acquire, t_acquire);
+        let blocked_ms = add_elapsed_ns(&self.perf_counters.ns_acquire, t_acquire) as f64 / 1e6;
+        self.start_frame_late(blocked_ms);
 
         // Measure pure CPU+GPU frame render time starting right after VSync acquire
         let frame_start_ms = clock::now_ms();
@@ -6025,8 +6148,10 @@ impl EngineThreadState {
                             self.ema_input_latency_ms * 0.75 + lat * 0.25
                         };
                     }
+                    self.presented_input_ms = self.newest_input_timestamp_ms;
                     self.newest_input_timestamp_ms = 0.0;
                 }
+                self.measure_frame_cost(blocked_ms, frame_start_ms);
 
                 self.total_frames = self.total_frames.saturating_add(1);
 
@@ -6278,6 +6403,7 @@ impl EngineThreadState {
         match rebuild_res {
             Ok(Ok(fresh)) => {
                 self.consecutive_failed_rebuilds = 0;
+                self.frame_pacer.reset();
                 set_render_thread_priority_for_adapter(fresh.is_software_adapter());
                 self.renderer.0 = Some(fresh);
                 // These calls upload textures through the new queue. If that device is already

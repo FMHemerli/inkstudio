@@ -3,10 +3,20 @@
 
 #[cfg(target_os = "windows")]
 pub fn now_ms() -> f64 {
+    use windows_sys::Win32::System::Performance::QueryPerformanceCounter;
+
+    unsafe {
+        let mut now = 0i64;
+        QueryPerformanceCounter(&mut now);
+        qpc_to_ms(now)
+    }
+}
+
+/// A raw `QueryPerformanceCounter` value (e.g. from DXGI statistics) in [`now_ms`] time.
+#[cfg(target_os = "windows")]
+pub(crate) fn qpc_to_ms(ticks: i64) -> f64 {
     use std::sync::LazyLock;
-    use windows_sys::Win32::System::Performance::{
-        QueryPerformanceCounter, QueryPerformanceFrequency,
-    };
+    use windows_sys::Win32::System::Performance::QueryPerformanceFrequency;
 
     static FREQ_PER_MS: LazyLock<f64> = LazyLock::new(|| unsafe {
         let mut f = 0i64;
@@ -18,11 +28,7 @@ pub fn now_ms() -> f64 {
         }
     });
 
-    unsafe {
-        let mut now = 0i64;
-        QueryPerformanceCounter(&mut now);
-        (now as f64) / *FREQ_PER_MS
-    }
+    ticks as f64 / *FREQ_PER_MS
 }
 
 #[cfg(not(target_os = "windows"))]

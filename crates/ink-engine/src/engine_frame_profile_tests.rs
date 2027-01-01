@@ -98,11 +98,15 @@ fn build_document() -> Document {
 }
 
 fn spawn_engine() -> Option<(EngineHandle, InputProducers)> {
+    spawn_engine_on(SurfaceTarget::Headless {
+        width: view_w(),
+        height: view_h(),
+    })
+}
+
+fn spawn_engine_on(target: SurfaceTarget) -> Option<(EngineHandle, InputProducers)> {
     let (handle, producers) = EngineHandle::spawn(
-        SurfaceTarget::Headless {
-            width: view_w(),
-            height: view_h(),
-        },
+        target,
         EngineConfig {
             doc_width: DOC_W,
             doc_height: DOC_H,
@@ -117,6 +121,8 @@ fn spawn_engine() -> Option<(EngineHandle, InputProducers)> {
         },
     )
     .ok()?;
+    // `INK_PROF_FULL_RESTAMP=1` stamps every finished stroke again in full, for comparison.
+    handle.set_partial_restamp(std::env::var_os("INK_PROF_FULL_RESTAMP").is_none());
     {
         let docs = handle.documents();
         let mut mgr = docs.write();
@@ -411,6 +417,124 @@ fn test_first_strokes_compile_no_shaders_after_prewarm() {
     assert!(stalls.is_empty(), "compiled while drawing: {stalls:?}");
 }
 
+/// Redrawing only the changed tiles at pen-up must leave the same picture as stamping the whole
+/// stroke again.
+#[test]
+fn test_partial_restamp_matches_full_restamp() {
+    const SIZE: u32 = 2048;
+    const SAMPLES: usize = 90;
+    let _dx12_guard = crate::lock_dx12_test();
+    let Ok((handle, mut producers)) = EngineHandle::spawn(
+        SurfaceTarget::Headless { width: SIZE, height: SIZE },
+        EngineConfig { doc_width: SIZE, doc_height: SIZE, ..Default::default() },
+    ) else {
+        eprintln!("Skipping partial restamp test (no GPU adapter)");
+        return;
+    };
+    handle.send_command(EngineCommand::SetVisible(true));
+    handle.send_command(EngineCommand::SetViewport(ViewportRect {
+        x_px: 0,
+        y_px: 0,
+        width_px: SIZE,
+        height_px: SIZE,
+        dpr: 1.0,
+    }));
+    handle.send_command(EngineCommand::SetCamera(CameraState {
+        pan_x: SIZE as f32 * 0.5,
+        pan_y: SIZE as f32 * 0.5,
+        zoom: 1.0,
+        rotation: 0.0,
+        flip_x: false,
+        flip_y: false,
+    }));
+    let pen = NativeBrushConfig {
+        size: 24.0,
+        hardness: 0.7,
+        spacing: 0.1,
+        min_size_factor: 0.0,
+        use_pressure: true,
+        ..Default::default()
+    };
+    assert!(pen.requires_finalize_reraster());
+    let see_through = NativeBrushConfig { size: 60.0, hardness: 0.2, flow: 0.3, opacity: 0.6, ..pen.clone() };
+    let eraser = NativeBrushConfig { is_eraser: true, ..pen.clone() };
+    let wet = NativeBrushConfig { size: 60.0, flow: 0.35, wet_edge: 0.6, ..pen.clone() };
+    let paper = NativeBrushConfig {
+        paper_texture_key: Some("canvas-weave".to_string()),
+        grain: 0.8,
+        paper_texture_apply_each_plot: false,
+        ..pen.clone()
+    };
+
+    let mut draw = |brush: &NativeBrushConfig, partial: bool, id: &str| {
+        let mut doc = Document::new_blank(
+            id,
+            id,
+            CanvasDimensions { width: SIZE, height: SIZE, dpi: 72 },
+            CanvasColorMode::Color,
+            "white",
+            60.0,
+            20,
+        );
+        let meta = LayerNodeMeta::new_raster("ink".to_string(), "Ink".to_string());
+        let layer_id = doc.add_layer(meta, None, true, false).id;
+        let _ = doc.layer_mut(&layer_id).unwrap().grid.write_rgba8_rect(
+            &[140u8; 600 * 600 * 4],
+            RectI32 { x: 700, y: 700, width: 600, height: 600 },
+            0,
+            None,
+        );
+        handle.documents().write().insert_and_activate(doc);
+        handle.send_command(EngineCommand::SyncActiveDocument);
+        handle.send_command(EngineCommand::SetFullBrushConfig(Box::new(brush.clone())));
+        handle.set_partial_restamp(partial);
+        for _ in handle.events().try_iter() {}
+        let t0 = clock::now_ms();
+        for i in 0..SAMPLES {
+            let t = i as f32 / (SAMPLES - 1) as f32;
+            // Crosses itself, and the pen lifts with falling pressure.
+            let (x, y) = (200.0 + 1600.0 * t, 1000.0 + 600.0 * (t * 9.0).sin() * (1.0 - t));
+            let phase = if i == 0 { 1 } else if i == SAMPLES - 1 { 3 } else { 2 };
+            let p = (0.2 + 1.5 * t).min(0.9).min((1.0 - t) * 12.0);
+            producers.wintab.push_batch(&[sample(t0 + i as f64 * 4.0, x, y, p, phase)]);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        let deadline = Instant::now() + crate::COLD_SHADER_TIMEOUT;
+        while !handle.events().try_iter().any(|ev| matches!(ev, EngineEvent::StrokeCommitted { .. })) {
+            assert!(Instant::now() < deadline, "no commit");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let docs = handle.documents();
+        let mgr = docs.read();
+        let layer = mgr.get_document(id).unwrap().layer(&layer_id).unwrap();
+        let mut tiles: Vec<_> = layer
+            .grid
+            .tiles
+            .iter()
+            .map(|(c, t)| ((c.ty, c.tx), t.to_rgba8(Some(mgr.scratch_backend().as_ref()), false).unwrap()))
+            .collect();
+        tiles.sort();
+        tiles
+    };
+    for (i, (name, brush)) in [("pen", pen), ("see-through", see_through), ("eraser", eraser), ("wet edge", wet), ("paper", paper)].iter().enumerate() {
+        let full = draw(brush, false, &format!("full-{i}"));
+        assert_eq!(handle.partial_restamps(), i as u64);
+        let partial = draw(brush, true, &format!("partial-{i}"));
+        assert_eq!(handle.partial_restamps(), i as u64 + 1, "{name} was stamped again in full");
+        let coords = |t: &[((i32, i32), Vec<u8>)]| t.iter().map(|(c, _)| *c).collect::<Vec<_>>();
+        assert_eq!(coords(&full), coords(&partial), "{name}");
+        let worst = full
+            .iter()
+            .zip(&partial)
+            .flat_map(|((_, a), (_, b))| a.iter().zip(b))
+            .map(|(a, b)| a.abs_diff(*b))
+            .max()
+            .unwrap();
+        println!("{name}: {} tiles, largest difference {worst}", full.len());
+        assert!(worst <= 2, "{name}: {worst}");
+    }
+}
+
 #[test]
 #[ignore]
 fn engine_frame_profile_live_strokes() {
@@ -430,7 +554,7 @@ fn engine_frame_profile_live_strokes() {
     let base = NativeBrushConfig {
         fg_color: [0.08, 0.1, 0.2],
         stabilization: 0.0,
-        smoothing: false,
+        smoothing: true,
         post_correction: 0,
         ..Default::default()
     };
@@ -524,6 +648,89 @@ fn engine_frame_profile_live_strokes() {
         }
     }
     handle.set_gpu_sync_profiling(false);
+}
+
+/// Pen latency on a real window: how old the newest pen sample is when the display takes the
+/// frame, with frames drawn right after the refresh and just before the next one.
+#[cfg(target_os = "windows")]
+#[test]
+#[ignore]
+fn engine_frame_profile_window_latency() {
+    use windows::Win32::Graphics::DirectComposition::{
+        DCompositionCreateDevice2, IDCompositionDevice,
+    };
+    use windows_core::{w, Interface};
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+
+    let _dx12_guard = crate::lock_dx12_test();
+    let (w, h) = (view_w().min(1600), view_h().min(900));
+    unsafe {
+        let hwnd = CreateWindowExW(
+            WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+            w!("STATIC").as_ptr(),
+            std::ptr::null(),
+            WS_POPUP,
+            0,
+            0,
+            w as i32,
+            h as i32,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null(),
+        );
+        assert!(!hwnd.is_null());
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        let device: IDCompositionDevice =
+            DCompositionCreateDevice2(None::<&windows_core::IUnknown>).unwrap();
+        let target = device
+            .CreateTargetForHwnd(windows::Win32::Foundation::HWND(hwnd as _), false)
+            .unwrap();
+        let visual = device.CreateVisual().unwrap();
+        target.SetRoot(&visual).unwrap();
+        device.Commit().unwrap();
+        let commit_ptr = device.as_raw() as usize;
+        let surface = SurfaceTarget::CompositionVisual {
+            visual_ptr: visual.as_raw() as usize,
+            on_configured: std::sync::Arc::new(move || {
+                let raw = commit_ptr as *mut core::ffi::c_void;
+                let _ = IDCompositionDevice::from_raw_borrowed(&raw).unwrap().Commit();
+                crate::types::CompositionCommitStatus::Committed
+            }),
+            on_recover_visual: None,
+        };
+        let Some((handle, mut producers)) = spawn_engine_on(surface) else { return };
+        handle.send_command(EngineCommand::SetViewport(ViewportRect {
+            x_px: 0,
+            y_px: 0,
+            width_px: w,
+            height_px: h,
+            dpr: 1.0,
+        }));
+        let pen = NativeBrushConfig { size: 12.0, hardness: 0.95, spacing: 0.1, ..Default::default() };
+        let airbrush = NativeBrushConfig { size: 400.0, hardness: 0.0, flow: 0.08, spacing: 0.06, ..pen.clone() };
+        for (name, brush) in [("pen 12px", pen), ("airbrush 400px", airbrush)] {
+            handle.send_command(EngineCommand::SetFullBrushConfig(Box::new(brush)));
+            play_stroke(&handle, &mut producers);
+            for round in 0..3 {
+                for late in [false, true] {
+                    handle.set_late_frame_start(late);
+                    handle.reset_perf_stages();
+                    assert!(play_stroke(&handle, &mut producers));
+                    let s = handle.perf_stages();
+                    println!(
+                        "[window-latency] {name} round {round} late start={late:<5} pen to refresh={:.2} ms  frames={} measured={} late frames={}",
+                        s.ns_input_to_refresh as f64 / 1e6 / s.input_to_refresh_frames.max(1) as f64,
+                        s.frames,
+                        s.input_to_refresh_frames,
+                        s.late_frames,
+                    );
+                }
+            }
+        }
+        drop(handle);
+        DestroyWindow(hwnd);
+    }
 }
 
 #[cfg(target_os = "windows")]

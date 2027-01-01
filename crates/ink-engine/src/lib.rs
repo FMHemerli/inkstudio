@@ -17,6 +17,7 @@ pub mod compositor;
 pub mod cpu;
 pub mod document;
 pub mod engine;
+pub mod frame_pacing;
 pub mod gpu;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod gpu_adapters;
