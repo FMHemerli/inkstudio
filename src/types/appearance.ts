@@ -1,5 +1,4 @@
 export type BuiltInLookPresetId =
-  | 'ink-noir'
   | 'studio-grey'
   | 'graphite-atelier'
   | 'obsidian-oled'
@@ -173,11 +172,6 @@ export interface LookPresetDefinition {
   /** Hue bias when warmth is negative (cool architectural slate). */
   coolHue: number;
   /**
-   * Optional warm text tint (e.g. cream type on the Ink Noir splash look). Applied only while
-   * warmth is positive; `chromaScale` multiplies the surface chroma for text/icon tones.
-   */
-  textTint?: { h: number; chromaScale: number };
-  /**
    * Solid fill of selected and active items instead of a tint of the accent, `step` lighter than
    * the panel. Text, icons and the accent are kept readable on it. For dark looks only.
    */
@@ -200,7 +194,6 @@ export interface AccentPigmentDefinition {
 
 /** Every look the engine can render (includes retired looks so saved themes keep working). */
 export const BUILT_IN_LOOK_PRESET_IDS: readonly BuiltInLookPresetId[] = [
-  'ink-noir',
   'studio-grey',
   'graphite-atelier',
   'obsidian-oled',
@@ -216,11 +209,10 @@ export const BUILT_IN_LOOK_PRESET_IDS: readonly BuiltInLookPresetId[] = [
 ] as const;
 
 /**
- * Looks offered as one-click cards in Appearance Studio. Ink Noir (2.0) takes Sumi Sepia's slot;
- * Sumi Sepia stays renderable for existing saved themes, curated mixes and imported .inktheme files.
+ * Looks offered as one-click cards in Appearance Studio. Dark Brown is not among them, it only
+ * stays renderable for existing saved themes, curated mixes and imported .inktheme files.
  */
 export const PICKER_LOOK_PRESET_IDS: readonly BuiltInLookPresetId[] = [
-  'ink-noir',
   'studio-grey',
   'graphite-atelier',
   'obsidian-oled',
@@ -235,26 +227,10 @@ export const PICKER_LOOK_PRESET_IDS: readonly BuiltInLookPresetId[] = [
 ] as const;
 
 export const LOOK_PRESETS: Record<BuiltInLookPresetId, LookPresetDefinition> = {
-  'ink-noir': {
-    id: 'ink-noir',
-    label: 'Ink Noir',
-    description: 'Ink Studio 2.0 signature look: deep olive-black with warm cream type',
-    colorScheme: 'dark',
-    // Void lands on the splash background (#080902), panels sit one quiet step above it
-    panelL: 0.198,
-    canvasMatteL: 0.14,
-    defaultWarmth: 70,
-    defaultContrast: 1.08,
-    defaultBorderCrispness: 50,
-    warmHue: 114,
-    coolHue: 250,
-    // Cream text like the splash wordmark (#f1eee6)
-    textTint: { h: 90, chromaScale: 0.85 },
-  },
   'studio-grey': {
     id: 'studio-grey',
-    label: 'Studio Grey',
-    description: 'Medium grey panels with clear edges, visible fields and solid blue-grey selections',
+    label: 'Gray',
+    description: 'Medium gray panels with clear edges, visible fields and solid blue-gray selections',
     colorScheme: 'dark',
     panelL: 0.367,
     canvasMatteL: 0.295,
@@ -269,8 +245,8 @@ export const LOOK_PRESETS: Record<BuiltInLookPresetId, LookPresetDefinition> = {
   },
   'graphite-atelier': {
     id: 'graphite-atelier',
-    label: 'Graphite Atelier',
-    description: 'Neutral charcoal dark studio calibrated for color-accurate painting',
+    label: 'Dark Gray',
+    description: 'Neutral dark gray panels',
     colorScheme: 'dark',
     panelL: 0.2435,
     canvasMatteL: 0.2,
@@ -282,8 +258,8 @@ export const LOOK_PRESETS: Record<BuiltInLookPresetId, LookPresetDefinition> = {
   },
   'obsidian-oled': {
     id: 'obsidian-oled',
-    label: 'Obsidian OLED',
-    description: 'Deep low-glare neutral dark surfaces for late-night sessions',
+    label: 'Black',
+    description: 'Almost black panels for working at night',
     colorScheme: 'dark',
     panelL: 0.178,
     canvasMatteL: 0.115,
@@ -295,8 +271,8 @@ export const LOOK_PRESETS: Record<BuiltInLookPresetId, LookPresetDefinition> = {
   },
   'studio-neutral-18': {
     id: 'studio-neutral-18',
-    label: 'Studio Neutral 18',
-    description: 'Achromatic mid-grey studio tone for unbiased value and color judgment',
+    label: '18% Gray',
+    description: 'Neutral mid-gray panels that make colors easier to judge',
     colorScheme: 'dark',
     panelL: 0.405,
     canvasMatteL: 0.465,
@@ -308,8 +284,8 @@ export const LOOK_PRESETS: Record<BuiltInLookPresetId, LookPresetDefinition> = {
   },
   'warm-paper-light': {
     id: 'warm-paper-light',
-    label: 'Warm Paper Light',
-    description: 'Low-glare cotton drafting paper for comfortable daylight work',
+    label: 'Warm White',
+    description: 'Light panels with a warm paper tint',
     colorScheme: 'light',
     panelL: 0.915,
     canvasMatteL: 0.84,
@@ -321,8 +297,8 @@ export const LOOK_PRESETS: Record<BuiltInLookPresetId, LookPresetDefinition> = {
   },
   'daylight-crisp': {
     id: 'daylight-crisp',
-    label: 'Daylight Crisp',
-    description: 'High-clarity neutral daylight studio with refined machined contrast',
+    label: 'White',
+    description: 'Nearly white panels with a slightly cool tint',
     colorScheme: 'light',
     panelL: 0.94,
     canvasMatteL: 0.868,
@@ -334,8 +310,8 @@ export const LOOK_PRESETS: Record<BuiltInLookPresetId, LookPresetDefinition> = {
   },
   'sumi-sepia': {
     id: 'sumi-sepia',
-    label: 'Sumi Sepia',
-    description: 'Warm ink-stone dark atelier with subtle organic tone',
+    label: 'Dark Brown',
+    description: 'Dark panels with a warm brown tint',
     colorScheme: 'dark',
     panelL: 0.24,
     canvasMatteL: 0.19,
@@ -348,7 +324,7 @@ export const LOOK_PRESETS: Record<BuiltInLookPresetId, LookPresetDefinition> = {
   'old-beige': {
     id: 'old-beige',
     label: 'Old Beige',
-    description: 'Sandy beige panels and a grey desk, like desktop programs of the early 2000s',
+    description: 'Sandy beige panels and a gray desk, like desktop programs of the early 2000s',
     colorScheme: 'light',
     panelL: 0.926,
     canvasMatteL: 0.6,
@@ -431,51 +407,50 @@ export const BUILT_IN_ACCENT_PIGMENT_IDS: readonly BuiltInAccentPigmentId[] = [
 export const ACCENT_PIGMENTS: Record<BuiltInAccentPigmentId, AccentPigmentDefinition> = {
   neutral: {
     id: 'neutral',
-    label: 'Neutral Graphite',
-    description: 'Strictly achromatic monochrome accent for zero color bias',
+    label: 'Neutral',
+    description: 'Accent without any color',
     dark: { l: 0.922, c: 0, h: 0 },
     light: { l: 0.245, c: 0, h: 0 },
   },
   jade: {
     id: 'jade',
-    label: 'Jade Mist',
-    description: 'Soft celadon mint from the Ink Studio 2.0 splash',
-    // Matches the splash progress bar (#8fc2a6)
+    label: 'Mint',
+    description: 'Soft mint green',
     dark: { l: 0.77, c: 0.067, h: 160 },
     light: { l: 0.5, c: 0.085, h: 162 },
   },
   vermilion: {
     id: 'vermilion',
-    label: 'Vermilion Seal',
-    description: 'Restrained cinnabar stamp pigment',
+    label: 'Red',
+    description: 'Muted red',
     dark: { l: 0.68, c: 0.145, h: 30 },
     light: { l: 0.48, c: 0.155, h: 29 },
   },
   prussian: {
     id: 'prussian',
-    label: 'Prussian Blue',
-    description: 'Composed architectural studio blue',
+    label: 'Blue',
+    description: 'Calm blue',
     dark: { l: 0.69, c: 0.115, h: 248 },
     light: { l: 0.46, c: 0.125, h: 250 },
   },
   matcha: {
     id: 'matcha',
-    label: 'Matcha Celadon',
-    description: 'Calm mineral botanical green',
+    label: 'Green',
+    description: 'Calm green',
     dark: { l: 0.72, c: 0.095, h: 148 },
     light: { l: 0.47, c: 0.105, h: 148 },
   },
   ochre: {
     id: 'ochre',
-    label: 'Yellow Ochre',
-    description: 'Warm earth dial amber',
+    label: 'Amber',
+    description: 'Warm amber',
     dark: { l: 0.75, c: 0.115, h: 74 },
     light: { l: 0.49, c: 0.115, h: 68 },
   },
   plum: {
     id: 'plum',
-    label: 'Smoked Plum',
-    description: 'Muted mineral violet pigment',
+    label: 'Purple',
+    description: 'Muted violet',
     dark: { l: 0.71, c: 0.105, h: 312 },
     light: { l: 0.46, c: 0.115, h: 312 },
   },
@@ -508,22 +483,22 @@ export const APPEARANCE_LIMITS = {
 export const DEFAULT_CANVAS_MATTE_HEX = '#161616';
 export const DEFAULT_CUSTOM_ACCENT_HEX = '#e5e5e5';
 
-/** Ink Studio 2.0 default: the splash-screen look (Ink Noir + Jade Mist). */
+/** Neutral gray panels with solid blue-gray selections, which do not tint how artwork looks. */
 export const DEFAULT_APPEARANCE_CONFIG: AppearanceConfig = {
   design: 'modern',
   iconPack: 'line',
-  lookPreset: 'ink-noir',
-  baseLookPreset: 'ink-noir',
+  lookPreset: 'studio-grey',
+  baseLookPreset: 'studio-grey',
   surfaceBrightness: 0,
-  surfaceContrast: 1.08,
-  surfaceWarmth: 70,
+  surfaceContrast: 1.0,
+  surfaceWarmth: 0,
   canvasMatteMode: 'linked',
   canvasMatteCustomHex: DEFAULT_CANVAS_MATTE_HEX,
-  accent: 'jade',
+  accent: 'prussian',
   customAccentHex: DEFAULT_CUSTOM_ACCENT_HEX,
-  cornerRadius: 'machined',
+  cornerRadius: 'sharp',
   chromeStyle: 'hairline',
-  borderCrispness: 50,
+  borderCrispness: 80,
   floatingOpacity: 0.96,
   density: 'balanced',
   fontProfile: 'system',
@@ -534,6 +509,37 @@ export const DEFAULT_APPEARANCE_CONFIG: AppearanceConfig = {
   layerThumbBackground: 'light',
   scrollbarSize: 'standard',
 };
+
+/** The default look up to 2.5.0, now removed. */
+const REMOVED_LOOK_ID = 'ink-noir';
+
+/**
+ * Turns saved settings, looks and theme files made with the removed Ink Noir look into the default
+ * one. Its tone dials were set for near-black panels, so they go too, along with the accent and the
+ * corners it came with. Everything else the person has set stays.
+ */
+export function replaceRemovedLook(raw: Record<string, unknown>): Record<string, unknown> {
+  const look = raw.lookPreset === 'custom' ? raw.baseLookPreset : raw.lookPreset;
+  if (look !== REMOVED_LOOK_ID) {
+    // A leftover base of a built-in look is not used, but would fail the check of theme files
+    return raw.baseLookPreset === REMOVED_LOOK_ID ? { ...raw, baseLookPreset: undefined } : raw;
+  }
+  const next = DEFAULT_APPEARANCE_CONFIG;
+  return {
+    ...raw,
+    lookPreset: next.lookPreset,
+    baseLookPreset: next.baseLookPreset,
+    surfaceBrightness: next.surfaceBrightness,
+    surfaceContrast: next.surfaceContrast,
+    surfaceWarmth: next.surfaceWarmth,
+    borderCrispness: next.borderCrispness,
+    accent: raw.accent === undefined || raw.accent === 'jade' ? next.accent : raw.accent,
+    cornerRadius:
+      raw.cornerRadius === undefined || raw.cornerRadius === 'machined'
+        ? next.cornerRadius
+        : raw.cornerRadius,
+  };
+}
 
 export const INK_THEME_FORMAT_ID = 'ink-studio-theme' as const;
 export const INK_THEME_SCHEMA_VERSION = 1 as const;
@@ -763,10 +769,10 @@ export function sanitizeAppearanceConfig(
   legacyHints?: LegacyAppearanceMigrationHints
 ): AppearanceConfig {
   const obj = raw && typeof raw === 'object' && !Array.isArray(raw)
-    ? (raw as Record<string, unknown>)
+    ? replaceRemovedLook(raw as Record<string, unknown>)
     : null;
 
-  // Nothing stored and nothing to migrate: fresh install gets the 2.0 default look
+  // Nothing stored and nothing to migrate: fresh install gets the default look
   if (!obj && !legacyHints) {
     return { ...DEFAULT_APPEARANCE_CONFIG };
   }

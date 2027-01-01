@@ -374,7 +374,6 @@ describe('AdjustmentModal mask histogram and GlobalShortcutListener mask shortcu
           isHostModalOpen={false}
           isDrawingRef={isFalseRef}
           isSelectionPenDrawingRef={isFalseRef}
-          isPipetteSamplingRef={isFalseRef}
           handleUndo={() => {}}
           redo={() => {}}
           handleAddLayer={() => {}}

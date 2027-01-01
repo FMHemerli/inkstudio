@@ -109,7 +109,6 @@ export interface GlobalShortcutListenerProps {
   isHostModalOpen: boolean;
   isDrawingRef: React.MutableRefObject<boolean>;
   isSelectionPenDrawingRef: React.MutableRefObject<boolean>;
-  isPipetteSamplingRef: React.MutableRefObject<boolean>;
   handleUndo: () => void;
   redo: () => void;
   handleAddLayer: (type?: 'raster' | 'folder' | 'vector') => void;
@@ -365,7 +364,6 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
         const mod = activeModHoldRef.current;
         if (!mod) return;
         activeModHoldRef.current = null;
-        propsRef.current.isPipetteSamplingRef.current = false;
         toolStoreActions.setToolRaw(mod.prevTool);
         toolStoreActions.setQuickModifiers({ toolBeforeHold: null });
       };
@@ -875,7 +873,6 @@ export const GlobalShortcutListener: React.FC<GlobalShortcutListenerProps> = Rea
         const mod = activeModHoldRef.current;
         if (!mod) return;
         activeModHoldRef.current = null;
-        propsRef.current.isPipetteSamplingRef.current = false;
         if (useToolStore.getState().tool === mod.tempTool) {
           toolStoreActions.setToolRaw(mod.prevTool);
         }

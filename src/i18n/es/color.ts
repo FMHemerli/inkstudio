@@ -180,7 +180,8 @@ export const ES_COLOR: TranslationDictionary = {
   'Remove from History': 'Quitar del historial',
 
   // Built-in Color Set Names & Import Errors (useColorSetsStore.ts)
-  'Atelier Neutrals & Values': 'Neutros y valores de atelier',
+  'Neutrals': 'Neutros',
+  'Atelier Neutrals & Values': 'Neutros y valores de atelier', // saved in older color sets
   'Manga Grays': 'Grises de manga',
   'Gray 90%': 'Gris 90 %',
   'Gray 80%': 'Gris 80 %',
@@ -216,10 +217,12 @@ export const ES_COLOR: TranslationDictionary = {
   'Graphite 80%': 'Grafito 80 %',
   'Neutral 70%': 'Neutro 70 %',
   'Neutral 60%': 'Neutro 60 %',
-  'Middle Grey 50%': 'Gris medio 50 %',
+  'Middle Gray 50%': 'Gris medio 50 %',
+  'Middle Grey 50%': 'Gris medio 50 %', // saved in older color sets
   'Neutral 40%': 'Neutro 40 %',
   'Silver 30%': 'Plata 30 %',
-  'Light Grey 20%': 'Gris claro 20 %',
+  'Light Gray 20%': 'Gris claro 20 %',
+  'Light Grey 20%': 'Gris claro 20 %', // saved in older color sets
   'Off White 10%': 'Blanco roto 10 %',
   'Warm Paper': 'Papel cálido',
   'Titanium White': 'Blanco de titanio',
@@ -228,11 +231,13 @@ export const ES_COLOR: TranslationDictionary = {
   'Warm Taupe': 'Topo cálido',
   'Stone Khaki': 'Caqui piedra',
   'Parchment': 'Pergamino',
-  'Atelier Cream': 'Crema de atelier',
+  'Cream': 'Crema',
+  'Atelier Cream': 'Crema de atelier', // saved in older color sets
   'Payne Shadow': 'Gris de Payne',
   'Slate Dark': 'Pizarra oscura',
   'Cool Mid': 'Medio frío',
-  'Steel Grey': 'Gris acero',
+  'Steel Gray': 'Gris acero',
+  'Steel Grey': 'Gris acero', // saved in older color sets
   'Cool Mist': 'Niebla fría',
   'Cool Paper': 'Papel frío',
 

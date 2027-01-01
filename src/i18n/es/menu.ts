@@ -299,7 +299,7 @@ export const ES_MENU: TranslationDictionary = {
   'Exit Focus Mode (Tab)': 'Salir del modo de concentración (Tab)',
   'Enter Focus Mode (Tab)': 'Entrar en el modo de concentración (Tab)',
   'Focus Mode — Hide Palettes (Tab)': 'Modo de concentración — ocultar paletas (Tab)',
-  'Live Appearance Studio': 'Estudio de apariencia en vivo',
+  'Appearance Studio': 'Estudio de apariencia',
   'Preferences (Ctrl+,)': 'Preferencias (Ctrl+,)',
   'Minimize': 'Minimizar',
   'Maximize': 'Maximizar',

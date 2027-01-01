@@ -31,6 +31,12 @@ export interface BrushSizePaletteProps {
   themePreset?: ThemePreset;
 }
 
+/** Small brushes are drawn close to their real size, larger ones grow slowly up to the 20px of the cell. */
+function sizeDotDiameter(size: number): number {
+  if (size <= 8) return size + 1;
+  return Math.min(20, 9 + 11 * (Math.log(size / 8) / Math.log(2000 / 8)));
+}
+
 export const BrushSizePalette: React.FC<BrushSizePaletteProps> = React.memo(({
   currentSize,
   onSelectSize,
@@ -104,66 +110,8 @@ export const BrushSizePalette: React.FC<BrushSizePaletteProps> = React.memo(({
   };
 
   const renderSizeCircle = (size: number) => {
-    const dotClass = 'bg-ui-primary';
-    const smallMap: Array<[number, number]> = [
-      [0.7, 1.5],
-      [1, 2],
-      [1.5, 2.5],
-      [2, 3],
-      [2.5, 3.5],
-      [3, 4],
-      [4, 5],
-      [5, 6],
-      [6, 7],
-      [7, 8],
-      [8, 9.5],
-      [10, 11.5],
-      [12, 13.5],
-      [15, 15.5],
-      [17, 17.5],
-      [20, 19.5],
-    ];
-    for (const [maxSize, px] of smallMap) {
-      if (size <= maxSize) {
-        return (
-          <div
-            className={`rounded-full ${dotClass}`}
-            style={{ width: `${px}px`, height: `${px}px` }}
-          />
-        );
-      }
-    }
-    if (size <= 30) {
-      const d = size <= 25 ? 22 : 24;
-      const top = size <= 25 ? 3 : 4;
-      return (
-        <div
-          className="h-[16px] overflow-hidden flex items-end justify-center relative"
-          style={{ width: `${d}px` }}
-        >
-          <div
-            className={`rounded-full ${dotClass} relative`}
-            style={{ width: `${d}px`, height: `${d}px`, top: `${top}px` }}
-          />
-          <div className="absolute bottom-0 w-full h-[1px] bg-ui-strong" />
-        </div>
-      );
-    }
-
-    const domeDiameter = Math.min(30, 22 + Math.min(8, Math.log10(size / 30) * 4));
-    return (
-      <div className="w-[26px] h-[16px] overflow-hidden flex items-end justify-center relative">
-        <div
-          className={`rounded-full ${dotClass} relative`}
-          style={{
-            width: `${domeDiameter}px`,
-            height: `${domeDiameter}px`,
-            top: `${domeDiameter * 0.22}px`,
-          }}
-        />
-        <div className="absolute bottom-0 w-full h-[1px] bg-ui-strong" />
-      </div>
-    );
+    const px = sizeDotDiameter(size);
+    return <div className="rounded-full bg-ui-primary" style={{ width: `${px}px`, height: `${px}px` }} />;
   };
 
   return (
@@ -262,7 +210,7 @@ export const BrushSizePalette: React.FC<BrushSizePaletteProps> = React.memo(({
                     : 'hover:bg-ui-control-hover text-ui-muted hover:text-ui-primary'
                 }`}
               >
-                <div className="w-full h-4 flex items-center justify-center overflow-hidden">
+                <div className="w-full h-5 flex items-center justify-center">
                   {renderSizeCircle(preset)}
                 </div>
 

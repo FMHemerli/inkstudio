@@ -3594,7 +3594,6 @@ export function App() {
         isHostModalOpen={collab.isHostModalOpen}
         isDrawingRef={drawing.isDrawingRef}
         isSelectionPenDrawingRef={selectionTools.isSelectionPenDrawingRef}
-        isPipetteSamplingRef={shapeFillTools.isPipetteSamplingRef}
         handleUndo={handleUndo}
         redo={handleRedo}
         handleAddLayer={handleRecordedAddLayer}

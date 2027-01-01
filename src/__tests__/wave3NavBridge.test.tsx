@@ -1,4 +1,4 @@
-import { act, useRef } from 'react';
+import { act, useRef, type ComponentProps } from 'react';
 import { createRoot, Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DocumentTab } from '../types/editor';
@@ -94,6 +94,7 @@ vi.mock('../utils/nativeEngineBridge', async (importOriginal) => {
 import {
   CURSOR_PRO_OPTIONS_CHANGE_EVENT,
   CURSOR_PRO_OPTIONS_STORAGE_KEY,
+  EYEDROPPER_LOUPE_EVENT,
   EYEDROPPER_OPTIONS_CHANGE_EVENT,
   STABILIZER_MODE_CHANGE_EVENT,
   STABILIZER_MODE_STORAGE_KEY,
@@ -103,6 +104,7 @@ import {
   toDocSpaceSymmetryRuler,
   type NativeEngineDiagnostics,
 } from '../utils/nativeEngineBridge';
+import { GlobalShortcutListener } from '../components/GlobalShortcutListener';
 import { useNativeEngineViewport } from '../hooks/useNativeEngineViewport';
 import {
   EYEDROPPER_OPTIONS_STORAGE_KEY,
@@ -927,6 +929,78 @@ describe('Wave 3: Frontend Bridge, Pro Engine Controls & Eyedropper Sync', () =>
         sampleRadius: 2,
       })
     );
+  });
+
+  it('closes the eyedropper loupe and still picks the color when Alt is let go before the pointer', async () => {
+    const activeDoc = useDocumentStore.getState().documents[0];
+    const idle = { current: false };
+    let shapeApi: UseShapeAndFillToolsResult | null = null;
+    const loupe: boolean[] = [];
+    miniWin.addEventListener(EYEDROPPER_LOUPE_EVENT, (ev: Event) =>
+      loupe.push((ev as CustomEvent<{ active: boolean }>).detail.active)
+    );
+
+    function QuickAltClickHarness() {
+      shapeApi = useShapeAndFillTools({
+        dimensions: activeDoc.dimensions,
+        colorMode: 'color',
+        layers: activeDoc.layers,
+        activeLayer: activeDoc.layers[0],
+        activeLayerId: 'layer-1',
+        selection: null,
+        getCanvasCoords: (e: { clientX: number; clientY: number }) => ({ x: e.clientX, y: e.clientY }),
+      } as unknown as Parameters<typeof useShapeAndFillTools>[0]);
+      const listenerProps = {
+        hasOpenDocument: true,
+        layers: activeDoc.layers,
+        activeLayerId: 'layer-1',
+        isSpaceDown: false,
+        isHostModalOpen: false,
+        isDrawingRef: idle,
+        isSelectionPenDrawingRef: idle,
+      } as unknown as ComponentProps<typeof GlobalShortcutListener>;
+      return <GlobalShortcutListener {...listenerProps} />;
+    }
+
+    const alt = (type: 'keydown' | 'keyup') =>
+      miniWin.dispatchEvent(
+        Object.assign(new Event(type, { cancelable: true }), {
+          key: 'Alt',
+          code: 'AltLeft',
+          altKey: type === 'keydown',
+        })
+      );
+    const pointer = (type: string) =>
+      ({
+        type,
+        pointerId: 1,
+        clientX: 150,
+        clientY: 250,
+        target: hostEl,
+        preventDefault: () => {},
+      }) as unknown as React.PointerEvent<HTMLElement>;
+
+    toolStoreActions.selectTool('brush');
+    toolStoreActions.setPrimaryColor('#000000');
+    root = createRoot(hostEl as any);
+    await act(async () => {
+      root!.render(<QuickAltClickHarness />);
+    });
+
+    await act(async () => {
+      alt('keydown');
+      expect(useToolStore.getState().tool).toBe('pipette');
+      shapeApi!.handleShapeFillPointerDown(pointer('pointerdown'), { x: 150, y: 250 });
+      expect(loupe[loupe.length - 1]).toBe(true);
+      alt('keyup');
+      expect(useToolStore.getState().tool).toBe('brush');
+      shapeApi!.handleShapeFillPointerUp(pointer('pointerup'), { x: 150, y: 250 });
+    });
+
+    // The replies of the engine have arrived by now and must not open it again
+    expect(loupe[loupe.length - 1]).toBe(false);
+    expect(useToolStore.getState().primaryColor).toBe('#336699');
+    expect(useToolStore.getState().recentColors[0]).toBe('#336699');
   });
 
   it('does not tear down observers or spam setNativeViewport when workspaceInteracting or openPopover toggles, while interfaceScale changes still trigger settle resync', () => {

@@ -35,6 +35,7 @@ import {
   VALID_SLIDER_STYLES,
   isValidOverrideColorValue,
   normalizeHex6,
+  replaceRemovedLook,
   sanitizeAppearanceConfig,
 } from '../types/appearance';
 import { setIconPack } from '../icons/iconPack';
@@ -567,7 +568,7 @@ function computeResolvedAppearanceTokens(config: AppearanceConfig): ResolvedAppe
       : config.lookPreset;
   const anchor = LOOK_PRESETS[anchorId] ?? LOOK_PRESETS['graphite-atelier'];
 
-  // 1. Resolve continuous brightness & polarity (avoiding unreadable mid-grey deadband)
+  // 1. Resolve continuous brightness & polarity (avoiding unreadable mid-gray deadband)
   const brightnessRange =
     anchor.maxPanelL && config.surfaceBrightness > 0 ? anchor.maxPanelL - anchor.panelL : 0.18;
   const brightnessOffset = (config.surfaceBrightness / 100) * brightnessRange;
@@ -732,10 +733,9 @@ function computeResolvedAppearanceTokens(config: AppearanceConfig): ResolvedAppe
 
   // 6. Text & Icon hierarchy with automatic WCAG contrast guardrail
   const textDirection: 'lighter' | 'darker' = colorScheme === 'dark' ? 'lighter' : 'darker';
-  // Presets may tint text warm (Ink Noir's cream type); otherwise text echoes the surface tint faintly
-  const textTint = warmth > 0 ? anchor.textTint : undefined;
-  const textChroma = baseChroma * (textTint ? textTint.chromaScale : 0.32);
-  const textHue = textTint ? textTint.h : surfaceHue;
+  // Text echoes the surface tint faintly
+  const textChroma = baseChroma * 0.32;
+  const textHue = surfaceHue;
 
   let solidSelection = selectionRgb;
   const computeTextAndSemanticTokens = (
@@ -906,7 +906,9 @@ function computeResolvedAppearanceTokens(config: AppearanceConfig): ResolvedAppe
   const isSimplified = config.design === 'simplified';
   const densityMetrics = (isSimplified ? SIMPLIFIED_DENSITY_SCALES : DENSITY_SCALES)[config.density];
   const { sans, mono } = FONT_STACKS[config.fontProfile];
-  const fonts = { sans, mono: isSimplified ? sans : mono };
+  // Numbers in a code font look out of place next to the labels, so only the technical font has one
+  const hasMono = config.fontProfile === 'technical' && !isSimplified;
+  const fonts = { sans, mono: hasMono ? mono : sans };
   const panelGap = resolvePanelGap(config.chromeStyle, config.density);
 
   const shadowFloating =
@@ -1322,7 +1324,7 @@ export function parseThemePreset(rawJson: string): ParseThemePresetResult {
     };
   }
 
-  const app = root.appearance as Record<string, unknown>;
+  const app = replaceRemovedLook(root.appearance as Record<string, unknown>);
   const warnings: string[] = [];
 
   // Strict field validation on provided keys
@@ -1739,7 +1741,7 @@ export interface CuratedAppearanceMix {
 export const CURATED_APPEARANCE_MIXES: readonly CuratedAppearanceMix[] = [
   {
     id: 'kyoto-sumi',
-    name: 'Kyoto Sumi',
+    name: 'Brown and Red',
     baseLookPreset: 'sumi-sepia',
     surfaceBrightness: 4,
     surfaceContrast: 1.04,
@@ -1752,7 +1754,7 @@ export const CURATED_APPEARANCE_MIXES: readonly CuratedAppearanceMix[] = [
   },
   {
     id: 'architect-slate',
-    name: 'Architect Slate',
+    name: 'Dark Gray and Blue',
     baseLookPreset: 'graphite-atelier',
     surfaceBrightness: -4,
     surfaceContrast: 1.08,
@@ -1765,7 +1767,7 @@ export const CURATED_APPEARANCE_MIXES: readonly CuratedAppearanceMix[] = [
   },
   {
     id: 'botanical-linen',
-    name: 'Botanical Linen',
+    name: 'Warm White and Green',
     baseLookPreset: 'warm-paper-light',
     surfaceBrightness: 0,
     surfaceContrast: 1.02,
@@ -1778,7 +1780,7 @@ export const CURATED_APPEARANCE_MIXES: readonly CuratedAppearanceMix[] = [
   },
   {
     id: 'nocturne-ochre',
-    name: 'Nocturne Ochre',
+    name: 'Black and Amber',
     baseLookPreset: 'obsidian-oled',
     surfaceBrightness: 6,
     surfaceContrast: 1.08,
@@ -1791,7 +1793,7 @@ export const CURATED_APPEARANCE_MIXES: readonly CuratedAppearanceMix[] = [
   },
   {
     id: 'calibration-18',
-    name: 'Calibration 18%',
+    name: '18% Gray',
     baseLookPreset: 'studio-neutral-18',
     surfaceBrightness: 0,
     surfaceContrast: 0.98,
@@ -1804,7 +1806,7 @@ export const CURATED_APPEARANCE_MIXES: readonly CuratedAppearanceMix[] = [
   },
   {
     id: 'gallery-daylight',
-    name: 'Gallery Daylight',
+    name: 'White and Blue',
     baseLookPreset: 'daylight-crisp',
     surfaceBrightness: -6,
     surfaceContrast: 1.06,
@@ -1817,7 +1819,7 @@ export const CURATED_APPEARANCE_MIXES: readonly CuratedAppearanceMix[] = [
   },
   {
     id: 'smoked-plum-atelier',
-    name: 'Smoked Atelier',
+    name: 'Dark Gray and Purple',
     baseLookPreset: 'graphite-atelier',
     surfaceBrightness: -10,
     surfaceContrast: 1.04,
@@ -1830,7 +1832,7 @@ export const CURATED_APPEARANCE_MIXES: readonly CuratedAppearanceMix[] = [
   },
   {
     id: 'washi-vermilion',
-    name: 'Washi Seal',
+    name: 'Warm White and Red',
     baseLookPreset: 'warm-paper-light',
     surfaceBrightness: -10,
     surfaceContrast: 1.05,
@@ -1843,7 +1845,7 @@ export const CURATED_APPEARANCE_MIXES: readonly CuratedAppearanceMix[] = [
   },
   {
     id: 'midnight-celadon',
-    name: 'Midnight Celadon',
+    name: 'Black and Green',
     baseLookPreset: 'obsidian-oled',
     surfaceBrightness: 8,
     surfaceContrast: 1.02,
@@ -1856,7 +1858,7 @@ export const CURATED_APPEARANCE_MIXES: readonly CuratedAppearanceMix[] = [
   },
   {
     id: 'drafting-ochre',
-    name: 'Drafting Ochre',
+    name: 'Gray and Amber',
     baseLookPreset: 'studio-neutral-18',
     surfaceBrightness: -14,
     surfaceContrast: 1.06,

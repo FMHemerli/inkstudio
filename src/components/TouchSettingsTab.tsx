@@ -684,7 +684,7 @@ export const TouchSettingsTab: React.FC<TouchSettingsTabProps> = ({
           <div>
             <div className="text-xs text-ui-primary">{t('Two-finger rotation snapping')}</div>
             <div className="text-[10px] text-ui-muted">
-              {t('Magnetic angle detents when rotating canvas with two fingers')}
+              {t('Snap to angles when rotating the canvas with two fingers')}
             </div>
           </div>
           <select

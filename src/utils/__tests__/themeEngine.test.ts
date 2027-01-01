@@ -1,3 +1,5 @@
+// @ts-expect-error type error without @types/node package
+import { readFileSync } from 'node:fs';
 import { describe, it, expect, vi } from 'vitest';
 import {
   ACCENT_PIGMENTS,
@@ -104,34 +106,65 @@ describe('OKLCH color math & WCAG luminance utilities', () => {
 });
 
 describe('Semantic OKLCH theme presets & contrast guardrails', () => {
-  it('defaults to the Ink Noir 2.0 splash look (olive-black, cream text, jade accent)', () => {
-    expect(DEFAULT_APPEARANCE_CONFIG.lookPreset).toBe('ink-noir');
-    const resolved = resolveAppearanceTokens(DEFAULT_APPEARANCE_CONFIG);
-    expect(resolved.colorScheme).toBe('dark');
-    // Accent is exactly the splash progress-bar jade
-    expect(resolved.tokens['--ui-accent']).toBe('#8fc2a6');
-    // App background sits within a hair of the splash background (#080902)
-    const voidRgb = parseHexColor(resolved.tokens['--ui-bg-void'])!;
-    expect(getContrastRatio(resolved.tokens['--ui-bg-void'], '#080902')).toBeLessThan(1.1);
-    expect(voidRgb.g).toBeGreaterThanOrEqual(voidRgb.b); // olive, not blue
-    // Cream (warm) primary text, comfortably readable
-    const text = parseHexColor(resolved.tokens['--ui-text-primary'])!;
-    expect(text.r).toBeGreaterThan(text.b);
-    expect(resolved.contrast.primaryOnPanel).toBeGreaterThanOrEqual(7);
-    // The splash look is also the pre-hydration fallback, so the first paint matches the resolved theme
-    expect(resolved.tokens['--ui-bg-panel']).toBe('#151610');
+  it('defaults to neutral gray, and index.css paints the same colors before the app starts', () => {
+    expect(DEFAULT_APPEARANCE_CONFIG.lookPreset).toBe('studio-grey');
+    const { tokens } = resolveAppearanceTokens(DEFAULT_APPEARANCE_CONFIG);
+    for (const key of ['--ui-canvas-matte', '--ui-bg-void', '--ui-bg-panel', '--ui-bg-control'] as const) {
+      const { r, g, b } = parseHexColor(tokens[key])!;
+      expect(r === g && g === b).toBe(true);
+    }
+    const css = readFileSync('src/index.css', 'utf8');
+    for (const [key, value] of Object.entries(tokens)) {
+      expect(css).toContain(`  ${key}: ${value};`);
+    }
   });
 
-  it('keeps Sumi Sepia renderable for saved themes while Ink Noir takes its picker slot', () => {
-    expect(PICKER_LOOK_PRESET_IDS).toContain('ink-noir');
+  it('turns everything made with the removed Ink Noir look into the default one', () => {
+    const inkNoir = {
+      ...DEFAULT_APPEARANCE_CONFIG,
+      lookPreset: 'ink-noir',
+      baseLookPreset: 'ink-noir',
+      surfaceContrast: 1.08,
+      surfaceWarmth: 70,
+      borderCrispness: 50,
+      accent: 'jade',
+      cornerRadius: 'machined',
+    };
+    expect(sanitizeAppearanceConfig(inkNoir)).toEqual(DEFAULT_APPEARANCE_CONFIG);
+    // What was set by hand stays, the tone dials do not
+    expect(
+      sanitizeAppearanceConfig({
+        ...inkNoir,
+        lookPreset: 'custom',
+        surfaceBrightness: 30,
+        accent: 'plum',
+        cornerRadius: 'soft',
+        layerThumbSize: 'large',
+      })
+    ).toEqual({
+      ...DEFAULT_APPEARANCE_CONFIG,
+      accent: 'plum',
+      cornerRadius: 'soft',
+      layerThumbSize: 'large',
+    });
+    // The Jade accent on any other look is a choice
+    const jade = createAppearanceFromPreset('graphite-atelier', { accent: 'jade' });
+    expect(sanitizeAppearanceConfig(jade)).toEqual(jade);
+
+    const file = { format: 'ink-studio-theme', version: 1, name: 'Old', appearance: inkNoir };
+    const parsed = parseThemePreset(JSON.stringify(file));
+    expect(parsed.ok && parsed.preset.appearance).toEqual(DEFAULT_APPEARANCE_CONFIG);
+  });
+
+  it('keeps Dark Brown renderable for saved themes without offering it', () => {
     expect(PICKER_LOOK_PRESET_IDS).not.toContain('sumi-sepia');
-    expect(PICKER_LOOK_PRESET_IDS).toHaveLength(12);
+    expect(PICKER_LOOK_PRESET_IDS).toHaveLength(11);
     const sumi = sanitizeAppearanceConfig({ ...DEFAULT_APPEARANCE_CONFIG, lookPreset: 'sumi-sepia' });
     expect(sumi.lookPreset).toBe('sumi-sepia');
   });
 
-  it('gives fresh installs the 2.0 default but keeps v1 users on their charcoal look', () => {
-    expect(sanitizeAppearanceConfig(undefined).lookPreset).toBe('ink-noir');
+  it('gives fresh installs the default but keeps v1 users on their charcoal look', () => {
+    expect(sanitizeAppearanceConfig(undefined).lookPreset).toBe('studio-grey');
     const legacy = sanitizeAppearanceConfig(undefined, { uiTone: 'charcoal', modernAccent: 'neutral' });
     expect(legacy.lookPreset).toBe('graphite-atelier');
     expect(legacy.accent).toBe('neutral');
@@ -154,7 +187,6 @@ describe('Semantic OKLCH theme presets & contrast guardrails', () => {
 
   it('verifies all built-in Look Presets meet WCAG contrast guardrails and material hierarchy', () => {
     const expectedSchemes: Record<(typeof BUILT_IN_LOOK_PRESET_IDS)[number], 'dark' | 'light'> = {
-      'ink-noir': 'dark',
       'studio-grey': 'dark',
       'graphite-atelier': 'dark',
       'obsidian-oled': 'dark',
@@ -212,7 +244,7 @@ describe('Semantic OKLCH theme presets & contrast guardrails', () => {
     }
   });
 
-  it('separates the surfaces and selections of Studio Grey clearly', () => {
+  it('separates the surfaces and selections of Gray clearly', () => {
     const { tokens } = resolveAppearanceTokens(createAppearanceFromPreset('studio-grey'));
     const onPanel = (key: SemanticTokenKey) => getContrastRatio(tokens[key], tokens['--ui-bg-panel']);
     expect(onPanel('--ui-accent-subtle')).toBeGreaterThanOrEqual(1.6);
@@ -221,7 +253,7 @@ describe('Semantic OKLCH theme presets & contrast guardrails', () => {
     expect(onPanel('--ui-text-muted')).toBeGreaterThanOrEqual(4.5);
   });
 
-  it('keeps Studio Grey readable on its selections with every accent, brightness and contrast', () => {
+  it('keeps Gray readable on its selections with every accent, brightness and contrast', () => {
     const accents = ['neutral', 'jade', 'vermilion', 'prussian', 'matcha', 'ochre', 'plum', 'custom'] as const;
     for (const accent of accents) {
       for (const surfaceBrightness of [-100, -50, 0, 20, 40, 60, 100]) {
@@ -258,7 +290,7 @@ describe('Semantic OKLCH theme presets & contrast guardrails', () => {
     }
   });
 
-  it('replaces the solid selection of Studio Grey by a tint when its base colors are overridden', () => {
+  it('replaces the solid selection of Gray by a tint when its base colors are overridden', () => {
     const resolve = (tokenOverrides: AppearanceConfig['tokenOverrides']) =>
       resolveAppearanceTokens({ ...createAppearanceFromPreset('studio-grey'), tokenOverrides }).tokens;
     expect(resolve({ '--ui-accent': '#4f5f80' })['--ui-accent-subtle']).toBe('rgba(79, 95, 128, 0.14)');
@@ -629,7 +661,7 @@ describe('applyAppearanceTokens DOM application & diff cache', () => {
 
   it('handles null/undefined root elements safely without throwing', () => {
     const resolved = applyAppearanceTokens(null, DEFAULT_APPEARANCE_CONFIG);
-    expect(resolved.tokens['--ui-bg-panel']).toBe('#151610');
+    expect(resolved.tokens['--ui-bg-panel']).toBe('#3f3f3f');
   });
 });
 

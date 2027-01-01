@@ -1105,7 +1105,6 @@ describe('Pass 7 Signature Craft Surfaces', () => {
     await act(async () => {
       root!.render(
         <WelcomeScreen
-          userName="Sora"
           onNewDocument={onNewDocument}
           onCreateQuickCanvas={onCreateQuickCanvas}
           onOpenFile={onOpenFile}
@@ -1117,7 +1116,6 @@ describe('Pass 7 Signature Craft Surfaces', () => {
 
     const welcomeRoot = byTestId(container, 'welcome-atelier-hub');
     expect(welcomeRoot).not.toBeNull();
-    expect(welcomeRoot?.className).toContain('ui-drafting-grid');
     expect(welcomeRoot?.getAttribute('data-density')).toBe('compact');
     expect(welcomeRoot?.getAttribute('data-chrome-style')).toBe('islands');
 
@@ -1167,7 +1165,7 @@ describe('Pass 7 Signature Craft Surfaces', () => {
     expect(shapeTab?.getAttribute('aria-current')).toBe('page');
     expect(textureTab?.getAttribute('aria-current')).toBeNull();
 
-    // Scratchpad surface switcher defaults to Paper White and switches cleanly to Dark Studio / Mid-Grey
+    // Scratchpad surface switcher defaults to Paper White and switches cleanly to Dark Studio / Mid-Gray
     const scratchpad = byTestId(container, 'brush-studio-scratchpad');
     expect(scratchpad).not.toBeNull();
     expect(scratchpad?.textContent).toContain('Paper White');
@@ -1177,7 +1175,7 @@ describe('Pass 7 Signature Craft Surfaces', () => {
     )[0];
     const greyBtn = walk(
       scratchpad!,
-      (el) => el.tagName === 'BUTTON' && el.textContent.trim() === 'Grey'
+      (el) => el.tagName === 'BUTTON' && el.textContent.trim() === 'Gray'
     )[0];
     expect(darkBtn).toBeDefined();
     expect(greyBtn).toBeDefined();
@@ -1188,7 +1186,7 @@ describe('Pass 7 Signature Craft Surfaces', () => {
     act(() => {
       greyBtn.click();
     });
-    expect(scratchpad?.textContent).toContain('Mid-Grey — Draw');
+    expect(scratchpad?.textContent).toContain('Mid-Gray — Draw');
 
     // Switch left rail tab to Texture & Grain
     act(() => {

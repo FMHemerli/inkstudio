@@ -473,6 +473,8 @@ export function useShapeAndFillTools({
     opts?: SampleColorCallOptions;
   } | null>(null);
   const eyedropperInitialColorRef = useRef<string>('#000000');
+  const lastPipettePointRef = useRef<{ x: number; y: number } | null>(null);
+  const sampleColorRef = useRef<UseShapeAndFillToolsResult['handleSampleColor'] | null>(null);
   const activeLayerIdRef = useRef<string>(activeLayerId);
   activeLayerIdRef.current = activeLayerId;
   const lassoFillPointsRef = useRef<Array<{ x: number; y: number }>>([]);
@@ -859,12 +861,6 @@ export function useShapeAndFillTools({
       if (prevTool === 'pipette' && curTool !== 'pipette' && isPipetteSamplingRef.current) {
         isPipetteSamplingRef.current = false;
         activePipettePointerIdRef.current = null;
-        eyedropperSeqRef.current += 1;
-        eyedropperPendingRef.current = null;
-        if (eyedropperRafRef.current !== null && typeof cancelAnimationFrame === 'function') {
-          cancelAnimationFrame(eyedropperRafRef.current);
-          eyedropperRafRef.current = null;
-        }
         dispatchEyedropperLoupe({
           active: false,
           x: 0,
@@ -872,6 +868,12 @@ export function useShapeAndFillTools({
           sampledColor: state.primaryColor,
           currentColor: eyedropperInitialColorRef.current,
         });
+        // Alt was let go before the pointer: a quick click still picks its color
+        if (lastPipettePointRef.current) {
+          sampleColorRef.current?.(lastPipettePointRef.current, true, {
+            currentColor: eyedropperInitialColorRef.current,
+          });
+        }
       }
       if (prevTool === 'liquify' && curTool !== 'liquify') {
         liquifyPendingStepRef.current = null;
@@ -1060,6 +1062,7 @@ export function useShapeAndFillTools({
     },
     [executeSampleColor]
   );
+  sampleColorRef.current = handleSampleColor;
 
   const handleConfirmText = useCallback(() => {
     commitTextSession(textSessionRef.current);
@@ -1230,6 +1233,7 @@ export function useShapeAndFillTools({
         activePipettePointerIdRef.current = e.pointerId;
         isPipetteSamplingRef.current = true;
         eyedropperInitialColorRef.current = primaryColor;
+        lastPipettePointRef.current = pt;
         dispatchEyedropperLoupe({
           active: true,
           x: e.clientX,
@@ -1647,7 +1651,9 @@ export function useShapeAndFillTools({
             sampledColor: curPrimary,
             currentColor: eyedropperInitialColorRef.current,
           });
-          handleSampleColor(getCanvasCoords(e), false, {
+          const pt = getCanvasCoords(e);
+          lastPipettePointRef.current = pt;
+          handleSampleColor(pt, false, {
             clientX: e.clientX,
             clientY: e.clientY,
             currentColor: eyedropperInitialColorRef.current,

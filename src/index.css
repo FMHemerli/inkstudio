@@ -60,38 +60,38 @@
 :root {
   color-scheme: dark;
 
-  /* Default pre-hydration semantic tokens (Ink Noir — the 2.0 splash look: olive-black, cream type, jade accent) */
-  --ui-canvas-matte: #090a05;
-  --ui-bg-void: #0b0c06;
-  --ui-bg-panel: #151610;
-  --ui-bg-header: #10110b;
-  --ui-bg-control: #1c1d17;
-  --ui-bg-control-hover: #22231c;
-  --ui-bg-control-active: #272821;
-  --ui-bg-input: #0d0e08;
-  --ui-bg-elevated: #20211a;
-  --ui-bg-floating: rgba(32, 33, 26, 0.96);
+  /* Default pre-hydration semantic tokens (the default look, a test compares them) */
+  --ui-canvas-matte: #2c2c2c;
+  --ui-bg-void: #292929;
+  --ui-bg-panel: #3f3f3f;
+  --ui-bg-header: #333333;
+  --ui-bg-control: #494949;
+  --ui-bg-control-hover: #515151;
+  --ui-bg-control-active: #595959;
+  --ui-bg-input: #2d2d2d;
+  --ui-bg-elevated: #4f4f4f;
+  --ui-bg-floating: rgba(79, 79, 79, 0.96);
   --ui-bg-overlay: rgba(8, 8, 10, 0.72);
 
-  --ui-border-subtle: rgba(255, 255, 255, 0.06);
-  --ui-border-default: rgba(255, 255, 255, 0.107);
-  --ui-border-strong: rgba(255, 255, 255, 0.195);
-  --ui-border-focus: rgba(143, 194, 166, 0.58);
+  --ui-border-subtle: rgba(255, 255, 255, 0.091);
+  --ui-border-default: rgba(255, 255, 255, 0.161);
+  --ui-border-strong: rgba(255, 255, 255, 0.295);
+  --ui-border-focus: rgba(195, 224, 253, 0.58);
 
-  --ui-text-primary: #e8e5dd;
-  --ui-text-secondary: #bbb9b1;
-  --ui-text-muted: #8d8a83;
-  --ui-text-disabled: #595650;
-  --ui-icon-default: #cdcac3;
-  --ui-icon-muted: #8d8a83;
+  --ui-text-primary: #f2f2f2;
+  --ui-text-secondary: #d1d1d1;
+  --ui-text-muted: #b6b6b6;
+  --ui-text-disabled: #9a9a9a;
+  --ui-icon-default: #d1d1d1;
+  --ui-icon-muted: #b6b6b6;
 
-  --ui-accent: #8fc2a6;
-  --ui-accent-rgb: 143, 194, 166;
+  --ui-accent: #c3e0fd;
+  --ui-accent-rgb: 195, 224, 253;
   --ui-accent-contrast: #161616;
-  --ui-accent-subtle: rgba(143, 194, 166, 0.14);
-  --ui-accent-hover: rgba(143, 194, 166, 0.22);
-  --ui-accent-border: rgba(143, 194, 166, 0.34);
-  --ui-danger: #e76761;
+  --ui-accent-subtle: #516181;
+  --ui-accent-hover: #59698a;
+  --ui-accent-border: #798aac;
+  --ui-danger: #f99e95;
 
   /* Icon colors people can choose. The text color in the mix keeps them readable on any theme. */
   --ui-tint-red: color-mix(in oklab, #e5484d 80%, var(--ui-text-primary));
@@ -102,20 +102,20 @@
   --ui-tint-blue: color-mix(in oklab, #3f86e0 80%, var(--ui-text-primary));
   --ui-tint-purple: color-mix(in oklab, #8d62d9 80%, var(--ui-text-primary));
   --ui-tint-pink: color-mix(in oklab, #dc5796 80%, var(--ui-text-primary));
-  --ui-warning: #e1a948;
-  --ui-success: #73bb83;
+  --ui-warning: #e3ad51;
+  --ui-success: #85c592;
 
-  --ui-radius-xs: 3px;
-  --ui-radius-sm: 4px;
-  --ui-radius-md: 5px;
-  --ui-radius-lg: 8px;
+  --ui-radius-xs: 1px;
+  --ui-radius-sm: 2px;
+  --ui-radius-md: 3px;
+  --ui-radius-lg: 4px;
   --ui-panel-gap: 1px;
   --ui-panel-padding: 8px;
   --ui-control-height: 26px;
   --ui-row-height: 28px;
   --ui-options-bar-height: 32px;
   --ui-font-sans: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", "BIZ UDPGothic", "Meiryo", "Noto Sans JP", "Noto Sans", "Ubuntu", "Cantarell", "Noto Sans CJK JP", "Liberation Sans", "Helvetica Neue", Arial, sans-serif;
-  --ui-font-mono: "JetBrains Mono", "Cascadia Code", "SF Mono", Consolas, "BIZ UDGothic", "Yu Gothic", "Meiryo", "DejaVu Sans Mono", "Liberation Mono", "Noto Sans Mono CJK JP", ui-monospace, monospace;
+  --ui-font-mono: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", "Yu Gothic", "BIZ UDPGothic", "Meiryo", "Noto Sans JP", "Noto Sans", "Ubuntu", "Cantarell", "Noto Sans CJK JP", "Liberation Sans", "Helvetica Neue", Arial, sans-serif;
   --ui-icon-stroke: 1.5;
   --ui-scrollbar-size: 9px;
   --ui-floating-opacity: 0.96;
@@ -436,7 +436,7 @@ input[type="checkbox"] {
   background-position: 0 0, 0 4px, 4px -4px, -4px 0;
 }
 
-/* Calibrated micro-checkerboard for layer thumbnails across Dark, OLED, 18% Grey & Light */
+/* Calibrated micro-checkerboard for layer thumbnails across Dark, OLED, 18% Gray & Light */
 .ui-layer-thumb-checker {
   background-color: var(--ui-bg-input);
   background-image:
@@ -452,12 +452,6 @@ input[type="checkbox"] {
 .ui-layer-thumb-checker.is-light {
   --ui-bg-input: #ffffff;
   --ui-border-subtle: #d4d4d4;
-}
-
-/* Ultra-subtle drafting dot-grid for Welcome Atelier Hub (adapts to every theme) */
-.ui-drafting-grid {
-  background-image: radial-gradient(var(--ui-border-subtle) 1px, transparent 1px);
-  background-size: 20px 20px;
 }
 
 /* zoom and not transform, so that the interface makes room for bigger icons */

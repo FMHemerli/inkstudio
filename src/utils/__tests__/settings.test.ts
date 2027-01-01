@@ -260,6 +260,21 @@ describe('settings theme & accent system', () => {
     expect(slateCustom.appearance.surfaceWarmth).toBe(-24);
   });
 
+  it('opens with the default look when the removed Ink Noir look was saved', () => {
+    const inkNoir = {
+      ...DEFAULT_APPEARANCE_CONFIG,
+      lookPreset: 'ink-noir',
+      baseLookPreset: 'ink-noir',
+      surfaceContrast: 1.08,
+      surfaceWarmth: 70,
+      borderCrispness: 50,
+      accent: 'jade',
+      cornerRadius: 'machined',
+    };
+    localStorage.setItem('ink_studio_app_settings', JSON.stringify({ appearance: inkNoir }));
+    expect(loadAppSettings().appearance).toEqual(DEFAULT_APPEARANCE_CONFIG);
+  });
+
   it('persists, clamps, and sanitizes AppearanceConfig in AppSettings without data loss', () => {
     const customAppearance = {
       ...createAppearanceFromPreset('warm-paper-light'),

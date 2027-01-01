@@ -457,7 +457,6 @@ describe('Selection Tool Modifier Priority over Global Modifier Keys', () => {
     function ListenerHost() {
       const isDrawingRef = useRef(false);
       const isSelectionPenDrawingRef = useRef(false);
-      const isPipetteSamplingRef = useRef(false);
       return (
         <GlobalShortcutListener
           hasOpenDocument
@@ -473,7 +472,6 @@ describe('Selection Tool Modifier Priority over Global Modifier Keys', () => {
           isHostModalOpen={false}
           isDrawingRef={isDrawingRef}
           isSelectionPenDrawingRef={isSelectionPenDrawingRef}
-          isPipetteSamplingRef={isPipetteSamplingRef}
           handleUndo={() => {}}
           redo={() => {}}
           handleAddLayer={() => {}}

@@ -302,7 +302,6 @@ describe('Backspace layer-clear & modal Transform lock', () => {
           isHostModalOpen={false}
           isDrawingRef={isFalseRef}
           isSelectionPenDrawingRef={isFalseRef}
-          isPipetteSamplingRef={isFalseRef}
           handleUndo={() => {}}
           redo={() => {}}
           handleAddLayer={() => {}}
@@ -376,7 +375,6 @@ describe('Backspace layer-clear & modal Transform lock', () => {
           isHostModalOpen={false}
           isDrawingRef={isFalseRef}
           isSelectionPenDrawingRef={isFalseRef}
-          isPipetteSamplingRef={isFalseRef}
           handleUndo={() => {}}
           redo={() => {}}
           handleAddLayer={() => {}}
@@ -449,7 +447,6 @@ describe('Backspace layer-clear & modal Transform lock', () => {
           isHostModalOpen={false}
           isDrawingRef={isFalseRef}
           isSelectionPenDrawingRef={isFalseRef}
-          isPipetteSamplingRef={isFalseRef}
           handleUndo={onUndo}
           redo={() => {}}
           handleAddLayer={() => {}}

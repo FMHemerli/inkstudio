@@ -902,10 +902,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <section className="p-3 rounded-ui-md bg-ui-header border border-ui-default flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <h3 className="text-xs font-medium text-ui-primary">
-                      {t('Live Appearance Studio')}
+                      {t('Appearance Studio')}
                     </h3>
                     <p className="text-[11px] text-ui-muted">
-                      {t('Fine-tune brightness, warmth, accent, chrome, density, and custom tokens live over your canvas')}
+                      {t('Change colors, spacing and controls and see the result right away')}
                     </p>
                   </div>
                   <button
@@ -916,7 +916,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     className="h-7 px-3 rounded-ui-sm bg-ui-control-active hover:bg-ui-control-hover border border-ui-accent-border text-xs font-medium text-ui-primary flex items-center gap-1.5 shrink-0 transition-colors cursor-pointer"
                   >
                     <Palette className="w-3.5 h-3.5 text-ui-accent shrink-0" />
-                    <span>{t('Open Live Appearance Studio')}</span>
+                    <span>{t('Open Appearance Studio')}</span>
                   </button>
                 </section>
 
@@ -933,7 +933,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div>
                       <h3 className="text-xs font-medium text-ui-primary">{t('Look Presets')}</h3>
                       <p className="text-[11px] text-ui-muted">
-                        {t('Calibrated studio palettes for color-accurate dark, neutral 18%, and daylight work')}
+                        {t('Dark, gray and light color themes')}
                       </p>
                     </div>
                   </div>

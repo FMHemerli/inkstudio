@@ -513,9 +513,9 @@ export const Header: React.FC<HeaderProps> = React.memo(({
             type="button"
             data-testid="header-appearance-btn"
             onClick={onToggleAppearanceStudio}
-            aria-label={t('Live Appearance Studio')}
+            aria-label={t('Appearance Studio')}
             aria-pressed={isAppearanceStudioOpen}
-            title={t('Live Appearance Studio')}
+            title={t('Appearance Studio')}
             className={`w-6 h-6 rounded-ui-sm flex items-center justify-center transition-colors cursor-pointer ${
               isAppearanceStudioOpen
                 ? 'bg-ui-control-active text-ui-accent border border-ui-accent-border'

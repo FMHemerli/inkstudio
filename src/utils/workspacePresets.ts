@@ -666,7 +666,7 @@ export const HEADER_BUTTONS: ReadonlyArray<{ id: HeaderButtonId; label: string }
   { id: 'value-check', label: 'Value Check (Live B/W)' },
   { id: 'collab', label: 'Collaborative Session' },
   { id: 'focus-mode', label: 'Focus Mode (Hide Palettes)' },
-  { id: 'appearance', label: 'Live Appearance Studio' },
+  { id: 'appearance', label: 'Appearance Studio' },
 ];
 
 export const DEFAULT_HEADER_BUTTON_IDS: HeaderButtonId[] = ['flip-h', 'collab'];

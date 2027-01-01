@@ -36,7 +36,7 @@ const BG_COLORS: Record<ScratchpadBg, string> = {
 
 const BG_LABELS: Record<ScratchpadBg, string> = {
   dark: 'Dark',
-  gray: 'Mid-Grey',
+  gray: 'Mid-Gray',
   white: 'Paper White',
 };
 
@@ -701,9 +701,9 @@ export const BrushStudioScratchpad: React.FC<BrushStudioScratchpadProps> = ({
               },
               {
                 value: 'gray',
-                label: t('Grey'),
+                label: t('Gray'),
                 icon: <Square className="w-2.5 h-2.5" />,
-                title: t('Mid-Grey Surface'),
+                title: t('Mid-Gray Surface'),
               },
               {
                 value: 'white',

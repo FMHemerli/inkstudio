@@ -95,14 +95,13 @@ const DRAWER_WIDTH = 336;
 const MAX_UNDO_STEPS = 30;
 
 const LOOK_PRESET_SHORT_LABELS: Record<BuiltInLookPresetId, string> = {
-  'ink-noir': 'Ink Noir',
-  'studio-grey': 'Studio Grey',
-  'graphite-atelier': 'Graphite Atelier',
-  'obsidian-oled': 'Obsidian OLED',
-  'studio-neutral-18': 'Studio Neutral 18%',
-  'warm-paper-light': 'Warm Paper Light',
-  'daylight-crisp': 'Daylight Crisp',
-  'sumi-sepia': 'Sumi Sepia',
+  'studio-grey': 'Gray',
+  'graphite-atelier': 'Dark Gray',
+  'obsidian-oled': 'Black',
+  'studio-neutral-18': '18% Gray',
+  'warm-paper-light': 'Warm White',
+  'daylight-crisp': 'White',
+  'sumi-sepia': 'Dark Brown',
   'old-beige': 'Old Beige',
   'old-silver': 'Old Silver',
   'simple-dark': 'Simple Dark',
@@ -167,10 +166,10 @@ const CANVAS_MATTE_OPTIONS: ReadonlyArray<{
   label: string;
   title: string;
 }> = [
-  { value: 'linked', label: 'Linked', title: 'Follow active look surface luminance' },
-  { value: 'neutral-dark', label: 'Dark', title: 'Neutral dark charcoal matte (#161616)' },
-  { value: 'neutral-mid', label: 'Mid 18%', title: '18% neutral grey matte for value judgment (#757575)' },
-  { value: 'neutral-light', label: 'Light', title: 'Neutral light matte (#d4d4d4)' },
+  { value: 'linked', label: 'Linked', title: 'Match the brightness of the current look' },
+  { value: 'neutral-dark', label: 'Dark', title: 'Neutral dark gray (#161616)' },
+  { value: 'neutral-mid', label: 'Mid 18%', title: '18% neutral gray (#757575)' },
+  { value: 'neutral-light', label: 'Light', title: 'Neutral light gray (#d4d4d4)' },
   { value: 'custom', label: 'Custom', title: 'Custom surround hex color' },
 ];
 
@@ -226,10 +225,10 @@ const LAYER_THUMB_OPTIONS: ReadonlyArray<{ value: LayerThumbSize; label: string 
 ];
 
 const SCROLLBAR_SIZE_OPTIONS: ReadonlyArray<{ value: ScrollbarSize; label: string; title: string }> = [
-  { value: 'slim', label: 'Slim', title: '5px minimalist scrollbar' },
-  { value: 'standard', label: 'Standard', title: '9px balanced scrollbar' },
-  { value: 'tablet', label: 'Pen Display', title: '13px stylus-friendly scrollbar' },
-  { value: 'large', label: 'Large', title: '16px wide pen & touch scrollbar' },
+  { value: 'slim', label: 'Slim', title: '5px scrollbar' },
+  { value: 'standard', label: 'Standard', title: '9px scrollbar' },
+  { value: 'tablet', label: 'Pen Display', title: '13px scrollbar, easier to grab with a pen' },
+  { value: 'large', label: 'Large', title: '16px scrollbar for pen and touch' },
 ];
 
 const AXIS_TABS: ReadonlyArray<{
@@ -675,7 +674,7 @@ const AppearanceStudioPanel: React.FC<AppearanceStudioDrawerProps> = ({ showToas
   const handleResetDefault = useCallback(() => {
     setTokenDrafts({});
     commitAppearanceReplace({ ...DEFAULT_APPEARANCE_CONFIG });
-    notify(t('Appearance reset to {name}', { name: td('Ink Noir') }));
+    notify(t('Appearance reset to {name}', { name: td('Gray') }));
   }, [commitAppearanceReplace, notify, t, td]);
 
   // =========================================================================
@@ -684,7 +683,7 @@ const AppearanceStudioPanel: React.FC<AppearanceStudioDrawerProps> = ({ showToas
 
   const openSaveLook = useCallback(() => {
     const cur = latestAppearanceRef.current;
-    const base = cur.lookPreset === 'custom' ? (cur.baseLookPreset ?? 'ink-noir') : cur.lookPreset;
+    const base = cur.lookPreset === 'custom' ? (cur.baseLookPreset ?? 'studio-grey') : cur.lookPreset;
     const suggested = td(LOOK_PRESET_SHORT_LABELS[base] ?? LOOK_PRESETS[base].label);
     let n = savedLooks.length + 1;
     let candidate = `${suggested} ${n}`;
@@ -885,7 +884,7 @@ const AppearanceStudioPanel: React.FC<AppearanceStudioDrawerProps> = ({ showToas
       ...cur,
       tokenOverrides: undefined,
     });
-    notify(t('Custom token overrides cleared'));
+    notify(t('Edited colors were reset'));
   }, [commitAppearanceReplace, notify, t]);
 
   const handleExportThemeFile = useCallback(async () => {
@@ -1289,7 +1288,7 @@ const AppearanceStudioPanel: React.FC<AppearanceStudioDrawerProps> = ({ showToas
             variant="subtle"
             icon={<Shuffle className="w-3 h-3 text-ui-accent" />}
             label={t('Mix')}
-            title={t('Cycle curated harmonious look combinations')}
+            title={t('Try the next ready-made color combination')}
             onClick={handleMixSurprise}
             className="flex-1"
           />
@@ -1314,7 +1313,7 @@ const AppearanceStudioPanel: React.FC<AppearanceStudioDrawerProps> = ({ showToas
             variant="subtle"
             icon={<RotateCcw className="w-3 h-3" />}
             label={t('Reset')}
-            title={t('Reset appearance to {name} defaults', { name: td('Ink Noir') })}
+            title={t('Reset appearance to {name} defaults', { name: td('Gray') })}
             onClick={handleResetDefault}
             className="flex-1"
           />
@@ -1606,7 +1605,7 @@ const AppearanceStudioPanel: React.FC<AppearanceStudioDrawerProps> = ({ showToas
                           ? 'bg-ui-control-active text-ui-primary border-ui-default'
                           : 'bg-ui-input text-ui-muted hover:text-ui-primary border-ui-subtle'
                       }`}
-                      title={t('Snap surface tint to strictly achromatic neutral 0')}
+                      title={t('Remove the color tint from the panels')}
                     >
                       {t('Neutral 0')}
                     </button>
@@ -1619,7 +1618,7 @@ const AppearanceStudioPanel: React.FC<AppearanceStudioDrawerProps> = ({ showToas
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
                   <span className="text-[10.5px] font-medium text-ui-secondary">
-                    {t('Accent Pigment')}
+                    {t('Accent Color')}
                   </span>
                   <span className="text-[10px] font-ui-mono text-ui-muted">
                     {appearance.accent === 'custom'
@@ -1668,7 +1667,7 @@ const AppearanceStudioPanel: React.FC<AppearanceStudioDrawerProps> = ({ showToas
                   <button
                     type="button"
                     data-testid="appearance-accent-custom"
-                    aria-label={t('Custom Accent Pigment')}
+                    aria-label={t('Custom Accent Color')}
                     aria-pressed={appearance.accent === 'custom'}
                     title={t('Custom Accent Hex')}
                     onClick={() => commitAppearancePatch({ accent: 'custom' })}

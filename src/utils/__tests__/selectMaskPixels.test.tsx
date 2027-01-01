@@ -834,7 +834,6 @@ describe('Select Mask Pixels across RightSidebar, Menus, useSelectionTools, and 
         isHostModalOpen={false}
         isDrawingRef={isFalseRef}
         isSelectionPenDrawingRef={isFalseRef}
-        isPipetteSamplingRef={isFalseRef}
         handleUndo={() => {}}
         redo={() => {}}
         handleAddLayer={() => {}}

@@ -298,7 +298,7 @@ const FocusModeOverlayActive: React.FC<FocusModeOverlayProps> = React.memo(
                       : 'text-ui-muted hover:text-ui-primary border border-transparent'
                   }`}
                 >
-                  {t('Atelier HUD')}
+                  {t('With Panels')}
                 </button>
                 <button
                   type="button"
@@ -311,7 +311,7 @@ const FocusModeOverlayActive: React.FC<FocusModeOverlayProps> = React.memo(
                       : 'text-ui-muted hover:text-ui-primary border border-transparent'
                   }`}
                 >
-                  {t('Pure Canvas')}
+                  {t('Canvas Only')}
                 </button>
               </div>
 

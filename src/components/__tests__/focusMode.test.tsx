@@ -627,7 +627,6 @@ describe('Pass 6: Focus Mode & Customizable Floating Micro-HUDs', () => {
     const handlers = makeHandlers();
     const isDrawingRef = { current: false };
     const isSelRef = { current: false };
-    const isPipetteRef = { current: false };
 
     await act(async () => {
       root = createRoot(dom.container as unknown as Element);
@@ -647,7 +646,6 @@ describe('Pass 6: Focus Mode & Customizable Floating Micro-HUDs', () => {
             isHostModalOpen={false}
             isDrawingRef={isDrawingRef}
             isSelectionPenDrawingRef={isSelRef}
-            isPipetteSamplingRef={isPipetteRef}
             handleUndo={() => {}}
             redo={() => {}}
             handleAddLayer={() => {}}

@@ -175,7 +175,8 @@ export const JA_COLOR: TranslationDictionary = {
   'Remove from History': '履歴から削除',
 
   // Built-in Color Set Names & Import Errors (useColorSetsStore.ts)
-  'Atelier Neutrals & Values': 'アトリエ無彩色・明度',
+  'Neutrals': '無彩色',
+  'Atelier Neutrals & Values': 'アトリエ無彩色・明度', // saved in older color sets
   'Manga Grays': '漫画グレー',
   'Gray 90%': 'グレー 90%',
   'Gray 80%': 'グレー 80%',
@@ -209,10 +210,12 @@ export const JA_COLOR: TranslationDictionary = {
   'Graphite 80%': 'グラファイト 80%',
   'Neutral 70%': 'ニュートラル 70%',
   'Neutral 60%': 'ニュートラル 60%',
-  'Middle Grey 50%': 'ミドルグレー 50%',
+  'Middle Gray 50%': 'ミドルグレー 50%',
+  'Middle Grey 50%': 'ミドルグレー 50%', // saved in older color sets
   'Neutral 40%': 'ニュートラル 40%',
   'Silver 30%': 'シルバー 30%',
-  'Light Grey 20%': 'ライトグレー 20%',
+  'Light Gray 20%': 'ライトグレー 20%',
+  'Light Grey 20%': 'ライトグレー 20%', // saved in older color sets
   'Off White 10%': 'オフホワイト 10%',
   'Warm Paper': 'ウォームペーパー',
   'Titanium White': 'チタニウムホワイト',
@@ -221,11 +224,13 @@ export const JA_COLOR: TranslationDictionary = {
   'Warm Taupe': 'ウォームトープ',
   'Stone Khaki': 'ストーンカーキ',
   'Parchment': 'パーチメント',
-  'Atelier Cream': 'アトリエクリーム',
+  'Cream': 'クリーム',
+  'Atelier Cream': 'アトリエクリーム', // saved in older color sets
   'Payne Shadow': 'ペインズシャドウ',
   'Slate Dark': 'スレートダーク',
   'Cool Mid': 'クールミドル',
-  'Steel Grey': 'スチールグレー',
+  'Steel Gray': 'スチールグレー',
+  'Steel Grey': 'スチールグレー', // saved in older color sets
   'Cool Mist': 'クールミスト',
   'Cool Paper': 'クールペーパー',
 

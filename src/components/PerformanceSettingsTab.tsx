@@ -416,7 +416,7 @@ export const PerformanceSettingsTab: React.FC<PerformanceSettingsTabProps> = ({
             }}
             disabled={isRefreshingHw}
             className="p-1 rounded-ui-xs hover:bg-ui-control-hover text-ui-muted hover:text-ui-primary cursor-pointer shrink-0 disabled:opacity-50"
-            title={t('Refresh hardware & memory telemetry')}
+            title={t('Refresh hardware and memory info')}
           >
             <RefreshCw className={`w-3 h-3 ${isRefreshingHw ? 'animate-spin' : ''}`} />
           </button>
@@ -755,7 +755,7 @@ export const PerformanceSettingsTab: React.FC<PerformanceSettingsTabProps> = ({
               )}
 
               <label className="flex items-center justify-between py-0.5 cursor-pointer">
-                <span className="text-xs text-ui-primary">{t('Baked Layer Stack Cache')}</span>
+                <span className="text-xs text-ui-primary">{t('Layer Stack Cache')}</span>
                 <input
                   type="checkbox"
                   checked={settings.layerStackCaching}
@@ -805,7 +805,7 @@ export const PerformanceSettingsTab: React.FC<PerformanceSettingsTabProps> = ({
               </label>
 
               <div className="flex items-center justify-between gap-2 pt-1">
-                <span className="text-[10px] text-ui-muted">{t('Granular Cache Purge')}</span>
+                <span className="text-[10px] text-ui-muted">{t('Clear Caches')}</span>
                 <div className="flex items-center gap-1.5">
                   <button
                     type="button"

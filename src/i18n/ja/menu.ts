@@ -299,7 +299,7 @@ export const JA_MENU: TranslationDictionary = {
   'Exit Focus Mode (Tab)': 'フォーカスモードを終了 (Tab)',
   'Enter Focus Mode (Tab)': 'フォーカスモードを開始 (Tab)',
   'Focus Mode — Hide Palettes (Tab)': 'フォーカスモード — パレットを隠す (Tab)',
-  'Live Appearance Studio': '外観スタジオ',
+  'Appearance Studio': '外観スタジオ',
   'Preferences (Ctrl+,)': '環境設定 (Ctrl+,)',
   'Minimize': '最小化',
   'Maximize': '最大化',

@@ -2103,7 +2103,6 @@ describe('UI & GlobalShortcutListener Integration for Custom Groups, SubTool Sho
           isHostModalOpen={false}
           isDrawingRef={isFalseRef}
           isSelectionPenDrawingRef={isFalseRef}
-          isPipetteSamplingRef={isFalseRef}
           handleUndo={onUndo}
           redo={() => {}}
           handleAddLayer={() => {}}
@@ -2239,7 +2238,7 @@ describe('UI & GlobalShortcutListener Integration for Custom Groups, SubTool Sho
             key in target ? target[key as keyof typeof target] : key.startsWith('is') ? idle : () => {},
           ownKeys: (target) => [
             ...Object.keys(target),
-            ...['isDrawingRef', 'isSelectionPenDrawingRef', 'isPipetteSamplingRef', 'showToast'],
+            ...['isDrawingRef', 'isSelectionPenDrawingRef', 'showToast'],
           ],
           getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }),
         }
@@ -2767,7 +2766,6 @@ describe('UI & GlobalShortcutListener Integration for Custom Groups, SubTool Sho
     const toggleFlipHorizontal = vi.fn();
     const isDrawingRef = { current: false };
     const isSelRef = { current: false };
-    const isPipetteRef = { current: false };
 
     await act(async () => {
       root = createRoot(dom.container as unknown as Element);
@@ -2786,7 +2784,6 @@ describe('UI & GlobalShortcutListener Integration for Custom Groups, SubTool Sho
           isHostModalOpen={false}
           isDrawingRef={isDrawingRef}
           isSelectionPenDrawingRef={isSelRef}
-          isPipetteSamplingRef={isPipetteRef}
           handleUndo={() => {}}
           redo={() => {}}
           handleAddLayer={() => {}}
@@ -2912,7 +2909,7 @@ describe('UI & GlobalShortcutListener Integration for Custom Groups, SubTool Sho
           key in target ? target[key as keyof typeof target] : key.startsWith('is') ? idle : () => {},
         ownKeys: (target) => [
           ...Object.keys(target),
-          ...['isDrawingRef', 'isSelectionPenDrawingRef', 'isPipetteSamplingRef', 'showToast'],
+          ...['isDrawingRef', 'isSelectionPenDrawingRef', 'showToast'],
         ],
         getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }),
       }

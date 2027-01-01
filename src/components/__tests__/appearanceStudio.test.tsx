@@ -494,17 +494,17 @@ describe('Live Appearance Studio Drawer (Pass 4)', () => {
     expect(drawer.getAttribute('aria-modal')).toBeNull();
     expect(selectIsAnyModalOpen(useUiStore.getState())).toBe(false);
 
-    // All 6 picker Look Presets are rendered (Ink Noir replaces Sumi Sepia's card)
+    // Every look offered in the picker has a card
     for (const presetId of PICKER_LOOK_PRESET_IDS) {
       expect(dom.container.findByAttr('data-testid', `look-preset-${presetId}`)).not.toBeNull();
     }
 
     const docEl = dom.mockDoc.documentElement;
-    expect(docEl.getAttribute('data-look-preset')).toBe('ink-noir');
-    expect(docEl.style.getPropertyValue('--ui-bg-panel')).toBe('#151610');
+    expect(docEl.getAttribute('data-look-preset')).toBe('studio-grey');
+    expect(docEl.style.getPropertyValue('--ui-bg-panel')).toBe('#3f3f3f');
     expect(dom.container.findByAttr('data-testid', 'look-preset-sumi-sepia')).toBeNull();
 
-    // Click Warm Paper Light -> immediate live mutation on :root
+    // Click Warm White -> immediate live mutation on :root
     const warmBtn = dom.container.findByAttr('data-testid', 'look-preset-warm-paper-light')!;
     act(() => clickEl(warmBtn));
 
@@ -519,7 +519,7 @@ describe('Live Appearance Studio Drawer (Pass 4)', () => {
       expectedWarm.tokens['--ui-text-primary']
     );
 
-    // Click Studio Neutral 18% -> strictly neutral dark mid-grey
+    // Click 18% Gray -> strictly neutral dark mid-gray
     const neutral18Btn = dom.container.findByAttr('data-testid', 'look-preset-studio-neutral-18')!;
     act(() => clickEl(neutral18Btn));
     expect(docEl.getAttribute('data-look-preset')).toBe('studio-neutral-18');
@@ -564,7 +564,7 @@ describe('Live Appearance Studio Drawer (Pass 4)', () => {
       expect(resolved.contrast.primaryOnPanel).toBeGreaterThanOrEqual(4.5);
     }
 
-    // Mix 1 -> Kyoto Sumi
+    // Mix 1 -> Brown and Red
     act(() => clickEl(mixBtn()));
     const afterMix1 = useUiStore.getState().appSettings.appearance;
     expect(afterMix1.lookPreset).toBe('custom');
@@ -582,11 +582,11 @@ describe('Live Appearance Studio Drawer (Pass 4)', () => {
     act(() => clickEl(undoBtn()));
     expect(useUiStore.getState().appSettings.appearance).toEqual(afterMix1);
 
-    // Reset restores factory Ink Noir defaults and pushes prior state to undo stack
+    // Reset restores factory Gray defaults and pushes prior state to undo stack
     act(() => clickEl(resetBtn()));
     expect(useUiStore.getState().appSettings.appearance).toEqual(DEFAULT_APPEARANCE_CONFIG);
-    expect(dom.mockDoc.documentElement.getAttribute('data-look-preset')).toBe('ink-noir');
-    expect(showToast).toHaveBeenCalledWith('Appearance reset to Ink Noir');
+    expect(dom.mockDoc.documentElement.getAttribute('data-look-preset')).toBe('studio-grey');
+    expect(showToast).toHaveBeenCalledWith('Appearance reset to Gray');
 
     // Can even undo a Reset!
     act(() => clickEl(undoBtn()));
@@ -602,11 +602,11 @@ describe('Live Appearance Studio Drawer (Pass 4)', () => {
     });
 
     const docEl = dom.mockDoc.documentElement;
-    // Initial theme when opened is Ink Noir (dark, #151610)
+    // Initial theme when opened is Gray (dark, #3f3f3f)
     expect(docEl.getAttribute('data-color-scheme')).toBe('dark');
-    expect(docEl.style.getPropertyValue('--ui-bg-panel')).toBe('#151610');
+    expect(docEl.style.getPropertyValue('--ui-bg-panel')).toBe('#3f3f3f');
 
-    // Switch live draft to Daylight Crisp (light)
+    // Switch live draft to White (light)
     const daylightBtn = dom.container.findByAttr('data-testid', 'look-preset-daylight-crisp')!;
     act(() => clickEl(daylightBtn));
 
@@ -618,17 +618,17 @@ describe('Live Appearance Studio Drawer (Pass 4)', () => {
 
     const compareBtn = dom.container.findByAttr('data-testid', 'appearance-compare-btn')!;
 
-    // Hold pointerdown -> temporarily previews original dark Ink Noir on :root
+    // Hold pointerdown -> temporarily previews original dark Gray on :root
     act(() => firePointer(compareBtn, 'pointerdown'));
     expect(docEl.getAttribute('data-color-scheme')).toBe('dark');
-    expect(docEl.style.getPropertyValue('--ui-bg-panel')).toBe('#151610');
+    expect(docEl.style.getPropertyValue('--ui-bg-panel')).toBe('#3f3f3f');
     expect(
       dom.container.findByAttr('data-testid', 'appearance-studio-drawer')?.getAttribute('data-comparing')
     ).toBe('true');
-    // Underlying draft in store remains Daylight Crisp
+    // Underlying draft in store remains White
     expect(useUiStore.getState().appSettings.appearance.lookPreset).toBe('daylight-crisp');
 
-    // Release pointerup -> restores live Daylight Crisp draft on :root
+    // Release pointerup -> restores live White draft on :root
     act(() => firePointer(compareBtn, 'pointerup'));
     expect(docEl.getAttribute('data-color-scheme')).toBe('light');
     expect(docEl.style.getPropertyValue('--ui-bg-panel')).toBe(daylightTokens['--ui-bg-panel']);
@@ -775,7 +775,7 @@ describe('Live Appearance Studio Drawer (Pass 4)', () => {
     expect(dom.mockDoc.documentElement.style.getPropertyValue('--ui-icon-muted')).not.toBe('#f0f0f0');
     expect(dom.container.findByAttr('data-testid', 'token-input---ui-icon-default')).not.toBeNull();
 
-    // Override Primary Text to low-contrast dark grey -> triggers Low contrast warning
+    // Override Primary Text to low-contrast dark gray -> triggers Low contrast warning
     const primaryTextInput = dom.container.findByAttr('data-testid', 'token-input---ui-text-primary')!;
     act(() => setInputText(primaryTextInput, '#262626'));
     expect(dom.mockDoc.documentElement.style.getPropertyValue('--ui-text-primary')).toBe('#262626');
@@ -802,7 +802,7 @@ describe('Live Appearance Studio Drawer (Pass 4)', () => {
     act(() => setInputText(pasteInput, 'INKTHEME1:!!!not-base64!!!'));
     act(() => clickEl(applyCodeBtn));
     expect(dom.container.findByAttr('data-testid', 'appearance-paste-code-error')).not.toBeNull();
-    expect(useUiStore.getState().appSettings.appearance.lookPreset).toBe('ink-noir');
+    expect(useUiStore.getState().appSettings.appearance.lookPreset).toBe('studio-grey');
 
     // Reject CSS injection JSON pasted directly
     const maliciousJson = JSON.stringify({
@@ -819,7 +819,7 @@ describe('Live Appearance Studio Drawer (Pass 4)', () => {
       'Invalid or unsafe color'
     );
 
-    // Apply valid Discord-pasted code for Sumi Sepia + Matcha
+    // Apply valid Discord-pasted code for Dark Brown + Green
     const sharedCode = encodeThemeShareCode(
       createAppearanceFromPreset('sumi-sepia', { accent: 'matcha', chromeStyle: 'islands' }),
       { name: 'Discord Matcha Sumi' }
@@ -865,7 +865,7 @@ describe('Live Appearance Studio Drawer (Pass 4)', () => {
 
     const currentLook = () => dom.container.findByAttr('data-testid', 'appearance-current-look')!;
     const revertBtn = () => dom.container.findByAttr('data-testid', 'appearance-revert-look-btn');
-    expect(currentLook().textContent).toContain('Ink Noir');
+    expect(currentLook().textContent).toContain('Gray');
     expect(revertBtn()).toBeNull();
 
     // Edit a dial -> marked Edited, Revert appears
@@ -885,9 +885,9 @@ describe('Live Appearance Studio Drawer (Pass 4)', () => {
     expect(saved[0].name).toBe('Night Shift');
     const editedAppearance = useUiStore.getState().appSettings.appearance;
 
-    // Revert returns to the untouched Ink Noir preset
+    // Revert returns to the untouched Gray preset
     act(() => clickEl(revertBtn()!));
-    expect(useUiStore.getState().appSettings.appearance.lookPreset).toBe('ink-noir');
+    expect(useUiStore.getState().appSettings.appearance.lookPreset).toBe('studio-grey');
     expect(useUiStore.getState().appSettings.appearance.surfaceWarmth).toBe(
       DEFAULT_APPEARANCE_CONFIG.surfaceWarmth
     );

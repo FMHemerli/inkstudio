@@ -746,7 +746,7 @@ export const WORKSPACE_PRESET_LABELS: Record<WorkspacePresetId, string> = {
 };
 
 export const WORKSPACE_PRESET_DESCRIPTIONS: Record<BuiltInWorkspacePresetId, string> = {
-  'default-illustration': 'Balanced Atelier layout with brushes left & color/layers right',
+  'default-illustration': 'Brushes on the left, color and layers on the right',
   'photoshop-studio': 'Slim left tool rail, right Color/Brushes/Layers stack & top Options Bar',
   'clip-studio': 'Classic CSP SubTool / Property / Color left + Navigator / Layers right',
   'animate-studio': 'Everything on the right like in Adobe Animate: tools at the edge, properties next to them',

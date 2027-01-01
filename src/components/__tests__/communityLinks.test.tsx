@@ -306,7 +306,6 @@ describe('Community & Social Links across surfaces and styles', () => {
         uiStoreActions.updateAppearance({ chromeStyle, density }, { persist: false });
         root!.render(
           <WelcomeScreen
-            userName="Sora"
             onNewDocument={vi.fn()}
             onOpenFile={vi.fn()}
             showToast={vi.fn()}
@@ -315,29 +314,17 @@ describe('Community & Social Links across surfaces and styles', () => {
         await Promise.resolve();
       });
 
-      const nav = byTestId(container, 'welcome-social-links');
-      expect(nav).not.toBeNull();
-      expect(nav?.getAttribute('data-chrome-style')).toBe(chromeStyle);
-
-      if (chromeStyle === 'flat') {
-        expect(nav?.className).toContain('border-l');
-      } else if (chromeStyle === 'hairline') {
-        expect(nav?.className).toContain('divide-x');
-      } else {
-        expect(nav?.className).toContain('gap-1');
-      }
-
-      const discordLink = byTestId(container, 'welcome-social-discord');
-      const twitterLink = byTestId(container, 'welcome-social-twitter');
-      const githubLink = byTestId(container, 'welcome-social-github');
-      const websiteLink = byTestId(container, 'welcome-social-website');
+      const discordLink = byTestId(container, 'welcome-footer-discord');
+      const twitterLink = byTestId(container, 'welcome-footer-twitter');
+      const githubLink = byTestId(container, 'welcome-footer-github');
+      const websiteLink = byTestId(container, 'welcome-footer-website');
 
       expect(discordLink?.getAttribute('href')).toBe(DISCORD_INVITE_URL);
       expect(twitterLink?.getAttribute('href')).toBe(TWITTER_X_URL);
       expect(githubLink?.getAttribute('href')).toBe(GITHUB_REPO_URL);
       expect(websiteLink?.getAttribute('href')).toBe(WEBSITE_URL);
 
-      // Ensure no hardcoded Discord brand hex breaks mid-grey / sepia / light presets
+      // Ensure no hardcoded Discord brand hex breaks mid-gray / sepia / light presets
       const allClassStrings = walk(container, () => true).map((el) => el.className);
       expect(allClassStrings.some((cls) => cls.includes('#5865F2'))).toBe(false);
 
@@ -352,10 +339,10 @@ describe('Community & Social Links across surfaces and styles', () => {
 
     // Clicking social links routes through openExternalUrl
     act(() => {
-      byTestId(container, 'welcome-social-twitter')!.click();
-      byTestId(container, 'welcome-social-github')!.click();
-      byTestId(container, 'welcome-social-discord')!.click();
-      byTestId(container, 'welcome-social-website')!.click();
+      byTestId(container, 'welcome-footer-twitter')!.click();
+      byTestId(container, 'welcome-footer-github')!.click();
+      byTestId(container, 'welcome-footer-discord')!.click();
+      byTestId(container, 'welcome-footer-website')!.click();
     });
 
     expect(mockOpenExternalUrl).toHaveBeenNthCalledWith(1, TWITTER_X_URL);

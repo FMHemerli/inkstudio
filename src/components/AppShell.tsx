@@ -755,7 +755,6 @@ export const AppShell: React.FC<AppShellProps> = React.memo(
       (s) => s.appSettings.interfaceScale ?? DEFAULT_INTERFACE_SCALE
     );
     const showCheckerboard = useUiStore((s) => s.appSettings.showCheckerboard);
-    const userName = useUiStore((s) => s.appSettings.userName);
     const isAppearanceStudioOpen = useUiStore((s) => s.isAppearanceStudioOpen);
     const isSearchCommandsOpen = useUiStore((s) => s.isSearchCommandsOpen);
     const searchCommandsShortcutOverride = useUiStore(
@@ -1315,7 +1314,6 @@ export const AppShell: React.FC<AppShellProps> = React.memo(
             <EmptyWorkspace onNewDocument={handleOpenNewCanvas} onOpenFile={handleTriggerOpenFile} />
           ) : !hasOpenDocument || appView === 'home' ? (
             <WelcomeScreen
-              userName={userName}
               onNewDocument={handleOpenNewCanvas}
               onCreateQuickCanvas={handleCreateNewCanvas}
               onOpenFile={handleTriggerOpenFile}

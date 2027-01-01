@@ -600,7 +600,6 @@ describe('Native Japanese Language Support (i18n)', () => {
       await act(async () => {
         root!.render(
           <WelcomeScreen
-            userName="Sora"
             onNewDocument={() => {}}
             onOpenFile={() => {}}
             showToast={onShowToast}

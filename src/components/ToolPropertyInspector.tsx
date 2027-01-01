@@ -531,7 +531,7 @@ export const ToolPropertyInspector: React.FC<ToolPropertyInspectorProps> = React
             watercolor: brushSettings.watercolor,
             surfaceTextureId: brushSettings.surfaceTextureId,
             grainMappingMode: brushSettings.grainMappingMode,
-            // Drawn as "erasing" a grey layer; both renderers would otherwise recolour an eraser
+            // Drawn as "erasing" a gray layer; both renderers would otherwise recolour an eraser
             ...(currentTool === 'eraser' && {
               color: previewBgColor,
               secondaryColor: previewBgColor,

@@ -35,7 +35,7 @@ export interface WorkspaceAndBarsTabProps {
 }
 
 const ARCHETYPE_SHORT_LABELS: Record<BuiltInWorkspacePresetId, string> = {
-  'default-illustration': 'Atelier Default',
+  'default-illustration': 'Default',
   'photoshop-studio': 'Photoshop Studio',
   'clip-studio': 'Clip Studio',
   'animate-studio': 'Animate Studio',
@@ -550,7 +550,7 @@ export const WorkspaceAndBarsTab: React.FC<WorkspaceAndBarsTabProps> = React.mem
             </button>
           </div>
 
-          {/* Focus Presets: Atelier HUD vs Pure Canvas */}
+          {/* Focus Presets: With Panels vs Canvas Only */}
           <div className="grid grid-cols-2 gap-1">
             <button
               type="button"
@@ -558,7 +558,7 @@ export const WorkspaceAndBarsTab: React.FC<WorkspaceAndBarsTabProps> = React.mem
               aria-pressed={focusHud.preset === 'atelier-hud'}
               onClick={() => {
                 workspaceStoreActions.applyFocusHudPreset('atelier-hud');
-                onNotify(t('Focus Mode Preset: Atelier HUD'));
+                onNotify(t('Focus Mode Preset: With Panels'));
               }}
               className={`px-2 py-1 rounded-ui-sm border text-left transition-colors cursor-pointer flex items-center justify-between gap-1 ${
                 focusHud.preset === 'atelier-hud'
@@ -566,7 +566,7 @@ export const WorkspaceAndBarsTab: React.FC<WorkspaceAndBarsTabProps> = React.mem
                   : 'bg-ui-input border-ui-subtle text-ui-secondary hover:text-ui-primary hover:border-ui-default hover:bg-ui-control-hover'
               }`}
             >
-              <span className="text-[10.5px] truncate">{t('Atelier HUD')}</span>
+              <span className="text-[10.5px] truncate">{t('With Panels')}</span>
               {focusHud.preset === 'atelier-hud' && (
                 <Check className="w-3 h-3 text-ui-accent shrink-0" />
               )}
@@ -577,7 +577,7 @@ export const WorkspaceAndBarsTab: React.FC<WorkspaceAndBarsTabProps> = React.mem
               aria-pressed={focusHud.preset === 'pure-canvas'}
               onClick={() => {
                 workspaceStoreActions.applyFocusHudPreset('pure-canvas');
-                onNotify(t('Focus Mode Preset: Pure Canvas'));
+                onNotify(t('Focus Mode Preset: Canvas Only'));
               }}
               className={`px-2 py-1 rounded-ui-sm border text-left transition-colors cursor-pointer flex items-center justify-between gap-1 ${
                 focusHud.preset === 'pure-canvas'
@@ -585,7 +585,7 @@ export const WorkspaceAndBarsTab: React.FC<WorkspaceAndBarsTabProps> = React.mem
                   : 'bg-ui-input border-ui-subtle text-ui-secondary hover:text-ui-primary hover:border-ui-default hover:bg-ui-control-hover'
               }`}
             >
-              <span className="text-[10.5px] truncate">{t('Pure Canvas')}</span>
+              <span className="text-[10.5px] truncate">{t('Canvas Only')}</span>
               {focusHud.preset === 'pure-canvas' && (
                 <Check className="w-3 h-3 text-ui-accent shrink-0" />
               )}
@@ -665,7 +665,7 @@ export const WorkspaceAndBarsTab: React.FC<WorkspaceAndBarsTabProps> = React.mem
         {/* 5. Workspace Bars Visibility */}
         <div className="space-y-1">
           <span className="text-[10.5px] font-medium text-ui-secondary block">
-            {t('Bars & Chrome')}
+            {t('Bars & Interface')}
           </span>
           <div className="p-2 rounded-ui-sm bg-ui-header border border-ui-subtle space-y-1">
             <ToggleSwitch
