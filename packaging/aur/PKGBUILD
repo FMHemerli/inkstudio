@@ -1,7 +1,7 @@
 # Maintainer: Sora <https://github.com/praisesora>
 
 pkgname=ink-studio-bin
-pkgver=2.5.0
+pkgver=2.5.1
 pkgrel=1
 pkgdesc='Painting, comics and animation software'
 arch=('x86_64')
@@ -34,7 +34,7 @@ conflicts=('ink-studio')
 # The binary is already built for release; stripping it here gains nothing.
 options=('!strip' '!debug')
 source=("$url/releases/download/v$pkgver/Ink.Studio_${pkgver}_amd64.deb")
-sha256sums=('809a3dd0afac52211d689474f289a25d42f574b2a33ea46a2c5e6fe36f87aac9')
+sha256sums=('b90c6f59acfd805e54499ad5aba526981eab1bb04d6ee58de90af287a1d24bd2')
 
 package() {
   # makepkg has already unpacked the .deb itself; the files are in its data archive.
