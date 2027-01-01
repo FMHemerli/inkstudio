@@ -175,7 +175,7 @@ fn plain() -> NativeBrushConfig {
         hardness: 0.9,
         spacing: 0.1,
         stabilization: 0.0,
-        smoothing: false,
+        smoothing: true,
         post_correction: 0,
         ..Default::default()
     }

@@ -1006,6 +1006,10 @@ struct ActiveGpuStroke {
     /// Dabs stamped so far, so the pen-up can redraw only what it changes. Kept when
     /// [`Self::keeps_drawn_dabs`] says they describe the drawn pixels exactly.
     drawn_dabs: Vec<GpuBrushDab>,
+    /// Same as [`Self::drawn_dabs`] for the second tip of a dual brush.
+    drawn_secondary_dabs: Vec<GpuBrushDab>,
+    /// How many of the two lists above each frame stamped.
+    drawn_batches: Vec<[usize; 2]>,
     /// Lazy Copy-on-Write tile snapshots captured BEFORE the first dab touches `(tx, ty)`.
     before_tiles: HashMap<TileCoord, Option<Arc<TileData>>>,
     /// Lazy Copy-on-Write mask tile snapshots when `is_mask_stroke == true`.
@@ -1017,15 +1021,45 @@ struct ActiveGpuStroke {
 }
 
 impl ActiveGpuStroke {
-    /// Batches with symmetry copies, a second tip or merged dabs depend on how the input was split
-    /// into frames, and a stroke that is not stamped again at pen-up has no use for the list.
+    /// A stroke that is not stamped again at pen-up has no use for the list.
     fn keeps_drawn_dabs(&self) -> bool {
         matches!(self.kind, ActiveStrokeKind::Stamp)
             && self.brush.requires_finalize_reraster()
-            && !self.brush.csp_rules
             && self.brush.wash().is_none()
-            && self.secondary_emitter.is_none()
-            && self.symmetry_branches.is_empty()
+    }
+
+    /// Turns the dabs of one frame into the ones that get stamped: merges those of a heavy Clip
+    /// Studio brush and adds the symmetry copies.
+    fn shape_batch(&self, primary: &mut Vec<GpuBrushDab>, secondary: &mut Vec<GpuBrushDab>) {
+        if self.brush.csp_rules && self.brush.wash().is_none() {
+            let budget = DAB_BATCH_PIXELS / (1 + self.symmetry_branches.len()) as f64;
+            let builds_up = self.brush.blend_tips_mode == CspBlendTipsMode::Normal;
+            merge_overlapping_dabs(primary, budget, builds_up);
+            merge_overlapping_dabs(secondary, budget, true);
+        }
+        EngineThreadState::expand_dabs_for_symmetry(primary, &self.symmetry_branches);
+        EngineThreadState::expand_dabs_for_symmetry(secondary, &self.symmetry_branches);
+    }
+
+    /// [`Self::shape_batch`] over a whole stroke, split into the frames it was drawn in, so equal
+    /// dabs give equal pixels. Dabs that no frame has drawn yet form the last batch.
+    fn shape_like_drawn(
+        &self,
+        primary: &[GpuBrushDab],
+        secondary: &[GpuBrushDab],
+    ) -> [Vec<GpuBrushDab>; 2] {
+        let mut out = [Vec::with_capacity(primary.len()), Vec::with_capacity(secondary.len())];
+        let (mut p_rest, mut s_rest) = (primary, secondary);
+        for [p_len, s_len] in self.drawn_batches.iter().copied().chain([[usize::MAX; 2]]) {
+            let (p, p_next) = p_rest.split_at(p_len.min(p_rest.len()));
+            let (s, s_next) = s_rest.split_at(s_len.min(s_rest.len()));
+            (p_rest, s_rest) = (p_next, s_next);
+            let (mut p, mut s) = (p.to_vec(), s.to_vec());
+            self.shape_batch(&mut p, &mut s);
+            out[0].append(&mut p);
+            out[1].append(&mut s);
+        }
+        out
     }
 }
 
@@ -2649,6 +2683,8 @@ impl EngineThreadState {
             secondary_emitter,
             symmetry_branches,
             drawn_dabs: Vec::new(),
+            drawn_secondary_dabs: Vec::new(),
+            drawn_batches: Vec::new(),
             before_tiles: HashMap::with_capacity(32),
             before_mask_tiles: HashMap::with_capacity(16),
             before_epochs: HashMap::with_capacity(32),
@@ -2810,26 +2846,18 @@ impl EngineThreadState {
                 {
                     return;
                 }
-                if active.brush.csp_rules && active.brush.wash().is_none() {
-                    let budget = DAB_BATCH_PIXELS / (1 + active.symmetry_branches.len()) as f64;
-                    let builds_up = active.brush.blend_tips_mode == CspBlendTipsMode::Normal;
-                    merge_overlapping_dabs(&mut self.pending_stamp_primary_dabs, budget, builds_up);
-                    merge_overlapping_dabs(&mut self.pending_stamp_secondary_dabs, budget, true);
-                }
-                if !active.symmetry_branches.is_empty() {
-                    Self::expand_dabs_for_symmetry(
-                        &mut self.pending_stamp_primary_dabs,
-                        &active.symmetry_branches,
-                    );
-                    Self::expand_dabs_for_symmetry(
-                        &mut self.pending_stamp_secondary_dabs,
-                        &active.symmetry_branches,
-                    );
-                }
-                self.active_stroke_dabs += self.pending_stamp_primary_dabs.len() as u64;
                 if active.keeps_drawn_dabs() {
-                    active.drawn_dabs.extend_from_slice(&self.pending_stamp_primary_dabs);
+                    let (p, s) =
+                        (&self.pending_stamp_primary_dabs, &self.pending_stamp_secondary_dabs);
+                    active.drawn_dabs.extend_from_slice(p);
+                    active.drawn_secondary_dabs.extend_from_slice(s);
+                    active.drawn_batches.push([p.len(), s.len()]);
                 }
+                active.shape_batch(
+                    &mut self.pending_stamp_primary_dabs,
+                    &mut self.pending_stamp_secondary_dabs,
+                );
+                self.active_stroke_dabs += self.pending_stamp_primary_dabs.len() as u64;
                 let mut union_bounds: Option<(f32, f32, f32, f32)> = None;
                 for d in self
                     .pending_stamp_primary_dabs
@@ -3157,21 +3185,25 @@ impl EngineThreadState {
     }
 
     /// Pen-up usually changes only the tip of a line: redraws the tiles where `finished` differs
-    /// from what is already drawn. `None` when the whole stroke must be stamped again.
+    /// from what is already drawn. Returns them and the number of primary dabs in the stroke, or
+    /// `None` when the whole stroke must be stamped again. Takes dabs without symmetry copies.
     fn restamp_changed_tiles(
         &mut self,
         active: &ActiveGpuStroke,
-        finished: &[GpuBrushDab],
-    ) -> Option<Vec<TileCoord>> {
+        primary: &[GpuBrushDab],
+        secondary: &[GpuBrushDab],
+    ) -> Option<(Vec<TileCoord>, usize)> {
         if active.drawn_dabs.is_empty()
             || self.perf_counters.no_partial_restamp.load(Ordering::Relaxed)
         {
             return None;
         }
-        let redrawn = self.renderer.restamp_changed_stroke_tiles(&active.drawn_dabs, finished)?;
+        let drawn = active.shape_like_drawn(&active.drawn_dabs, &active.drawn_secondary_dabs);
+        let finished = active.shape_like_drawn(primary, secondary);
+        let redrawn = self.renderer.restamp_changed_stroke_tiles(&drawn, &finished)?;
         self.perf_counters.stamp_dispatches.fetch_add(1, Ordering::Relaxed);
         self.perf_counters.partial_restamps.fetch_add(1, Ordering::Relaxed);
-        Some(redrawn)
+        Some((redrawn, finished[0].len()))
     }
 
     fn finish_and_commit_gpu_stroke_inner(&mut self, lift_timestamp_ms: f64) {
@@ -3210,7 +3242,7 @@ impl EngineThreadState {
 
         if active.brush.requires_finalize_reraster() && finalized_points.len() >= 2 {
             self.clear_pending_stroke_batch();
-            let segs = polyline_to_bezier_segments(&finalized_points, 0.0);
+            let segs = polyline_to_bezier_segments(&finalized_points, active.brush.spline_tension());
             let total_len: f64 = finalized_points
                 .windows(2)
                 .map(|w| (w[1].x - w[0].x).hypot(w[1].y - w[0].y))
@@ -3268,7 +3300,8 @@ impl EngineThreadState {
                     if let Some(ref mut se) = s_emitter {
                         se.flush_pending_initial_point(Some(total_len), exit_vel, &mut s_dabs);
                     }
-                    if !active.symmetry_branches.is_empty() {
+                    let redrawn = self.restamp_changed_tiles(&active, &p_dabs, &s_dabs);
+                    if redrawn.is_none() {
                         Self::expand_dabs_for_symmetry(&mut p_dabs, &active.symmetry_branches);
                         Self::expand_dabs_for_symmetry(&mut s_dabs, &active.symmetry_branches);
                     }
@@ -3319,8 +3352,8 @@ impl EngineThreadState {
                                 .fetch_add(1, Ordering::Relaxed);
                             self.capture_cow_before_tiles(&mut active, &newly_touched);
                         }
-                    } else if let Some(redrawn) = self.restamp_changed_tiles(&active, &p_dabs) {
-                        self.active_stroke_dabs = p_dabs.len() as u64;
+                    } else if let Some((redrawn, dab_count)) = redrawn {
+                        self.active_stroke_dabs = dab_count as u64;
                         self.capture_cow_before_tiles(&mut active, &redrawn);
                     } else {
                         self.renderer.begin_gpu_stroke(

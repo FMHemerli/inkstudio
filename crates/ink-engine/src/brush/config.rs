@@ -1831,6 +1831,14 @@ impl NativeBrushConfig {
             && !self.is_ribbon_brush()
     }
 
+    /// Tension of the curve through the pen samples: with smoothing off they are joined by straight
+    /// lines. The stroke under the pen and the finished one must use the same value.
+    /// Vector lines are always curves: they keep only the few points a curve needs.
+    #[inline]
+    pub fn spline_tension(&self) -> f64 {
+        if self.smoothing { 0.0 } else { 1.0 }
+    }
+
     /// True if finalizing the stroke requires re-rasterizing the full finalized spline
     /// (when CSP Post-Correction > 0, Ending Taper `useOut` is enabled, or the pen-up tip is
     /// reshaped by [`Self::natural_pressure_tips`]).

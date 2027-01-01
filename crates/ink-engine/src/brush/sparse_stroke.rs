@@ -2389,30 +2389,34 @@ impl GpuBrushEngine {
     /// Turns the stroke drawn from `drawn` into the one `finished` describes by redrawing only the
     /// tiles where the two lists differ. A tile whose dabs are all the same keeps its pixels, which
     /// are the ones the artist has been looking at. Returns the redrawn tiles, or `None` when the
-    /// change reaches most of the stroke and stamping it again in full is as cheap.
+    /// change reaches most of the stroke and stamping it again in full is as cheap. Both hold the
+    /// primary dabs and those of the second tip.
     pub fn restamp_changed_tiles(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
-        drawn: &[GpuBrushDab],
-        finished: &[GpuBrushDab],
+        drawn: &[Vec<GpuBrushDab>; 2],
+        finished: &[Vec<GpuBrushDab>; 2],
     ) -> Option<Vec<TileCoord>> {
-        if !self.active || drawn.is_empty() || finished.is_empty() {
+        if !self.active || drawn[0].is_empty() || finished[0].is_empty() {
             return None;
         }
         let mut changed: HashSet<TileCoord> = HashSet::new();
-        for i in 0..drawn.len().max(finished.len()) {
-            let (old, new) = (drawn.get(i), finished.get(i));
-            if let (Some(a), Some(b)) = (old, new) {
-                if bytemuck::bytes_of(a) == bytemuck::bytes_of(b) {
-                    continue;
+        for (drawn, finished) in drawn.iter().zip(finished) {
+            for i in 0..drawn.len().max(finished.len()) {
+                let (old, new) = (drawn.get(i), finished.get(i));
+                if let (Some(a), Some(b)) = (old, new) {
+                    if bytemuck::bytes_of(a) == bytemuck::bytes_of(b) {
+                        continue;
+                    }
+                }
+                for dab in old.into_iter().chain(new) {
+                    changed.extend(self.dab_tiles(dab));
                 }
             }
-            for dab in old.into_iter().chain(new) {
-                changed.extend(self.dab_tiles(dab));
-            }
         }
-        let total = self.primary_pool.coord_to_slot.len();
+        let total =
+            self.primary_pool.coord_to_slot.len().max(self.secondary_pool.coord_to_slot.len());
         if changed.len() * 4 > total * 3 {
             return None;
         }
@@ -2422,6 +2426,7 @@ impl GpuBrushEngine {
         // Dropped tiles get a fresh, cleared slot if the finished stroke still touches them.
         for coord in &changed {
             self.primary_pool.coord_to_slot.remove(coord);
+            self.secondary_pool.coord_to_slot.remove(coord);
             self.mid_pool.coord_to_slot.remove(coord);
             self.resolved_pool.coord_to_slot.remove(coord);
         }
@@ -2430,19 +2435,23 @@ impl GpuBrushEngine {
             for c in &changed {
                 for (dx, dy) in (-1..=1).flat_map(|dy| (-1..=1).map(move |dx| (dx, dy))) {
                     let near = TileCoord::new(c.tx + dx, c.ty + dy);
-                    if self.primary_pool.get_slot(&near).is_some() {
+                    if self.primary_pool.get_slot(&near).is_some()
+                        || self.secondary_pool.get_slot(&near).is_some()
+                    {
                         self.dirty_post_tiles.insert(near);
                     }
                 }
             }
         }
-        let dabs: Vec<GpuBrushDab> = finished
-            .iter()
-            .filter(|d| self.dab_tiles(d).any(|c| changed.contains(&c)))
-            .copied()
-            .collect();
+        let [primary, secondary] = [0, 1].map(|i| -> Vec<GpuBrushDab> {
+            finished[i]
+                .iter()
+                .filter(|d| self.dab_tiles(d).any(|c| changed.contains(&c)))
+                .copied()
+                .collect()
+        });
         self.only_tiles = Some(changed);
-        let touched = self.stamp_dabs(device, queue, &dabs, &[]);
+        let touched = self.stamp_dabs(device, queue, &primary, &secondary);
         self.only_tiles = None;
         if self.use_resolved_output {
             self.refresh_resolved_tiles(device, queue);

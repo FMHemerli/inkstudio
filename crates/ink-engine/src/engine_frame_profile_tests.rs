@@ -9,11 +9,12 @@
 //! (default 3000) before the first stroke; the warm-up stroke of each brush is reported too, so
 //! shader-compile stalls on pen-down show up. `INK_PROF_NO_PREWARM=1` measures fully cold strokes.
 
-use crate::brush::{CspSensorConfig, NativeBrushConfig};
+use crate::brush::{CspDualBrushConfig, CspSensorConfig, DualBrushCompositeMode, NativeBrushConfig};
 use crate::clock;
 use crate::document::{BlendMode, CanvasColorMode, CanvasDimensions, Document, LayerNodeMeta};
 use crate::engine::{EngineConfig, EngineHandle, EnginePerfStages};
 use crate::ring::InputProducers;
+use crate::stroke::{CspTaperSettings, SymmetryMode, SymmetryRulerConfig};
 use crate::tiles::RectI32;
 use crate::types::{
     CameraState, EngineCommand, EngineEvent, NativeInputSample, SurfaceTarget, ViewportRect,
@@ -465,8 +466,45 @@ fn test_partial_restamp_matches_full_restamp() {
         paper_texture_apply_each_plot: false,
         ..pen.clone()
     };
+    let dual = |combine_mode, second_size| NativeBrushConfig {
+        size: 60.0,
+        dual_brush: true,
+        dual_brush_config: Some(CspDualBrushConfig {
+            enabled: true,
+            combine_mode,
+            link_size: false,
+            size: second_size,
+            spacing: 0.4,
+            ..Default::default()
+        }),
+        ..pen.clone()
+    };
+    let masked = dual(DualBrushCompositeMode::Multiply, 30.0);
+    // The second tip also paints outside of the first one.
+    let dual_wide = dual(DualBrushCompositeMode::Screen, 200.0);
+    let taper = Some(CspTaperSettings {
+        use_in: true,
+        in_length: 80.0,
+        use_out: true,
+        out_length: 150.0,
+        ..Default::default()
+    });
+    let clip_studio =
+        NativeBrushConfig { csp_rules: true, flow: 0.4, taper: taper.clone(), ..pen.clone() };
+    let clip_studio_dual =
+        NativeBrushConfig { csp_rules: true, wet_edge: 0.5, taper, ..masked.clone() };
+    let direct = NativeBrushConfig { smoothing: false, ..pen.clone() };
+    let (off, mirror, radial) = (SymmetryMode::Off, SymmetryMode::Horizontal, SymmetryMode::Radial);
 
-    let mut draw = |brush: &NativeBrushConfig, partial: bool, id: &str| {
+    let mut draw = |brush: &NativeBrushConfig, symmetry: SymmetryMode, partial: bool, id: &str| {
+        handle.send_command(EngineCommand::SetSymmetryRuler(Some(SymmetryRulerConfig {
+            enabled: symmetry != SymmetryMode::Off,
+            mode: symmetry,
+            center_x: 1024.0,
+            center_y: 1024.0,
+            radial_count: 3,
+            ..Default::default()
+        })));
         let mut doc = Document::new_blank(
             id,
             id,
@@ -516,18 +554,38 @@ fn test_partial_restamp_matches_full_restamp() {
         tiles.sort();
         tiles
     };
-    for (i, (name, brush)) in [("pen", pen), ("see-through", see_through), ("eraser", eraser), ("wet edge", wet), ("paper", paper)].iter().enumerate() {
-        let full = draw(brush, false, &format!("full-{i}"));
+    let cases = [
+        ("pen", &pen, off),
+        ("see-through", &see_through, off),
+        ("eraser", &eraser, off),
+        ("wet edge", &wet, off),
+        ("paper", &paper, off),
+        ("direct", &direct, off),
+        ("dual", &masked, off),
+        ("dual wide", &dual_wide, off),
+        ("clip studio", &clip_studio, off),
+        ("clip studio dual", &clip_studio_dual, off),
+        ("mirror", &pen, mirror),
+        ("mirror see-through", &see_through, mirror),
+        ("radial clip studio dual", &clip_studio_dual, radial),
+    ];
+    for (i, (name, brush, symmetry)) in cases.into_iter().enumerate() {
+        assert!(brush.requires_finalize_reraster(), "{name}");
+        let full = draw(brush, symmetry, false, &format!("full-{i}"));
         assert_eq!(handle.partial_restamps(), i as u64);
-        let partial = draw(brush, true, &format!("partial-{i}"));
+        let partial = draw(brush, symmetry, true, &format!("partial-{i}"));
         assert_eq!(handle.partial_restamps(), i as u64 + 1, "{name} was stamped again in full");
         let coords = |t: &[((i32, i32), Vec<u8>)]| t.iter().map(|(c, _)| *c).collect::<Vec<_>>();
         assert_eq!(coords(&full), coords(&partial), "{name}");
         let worst = full
             .iter()
             .zip(&partial)
-            .flat_map(|((_, a), (_, b))| a.iter().zip(b))
-            .map(|(a, b)| a.abs_diff(*b))
+            .flat_map(|((_, a), (_, b))| a.chunks_exact(4).zip(b.chunks_exact(4)))
+            .flat_map(|(a, b)| {
+                // What is seen: the color of a clear pixel does not count.
+                let seen = |p: &[u8], i: usize| if i == 3 { p[3] } else { (u32::from(p[i]) * u32::from(p[3]) / 255) as u8 };
+                (0..4).map(move |i| seen(a, i).abs_diff(seen(b, i)))
+            })
             .max()
             .unwrap();
         println!("{name}: {} tiles, largest difference {worst}", full.len());
@@ -603,6 +661,39 @@ fn engine_frame_profile_live_strokes() {
                 ..base.clone()
             },
         ),
+        (
+            "dual brush 60px",
+            NativeBrushConfig {
+                size: 60.0,
+                spacing: 0.1,
+                dual_brush: true,
+                dual_brush_config: Some(CspDualBrushConfig {
+                    enabled: true,
+                    size_ratio: 0.5,
+                    spacing: 0.3,
+                    ..Default::default()
+                }),
+                ..base.clone()
+            },
+        ),
+        (
+            "clip studio 300px sp=0.01",
+            NativeBrushConfig {
+                size: 300.0,
+                hardness: 0.4,
+                flow: 0.1,
+                spacing: 0.01,
+                csp_rules: true,
+                taper: Some(CspTaperSettings {
+                    use_out: true,
+                    out_length: 200.0,
+                    ..Default::default()
+                }),
+                ..base.clone()
+            },
+        ),
+        ("direct pen 12px", NativeBrushConfig { size: 12.0, smoothing: false, ..base.clone() }),
+        ("mirrored pen 12px", NativeBrushConfig { size: 12.0, ..base.clone() }),
     ];
 
     let brushes = if only_first_brush() { brushes[..1].to_vec() } else { brushes };
@@ -610,6 +701,12 @@ fn engine_frame_profile_live_strokes() {
     for &gpu_sync in sync_modes {
         handle.set_gpu_sync_profiling(gpu_sync);
         for (name, brush) in &brushes {
+            handle.send_command(EngineCommand::SetSymmetryRuler(Some(SymmetryRulerConfig {
+                enabled: name.starts_with("mirrored"),
+                mode: SymmetryMode::Vertical,
+                center_x: f64::from(DOC_W) * 0.5,
+                ..Default::default()
+            })));
             handle.send_command(EngineCommand::SetFullBrushConfig(Box::new(brush.clone())));
             std::thread::sleep(Duration::from_millis(50));
             // Warm-up stroke (pipelines, pools), then the measured stroke.

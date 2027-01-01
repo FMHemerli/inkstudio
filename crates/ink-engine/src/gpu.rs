@@ -2934,8 +2934,8 @@ impl GpuRenderer {
     /// See [`SparseStrokeEngine::restamp_changed_tiles`](crate::brush).
     pub(crate) fn restamp_changed_stroke_tiles(
         &mut self,
-        drawn: &[GpuBrushDab],
-        finished: &[GpuBrushDab],
+        drawn: &[Vec<GpuBrushDab>; 2],
+        finished: &[Vec<GpuBrushDab>; 2],
     ) -> Option<Vec<TileCoord>> {
         self.brush_engine.restamp_changed_tiles(&self.device, &self.queue, drawn, finished)
     }

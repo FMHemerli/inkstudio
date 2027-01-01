@@ -945,7 +945,7 @@ impl EngineThreadState {
 
         if active.brush.requires_finalize_reraster() && finalized_points.len() >= 2 {
             self.clear_pending_stroke_batch();
-            let segs = polyline_to_bezier_segments(&finalized_points, 0.0);
+            let segs = polyline_to_bezier_segments(&finalized_points, active.brush.spline_tension());
             if self.krita_stroke.is_some() {
                 self.krita_repaint(&mut active, &finalized_points, &segs);
             } else {
