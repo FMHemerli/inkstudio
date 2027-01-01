@@ -85,6 +85,7 @@ import {
   documentStoreActions,
   interactiveToolBridge,
   useDocumentStore,
+  getLiveInkColor,
   useToolStore,
   toolStoreActions,
 } from '../../stores';
@@ -865,7 +866,7 @@ export function useShapeAndFillTools({
           active: false,
           x: 0,
           y: 0,
-          sampledColor: state.primaryColor,
+          sampledColor: getLiveInkColor(),
           currentColor: eyedropperInitialColorRef.current,
         });
         // Alt was let go before the pointer: a quick click still picks its color
@@ -933,7 +934,7 @@ export function useShapeAndFillTools({
           active: false,
           x: 0,
           y: 0,
-          sampledColor: useToolStore.getState().primaryColor,
+          sampledColor: getLiveInkColor(),
           currentColor: eyedropperInitialColorRef.current,
         });
       }
@@ -1012,8 +1013,14 @@ export function useShapeAndFillTools({
           // Latest-wins monotonic guard: discard out-of-order / post-dismissal IPC responses
           if (reqSeq !== eyedropperSeqRef.current) return;
           if (picked?.hex) {
+            // An empty spot of the layer picks Transparent Ink, not the black of its zeroed pixels
+            const isTransparentPick = !sampleAllLayers && picked.a === 0;
             if (commit || loupeActiveRef.current) {
-              toolStoreActions.setPrimaryColor(picked.hex, commit, colorMode);
+              if (!isTransparentPick) {
+                toolStoreActions.setPrimaryColor(picked.hex, commit, colorMode);
+              } else if (!useToolStore.getState().isTransparentColor) {
+                toolStoreActions.toggleTransparentColor();
+              }
             }
             if (
               !commit &&
@@ -1025,7 +1032,7 @@ export function useShapeAndFillTools({
                 active: true,
                 x: opts.clientX,
                 y: opts.clientY,
-                sampledColor: picked.hex,
+                sampledColor: isTransparentPick ? 'transparent' : picked.hex,
                 currentColor: compareColor,
               });
             }
@@ -1232,20 +1239,21 @@ export function useShapeAndFillTools({
         }
         activePipettePointerIdRef.current = e.pointerId;
         isPipetteSamplingRef.current = true;
-        eyedropperInitialColorRef.current = primaryColor;
+        const inkColor = getLiveInkColor();
+        eyedropperInitialColorRef.current = inkColor;
         lastPipettePointRef.current = pt;
         dispatchEyedropperLoupe({
           active: true,
           x: e.clientX,
           y: e.clientY,
-          sampledColor: primaryColor,
-          currentColor: primaryColor,
+          sampledColor: inkColor,
+          currentColor: inkColor,
         });
         handleSampleColor(pt, false, {
           clientX: e.clientX,
           clientY: e.clientY,
           immediate: true,
-          currentColor: primaryColor,
+          currentColor: inkColor,
         });
         return true;
       }
@@ -1643,12 +1651,11 @@ export function useShapeAndFillTools({
           (activePipettePointerIdRef.current === null ||
             activePipettePointerIdRef.current === e.pointerId)
         ) {
-          const curPrimary = useToolStore.getState().primaryColor;
           dispatchEyedropperLoupe({
             active: true,
             x: e.clientX,
             y: e.clientY,
-            sampledColor: curPrimary,
+            sampledColor: getLiveInkColor(),
             currentColor: eyedropperInitialColorRef.current,
           });
           const pt = getCanvasCoords(e);
@@ -1826,7 +1833,7 @@ export function useShapeAndFillTools({
             active: false,
             x: e.clientX,
             y: e.clientY,
-            sampledColor: useToolStore.getState().primaryColor,
+            sampledColor: getLiveInkColor(),
             currentColor: eyedropperInitialColorRef.current,
           });
         }

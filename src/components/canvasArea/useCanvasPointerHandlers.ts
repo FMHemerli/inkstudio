@@ -53,7 +53,7 @@ import { multiplayerService } from '../../services/multiplayerService';
 import { isWorkspaceInteractionActive } from '../../utils/workspacePointerGuard';
 import { artworkTimeTracker } from '../../utils/artworkTimeTracker';
 import { recoveryService } from '../../services/recoveryService';
-import { toolStoreActions, uiStoreActions, useToolStore, useUiStore } from '../../stores';
+import { getLiveInkColor, toolStoreActions, uiStoreActions, useToolStore, useUiStore } from '../../stores';
 import { extractCoalescedEvents, extractPredictedEvents } from './types';
 import {
   TOUCH_NAV_PEN_LIFT_DEBOUNCE_MS,
@@ -1214,7 +1214,7 @@ export function useCanvasPointerHandlers({
 
     modifierEyedropperCleanupRef.current?.();
 
-    const initialColor = useToolStore.getState().primaryColor;
+    const initialColor = getLiveInkColor();
     let lastClientX = startClientX;
     let lastClientY = startClientY;
     let moveRafId: number | null = null;
@@ -1248,7 +1248,7 @@ export function useCanvasPointerHandlers({
           active: true,
           x: clientX,
           y: clientY,
-          sampledColor: useToolStore.getState().primaryColor,
+          sampledColor: getLiveInkColor(),
           currentColor: initialColor,
         });
       }
@@ -1281,7 +1281,7 @@ export function useCanvasPointerHandlers({
         active: true,
         x: lastClientX,
         y: lastClientY,
-        sampledColor: useToolStore.getState().primaryColor,
+        sampledColor: getLiveInkColor(),
         currentColor: initialColor,
       });
       if (typeof requestAnimationFrame === 'function') {
@@ -1313,7 +1313,7 @@ export function useCanvasPointerHandlers({
         active: false,
         x: lastClientX,
         y: lastClientY,
-        sampledColor: useToolStore.getState().primaryColor,
+        sampledColor: getLiveInkColor(),
         currentColor: initialColor,
       });
       if (modifierEyedropperCleanupRef.current === cleanup) {

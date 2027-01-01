@@ -216,6 +216,7 @@ interface LoupeState {
  * double light+dark border for contrast on both dark and white canvases.
  */
 const EyedropperColorLoupe: React.FC = React.memo(() => {
+  const { t } = useI18n();
   const [loupe, setLoupe] = useState<LoupeState | null>(null);
 
   useEffect(() => {
@@ -242,7 +243,10 @@ const EyedropperColorLoupe: React.FC = React.memo(() => {
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
   const clampedX = Math.max(54, Math.min(Math.max(54, vw - 54), loupe.x));
   const clampedY = Math.max(54, Math.min(Math.max(54, vh - 76), loupe.y));
-  const hexLabel = loupe.sampledColor.toUpperCase();
+  const hexLabel =
+    loupe.sampledColor === 'transparent' ? t('Transparent') : loupe.sampledColor.toUpperCase();
+  const arcStroke = (color: string) =>
+    color === 'transparent' ? 'url(#eyedropper-loupe-checker)' : color;
 
   return (
     <div
@@ -263,12 +267,19 @@ const EyedropperColorLoupe: React.FC = React.memo(() => {
         aria-hidden="true"
         className="block overflow-visible drop-shadow-[0_3px_10px_rgba(0,0,0,0.45)]"
       >
+        <defs>
+          <pattern id="eyedropper-loupe-checker" width={8} height={8} patternUnits="userSpaceOnUse">
+            <rect width={8} height={8} fill="#ccc" />
+            <rect width={4} height={4} fill="#777" />
+            <rect x={4} y={4} width={4} height={4} fill="#777" />
+          </pattern>
+        </defs>
         {/* Top semicircle: new sampled color */}
         <path
           data-testid="eyedropper-loupe-sampled-arc"
           d="M 10 48 A 38 38 0 0 1 86 48"
           fill="none"
-          stroke={loupe.sampledColor}
+          stroke={arcStroke(loupe.sampledColor)}
           strokeWidth={12}
           strokeLinecap="butt"
         />
@@ -277,7 +288,7 @@ const EyedropperColorLoupe: React.FC = React.memo(() => {
           data-testid="eyedropper-loupe-current-arc"
           d="M 86 48 A 38 38 0 0 1 10 48"
           fill="none"
-          stroke={loupe.currentColor}
+          stroke={arcStroke(loupe.currentColor)}
           strokeWidth={12}
           strokeLinecap="butt"
         />

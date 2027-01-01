@@ -1102,6 +1102,37 @@ describe('Wave 1: Frontend Navigation, Input Ergonomics & Engine Bridge', () => 
       currentColor: '#111111',
     });
 
+    const pickAt = async (picked: { hex: string; a: number }) => {
+      act(() => {
+        shapeApi!.handleShapeFillPointerMove({ pointerId: 7, clientX: 160, clientY: 260 } as any);
+        flushRaf();
+      });
+      await act(async () => {
+        pickResolvers[pickResolvers.length - 1]({ r: 0, g: 0, b: 0, ...picked });
+        await Promise.resolve();
+      });
+    };
+
+    // An empty spot of the current layer picks transparent ink and keeps the color
+    await pickAt({ hex: '#000000', a: 0 });
+    expect(useToolStore.getState().isTransparentColor).toBe(true);
+    expect(useToolStore.getState().brushSettings.isTransparentInk).toBe(true);
+    expect(useToolStore.getState().primaryColor.toLowerCase()).toBe('#00ff00');
+    expect(loupeEvents[loupeEvents.length - 1].sampledColor).toBe('transparent');
+
+    // A second empty spot does not turn it off again, real black does
+    await pickAt({ hex: '#000000', a: 0 });
+    expect(useToolStore.getState().isTransparentColor).toBe(true);
+    await pickAt({ hex: '#000000', a: 255 });
+    expect(useToolStore.getState().isTransparentColor).toBe(false);
+    expect(useToolStore.getState().primaryColor.toLowerCase()).toBe('#000000');
+
+    // With all layers sampled, an empty spot is still a color
+    setEyedropperOptions({ sampleAllLayers: true, sampleRadius: 0 });
+    await pickAt({ hex: '#ffffff', a: 0 });
+    expect(useToolStore.getState().isTransparentColor).toBe(false);
+    expect(useToolStore.getState().primaryColor.toLowerCase()).toBe('#ffffff');
+
     // Pointer up dismisses loupe
     act(() => {
       shapeApi!.handleShapeFillPointerUp(

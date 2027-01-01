@@ -474,6 +474,12 @@ const createInitialToolState = (): ToolStoreState => {
 export const useToolStore = createStore<ToolStoreState>(createInitialToolState);
 
 /** Settings of the paint brush, also while the eraser or another tool is active. */
+/** The ink in use as a CSS color: `transparent` while Transparent Ink is on. */
+export function getLiveInkColor(): string {
+  const { isTransparentColor, primaryColor } = useToolStore.getState();
+  return isTransparentColor ? 'transparent' : primaryColor;
+}
+
 export function getPaintBrushSettings(): BrushSettings {
   const { brushSettings, lastBrushSettings, lastEraserSettings } = useToolStore.getState();
   const isEraser = brushSettings === lastEraserSettings || !isValidBrushPresetId(brushSettings.preset);
