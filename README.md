@@ -1,6 +1,8 @@
 # Ink Studio
 
-Painting, comics and animation software for Windows, macOS and Linux. Free, open source, works offline. No account, no generative AI.
+Painting, comics and animation software for Windows, macOS and Linux. Free, open source, works offline. No account, no generative AI features.
+
+Some of the code is written with the help of an AI assistant (Claude). The app itself doesn't generate images and doesn't train on your art.
 
 [Website](https://praisesora.github.io/inkstudio/) · [Download](https://github.com/praisesora/inkstudio/releases/latest) · [Changelog](./CHANGELOG.md) · [Discord](https://discord.gg/37dYhgBePe) · [X](https://x.com/inkstudio_app) · [Issues](https://github.com/praisesora/inkstudio/issues)
 
