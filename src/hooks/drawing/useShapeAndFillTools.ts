@@ -993,6 +993,17 @@ export function useShapeAndFillTools({
   // Sequenced, rAF-throttled native Rust Eyedropper / Pipette with layer-scope & averaging support (#5.8)
   const executeSampleColor = useCallback(
     (pt: { x: number; y: number }, commit: boolean, opts?: SampleColorCallOptions) => {
+      const px = Math.floor(pt.x);
+      const py = Math.floor(pt.y);
+      if (px < 0 || py < 0 || px >= dimensions.width || py >= dimensions.height) {
+        // Nothing to pick past the edge. A drag that ends there keeps its last color
+        const { primaryColor, isTransparentColor } = useToolStore.getState();
+        const startColor = opts?.currentColor ?? eyedropperInitialColorRef.current;
+        if (commit && !isTransparentColor && primaryColor !== startColor) {
+          toolStoreActions.setPrimaryColor(primaryColor, true, colorMode);
+        }
+        return;
+      }
       const reqSeq = ++eyedropperSeqRef.current;
       const docId = documentStore.getActiveDocumentId();
       const storedOpts = getEyedropperOptions();
@@ -1002,8 +1013,8 @@ export function useShapeAndFillTools({
       const compareColor = opts?.currentColor ?? eyedropperInitialColorRef.current;
 
       void nativePickColor({
-        x: Math.floor(pt.x),
-        y: Math.floor(pt.y),
+        x: px,
+        y: py,
         sampleAllLayers,
         layerId: targetLayerId,
         sampleRadius,
@@ -1040,7 +1051,7 @@ export function useShapeAndFillTools({
         })
         .catch(() => {});
     },
-    [colorMode]
+    [colorMode, dimensions.width, dimensions.height]
   );
 
   const handleSampleColor = useCallback(

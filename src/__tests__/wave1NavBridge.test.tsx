@@ -1133,6 +1133,17 @@ describe('Wave 1: Frontend Navigation, Input Ergonomics & Engine Bridge', () => 
     expect(useToolStore.getState().isTransparentColor).toBe(false);
     expect(useToolStore.getState().primaryColor.toLowerCase()).toBe('#ffffff');
 
+    // Past the edge of the canvas there is nothing to pick
+    const callsInside = mockBridge.nativePickColor.mock.calls.length;
+    const { width, height } = activeDoc.dimensions;
+    act(() => {
+      for (const pt of [{ x: -1, y: 5 }, { x: 5, y: -0.5 }, { x: width, y: 5 }, { x: 5, y: height }]) {
+        shapeApi!.handleSampleColor(pt, true);
+      }
+    });
+    expect(mockBridge.nativePickColor).toHaveBeenCalledTimes(callsInside);
+    expect(useToolStore.getState().primaryColor.toLowerCase()).toBe('#ffffff');
+
     // Pointer up dismisses loupe
     act(() => {
       shapeApi!.handleShapeFillPointerUp(
