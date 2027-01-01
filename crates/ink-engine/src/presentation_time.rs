@@ -13,7 +13,7 @@ use crate::frame_pacing::RefreshSample;
 use std::collections::VecDeque;
 use std::os::fd::AsRawFd;
 use std::time::{Duration, Instant};
-use wayland_backend::client::{Backend, ObjectId};
+use wayland_backend::client::{Backend, ObjectId, WaylandError};
 use wayland_client::globals::{registry_queue_init, GlobalListContents};
 use wayland_client::protocol::{wl_registry, wl_surface};
 use wayland_client::{Connection, Dispatch, EventQueue, Proxy, QueueHandle};
@@ -90,6 +90,10 @@ impl FrameLog {
 
     fn shown(&mut self, id: u32, at_ms: f64, refresh_ms: f64) {
         self.stalled = false;
+        if let Some(at) = self.pending.iter().position(|f| f.id == id) {
+            // Older frames cannot be on their way any more, even if their report got lost.
+            self.pending.drain(..at);
+        }
         if let Some(frame) = self.take(id) {
             if frame.input_ms > 0.0 && at_ms > frame.input_ms {
                 self.stats.input_age_ms += at_ms - frame.input_ms;
@@ -212,7 +216,11 @@ impl PresentationClock {
         if dispatched > 0 {
             return Ok(());
         }
-        self.conn.flush().map_err(|e| format!("flush failed: {e}"))?;
+        match self.conn.flush() {
+            // The socket is full for the moment; the next flush sends the rest.
+            Err(WaylandError::Io(e)) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+            sent => sent.map_err(|e| format!("flush failed: {e}"))?,
+        }
         if let Some(guard) = self.queue.prepare_read() {
             let mut pfd = libc::pollfd {
                 fd: guard.connection_fd().as_raw_fd(),
@@ -434,6 +442,16 @@ mod tests {
         log.shown(c, 100.0 + P60, P60);
         assert_eq!(log.stats.input_frames, 1, "nor is one without pen input");
         assert!(log.pending.is_empty());
+    }
+
+    #[test]
+    fn a_lost_report_does_not_hold_back_later_frames() {
+        let mut log = FrameLog::default();
+        let (_lost, b, _c) = (log.push(), log.push(), log.push());
+        log.stalled = true;
+        log.shown(b, 100.0, P60);
+        assert!(!log.stalled);
+        assert_eq!(log.pending.len(), 1, "only the frame after the one shown is still on its way");
     }
 
     #[test]

@@ -5970,8 +5970,9 @@ impl EngineThreadState {
         Some(follows_frame)
     }
 
-    /// Measures how long the frame just presented took on the CPU and GPU. The wait costs nothing:
-    /// the next frame cannot start before the refresh anyway.
+    /// Measures how long the frame just presented took on the CPU and GPU. The wait costs nothing
+    /// when the next frame cannot start before the refresh anyway; overlapping frames are
+    /// measured less often because it holds them up.
     fn measure_frame_cost(&mut self, follows_frame: bool, frame_start_ms: f64) {
         if !self.frame_pacer.wants_cost(follows_frame) {
             return;

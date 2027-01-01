@@ -38,6 +38,9 @@ const MIN_DELAY_MS: f64 = 1.0;
 const COST_HISTORY: usize = 8;
 /// Frames between two GPU time measurements once the cost is known.
 const MEASURE_EVERY: u32 = 6;
+/// The same while frames overlap: waiting for the GPU then holds up the next frame.
+#[cfg(target_os = "linux")]
+const MEASURE_OVERLAPPING_EVERY: u32 = 30;
 
 /// Whether a swapchain that was waited for this long shows that frames follow each other.
 pub fn blocked(blocked_ms: f64) -> bool {
@@ -49,6 +52,7 @@ pub struct FramePacer {
     last_refresh: Option<RefreshSample>,
     period_ms: f64,
     min_margin_ms: f64,
+    max_margin_ms: f64,
     margin_ms: f64,
     costs_ms: [f64; COST_HISTORY],
     costs_known: usize,
@@ -67,6 +71,7 @@ impl Default for FramePacer {
             last_refresh: None,
             period_ms: 0.0,
             min_margin_ms: MIN_MARGIN_MS,
+            max_margin_ms: MAX_MARGIN_MS,
             margin_ms: MIN_MARGIN_MS,
             costs_ms: [0.0; COST_HISTORY],
             costs_known: 0,
@@ -110,6 +115,10 @@ impl FramePacer {
             return 0.0;
         };
         self.observe_refresh(shown);
+        // However early the compositor picks frames up, the margin must be able to grow until
+        // frames overlap; a fixed limit could leave every one of them a refresh late.
+        self.max_margin_ms = self.period_ms.max(self.min_margin_ms);
+        self.margin_ms = self.margin_ms.min(self.max_margin_ms);
         if let Some(target) = target {
             let missed_by = (shown.at_ms - target) / self.period_ms;
             // An older refresh means the frame was dropped or is still on its way, a much newer
@@ -151,7 +160,7 @@ impl FramePacer {
     fn note_aimed_frame(&mut self, missed: bool) {
         if missed {
             self.late_frames += 1;
-            self.margin_ms = (self.margin_ms + LATE_MARGIN_STEP_MS).min(MAX_MARGIN_MS);
+            self.margin_ms = (self.margin_ms + LATE_MARGIN_STEP_MS).min(self.max_margin_ms);
         } else {
             self.margin_ms = (self.margin_ms - MARGIN_DECAY_MS).max(self.min_margin_ms);
         }
@@ -180,6 +189,9 @@ impl FramePacer {
                     let moved = (period - self.period_ms).abs() > self.period_ms * 0.1;
                     // Another display or mode: take its rate at once.
                     self.period_ms = if moved { period } else { self.period_ms * 0.9 + period * 0.1 };
+                } else if period < MIN_PERIOD_MS {
+                    // Too fast a display to delay frames for; the old rate no longer holds.
+                    self.period_ms = 0.0;
                 }
             }
         }
@@ -194,7 +206,16 @@ impl FramePacer {
             return false;
         }
         self.frames_since_measure += 1;
-        self.frames_since_measure > MEASURE_EVERY || self.costs_known < COST_HISTORY
+        self.frames_since_measure > self.measure_every() || self.costs_known < COST_HISTORY
+    }
+
+    fn measure_every(&self) -> u32 {
+        // By the newest cost alone, so a lighter brush is noticed after one measurement.
+        #[cfg(target_os = "linux")]
+        if self.costs_ms[0] + self.margin_ms >= self.period_ms {
+            return MEASURE_OVERLAPPING_EVERY;
+        }
+        MEASURE_EVERY
     }
 
     /// Time from the input drain of a frame until the GPU finished it.
@@ -350,15 +371,39 @@ mod tests {
     fn a_compositor_that_picks_frames_up_early_is_learned() {
         // Light frames learn the margin; frames too heavy to wait go back to overlapping instead of
         // missing every refresh.
-        for cost in [3.0, 11.0] {
+        // With the longest latch the margin takes six misses to grow from 4 ms to the whole refresh.
+        for (cost, latch, most) in [(3.0, 6.0, 6), (11.0, 6.0, 6), (3.0, 15.0, 12)] {
             let mut pacer = FramePacer::for_compositor();
             // The cost is learned first, no frame is aimed yet.
-            run_latched(&mut pacer, cost, 6.0, |_| 0.2, COST_HISTORY as u32 + 1);
-            let (_, skipped) = run_latched(&mut pacer, cost, 6.0, |_| 0.2, 600);
+            run_latched(&mut pacer, cost, latch, |_| 0.2, COST_HISTORY as u32 + 1);
+            let (_, skipped) = run_latched(&mut pacer, cost, latch, |_| 0.2, 600);
             // The margin has shrunk enough for a new try after 0, 83 and 583 frames; a try costs two
             // refreshes, as the miss is only known once the next frame has waited too.
-            assert!(skipped <= 6, "cost {cost}: {skipped}");
+            assert!(skipped <= most, "cost {cost}, latch {latch}: {skipped}");
         }
+    }
+
+    #[test]
+    fn a_display_too_fast_to_pace_forgets_the_old_rate() {
+        let mut pacer = FramePacer::default();
+        run(&mut pacer, P60, |_| 3.0, 60);
+        let (delays, _) = run(&mut pacer, 1000.0 / 540.0, |_| 1.0, 20);
+        assert!(delays[2..].iter().all(|&d| d == 0.0), "{delays:?}");
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn overlapping_frames_are_rarely_measured() {
+        let measured = |pacer: &mut FramePacer, cost: f64| {
+            (0..62).filter(|_| pacer.wants_cost(true).then(|| pacer.note_cost(cost)).is_some()).count()
+        };
+        let mut pacer = FramePacer::for_compositor();
+        run_reported(&mut pacer, 20.0, |_| 0.2, 60);
+        assert!(measured(&mut pacer, 20.0) <= 2);
+        // A lighter brush: one measurement notices it, the next ones replace the history.
+        measured(&mut pacer, 3.0);
+        measured(&mut pacer, 3.0);
+        assert!(pacer.fits_one_refresh());
     }
 
     #[test]
