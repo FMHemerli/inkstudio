@@ -424,6 +424,8 @@ fn test_first_strokes_compile_no_shaders_after_prewarm() {
 fn test_partial_restamp_matches_full_restamp() {
     const SIZE: u32 = 2048;
     const SAMPLES: usize = 90;
+    /// More than a pen-down draws, fewer than any whole line here.
+    const FEW_DABS: u64 = 50;
     let _dx12_guard = crate::lock_dx12_test();
     let Ok((handle, mut producers)) = EngineHandle::spawn(
         SurfaceTarget::Headless { width: SIZE, height: SIZE },
@@ -527,6 +529,20 @@ fn test_partial_restamp_matches_full_restamp() {
         handle.send_command(EngineCommand::SetFullBrushConfig(Box::new(brush.clone())));
         handle.set_partial_restamp(partial);
         for _ in handle.events().try_iter() {}
+        // Only what is drawn before the pen lifts can be kept, and software graphics (CI) fall
+        // behind the pen: waits until the number of drawn dabs fits and stops changing.
+        let wait_for_dabs = |fits: &dyn Fn(u64) -> bool| {
+            let deadline = Instant::now() + crate::COLD_SHADER_TIMEOUT;
+            let (mut dabs, mut since) = (u64::MAX, Instant::now());
+            while !fits(dabs) || since.elapsed() < Duration::from_millis(100) {
+                assert!(Instant::now() < deadline, "the line is not drawn, {dabs} dabs");
+                std::thread::sleep(Duration::from_millis(5));
+                let now = handle.diagnostics().active_stroke_dabs;
+                if now != dabs {
+                    (dabs, since) = (now, Instant::now());
+                }
+            }
+        };
         let t0 = clock::now_ms();
         for i in 0..SAMPLES {
             let t = i as f32 / (SAMPLES - 1) as f32;
@@ -534,7 +550,14 @@ fn test_partial_restamp_matches_full_restamp() {
             let (x, y) = (200.0 + 1600.0 * t, 1000.0 + 600.0 * (t * 9.0).sin() * (1.0 - t));
             let phase = if i == 0 { 1 } else if i == SAMPLES - 1 { 3 } else { 2 };
             let p = (0.2 + 1.5 * t).min(0.9).min((1.0 - t) * 12.0);
+            if phase == 3 {
+                wait_for_dabs(&|dabs| dabs > FEW_DABS);
+            }
             producers.wintab.push_batch(&[sample(t0 + i as f64 * 4.0, x, y, p, phase)]);
+            if phase == 1 {
+                // The counter still shows the previous line until this one starts.
+                wait_for_dabs(&|dabs| dabs <= FEW_DABS);
+            }
             std::thread::sleep(Duration::from_millis(2));
         }
         let deadline = Instant::now() + crate::COLD_SHADER_TIMEOUT;
