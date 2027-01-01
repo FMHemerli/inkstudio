@@ -41,7 +41,7 @@ use crate::tools::{
 use crate::types::{CameraState, CursorConfig, SurfaceTarget, ViewportRect};
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 fn make_headless_renderer(w: u32, h: u32, doc_w: u32, doc_h: u32) -> Option<GpuRenderer> {
     match GpuRenderer::new(
@@ -319,10 +319,12 @@ fn test_phase6_selection_mask_ops_and_gpu_marching_ants() {
             matte_color: [0.2, 0.2, 0.2, 1.0],
             ..Default::default()
         };
+        // The stripes repeat every 8 ticks (444 ms), so compare frames half a period apart.
+        renderer.ants_time_override = Some(0.5 / 18.0);
         render_doc(&mut renderer, &doc, &display, &vp, &cam);
         let (_, _, frame_a) = renderer.readback_headless_rgba8().unwrap();
 
-        std::thread::sleep(Duration::from_millis(220));
+        renderer.ants_time_override = Some(4.5 / 18.0);
         render_doc(&mut renderer, &doc, &display, &vp, &cam);
         let (_, _, frame_b) = renderer.readback_headless_rgba8().unwrap();
 

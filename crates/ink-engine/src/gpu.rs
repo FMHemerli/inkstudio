@@ -628,6 +628,9 @@ pub struct GpuRenderer {
     // Phase 6: Native Sparse R8Unorm Selection Mask Atlas & Animated GPU Marching Ants Overlay
     selection_overlay: GpuSelectionOverlay,
     ants_start_instant: std::time::Instant,
+    /// Fixed marching-ants time for tests, so frames do not depend on machine speed.
+    #[cfg(test)]
+    pub(crate) ants_time_override: Option<f32>,
     // Phase 6: Native GPU Liquify, 5-Mode Transform/Warp, Live Tool/Filter Preview & Collab GPU Drafts
     liquify_engine: GpuLiquifyEngine,
     transform_engine: GpuTransformEngine,
@@ -911,6 +914,8 @@ impl GpuRenderer {
             brush_engine,
             selection_overlay,
             ants_start_instant: std::time::Instant::now(),
+            #[cfg(test)]
+            ants_time_override: None,
             liquify_engine,
             transform_engine,
             tool_preview,
@@ -1875,6 +1880,8 @@ impl GpuRenderer {
             brush_engine,
             selection_overlay,
             ants_start_instant,
+            #[cfg(test)]
+            ants_time_override: None,
             liquify_engine,
             transform_engine,
             tool_preview,
@@ -5964,6 +5971,8 @@ impl GpuRenderer {
             .set_outline_visible(display.show_selection_outline);
         if self.selection_overlay.has_visible_ants() {
             let ants_time = self.ants_start_instant.elapsed().as_secs_f32();
+            #[cfg(test)]
+            let ants_time = self.ants_time_override.unwrap_or(ants_time);
             self.selection_overlay.encode_floating_and_ants(
                 &self.device,
                 &self.queue,
